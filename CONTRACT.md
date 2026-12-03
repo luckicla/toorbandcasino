@@ -1,0 +1,118 @@
+# Toorband Casino — Contrato entre capas
+
+Juego de casino místico con cartas del tarot que alteran Blackjack y Texas Hold'em.
+**Moneda ficticia (Óbolos). Sin dinero real, nunca.**
+
+## Stack
+- Node 22, **cero dependencias**. `"type":"module"`. Arranque: `node server/index.js` (PORT por env, por defecto 3000).
+- BD: `node:sqlite` (`DatabaseSync`) en `data/casino.db` (carpeta `data/` en .gitignore).
+- Front: HTML + CSS + JS ES modules, sin build. SVG generado por código para todo el arte.
+- `shared/` se sirve estático en `/shared/` y lo importan servidor Y navegador → **nada de imports de Node en shared/**.
+- Tests: `node --test` (archivos `test/*.test.js`).
+
+## Estructura
+```
+server/        index.js (http+estático+router) db.js auth.js api/*.js ws.js rooms.js shop.js   ← Agente BACK
+shared/arcana.js  shared/engine/{cards.js,blackjack.js,holdem.js,bots.js,rng.js}            ← Agente MOTOR
+shared/packs.js                                                                              ← Agente BACK
+shared/art/{arcana.js,logo.js,cards.js,packs.js}                                             ← Agente ARTE
+public/index.html public/css/base.css public/js/{app.js,api.js,router.js,views/*}            ← Agente FRONT
+public/js/table/*  public/css/table.css                                                      ← Agente MESA
+test/*.test.js     (cada agente los suyos)
+```
+
+## Los 22 Arcanos (ids fijos)
+`fool(0) magician(1) high_priestess(2) empress(3) emperor(4) hierophant(5) lovers(6) chariot(7) strength(8) hermit(9) wheel(10) justice(11) hanged_man(12) death(13) temperance(14) devil(15) tower(16) star(17) moon(18) sun(19) judgement(20) world(21)`
+
+`shared/arcana.js` exporta:
+```js
+export const ARCANA = [{ id, num, roman, name /*'El Loco'*/, rarity /*'comun'|'raro'|'epico'|'mitico'*/,
+  cost:[c1,c2,c3] /*éter por nivel*/, upright:{bj, holdem}, reversed:{bj, holdem} /*textos ES*/,
+  omen:{ text } /*efecto global cuando sale como Presagio*/, flavor }];
+export const BY_ID = {...}; export const RARITY = { comun:{label,color}, ... };
+```
+
+## Mecánica propia (NO Balatro): «La Tirada»
+- Antes de jugar eliges tu **Tirada**: hasta 3 arcanos de tu colección (loadout).
+- **Éter**: empiezas cada partida con 1; +1 al empezar cada mano; máximo 6.
+- En tu turno (o en cualquier momento de tu fase, según el arcano) **invocas** un arcano de tu Tirada pagando éter. Cada arcano 1 vez por mano.
+- Se invoca **derecho** (te beneficia) o **invertido** (maldice a un rival/la banca). Tarot auténtico.
+- **Presagio**: al empezar cada mano se revela un arcano al azar del Mazo del Destino con efecto global para toda la mesa esa mano.
+- **Niveles I–III**: mejorar baja el coste y/o potencia el efecto.
+
+## Motores (shared/engine/blackjack.js y holdem.js) — API idéntica
+```js
+createGame({ players:[{id,name,avatarUrl,chips,arcana:[{id,level}],bot}], config, seed }) -> state
+// blackjack config {minBet,maxBet}; holdem config {smallBlind,bigBlind}
+startHand(state, rng)                  -> { state, events }
+applyAction(state, playerId, action, rng) -> { state, events, error }
+timeoutAction(state, playerId)         -> action   // lo que se hace si vence el turno
+botAction(state, playerId, rng)        -> action|null
+view(state, playerId)                  -> View (oculta cartas ajenas)
+addPlayer(state, p) / removePlayer(state, id) -> state
+pending(state) -> { playerId|null, phase, handOver:bool }
+```
+`rng` = función que devuelve [0,1). Estado serializable (JSON). Cartas `{r:'A'|'2'..'10'|'J'|'Q'|'K', s:'S'|'H'|'D'|'C'}`; carta oculta = `null`.
+`events`: `[{type, text, ...}]` (`deal`,`omen`,`arcana`,`bet`,`action`,`win`,`bust`,`showdown`…) para animar y para el log.
+
+Acciones:
+- Blackjack: `{type:'bet',amount}` `{type:'hit'}` `{type:'stand'}` `{type:'double'}`
+- Hold'em: `{type:'fold'}` `{type:'check'}` `{type:'call'}` `{type:'raise',amount /*total apostado en la ronda*/}` `{type:'allin'}`
+- Ambos: `{type:'arcana', id, orientation:'upright'|'reversed', target /*playerId|'dealer'|undefined*/}`
+
+### View común
+```js
+{ mode:'blackjack'|'holdem', phase, handNo, omen:{id}|null, turn:playerId|null, deadline:msEpoch|null, log:[string] /*últimos 30*/,
+  players:[{ id,name,avatarUrl,chips,bet,ether,arcanaUsed:[ids], lastAction, bot, ... }],
+  you:{ id, ether, arcana:[{id,level,usedThisHand,cost}], legal:{...acciones posibles y límites} } }
+```
+- Blackjack extra: `phase:'betting'|'playing'|'dealer'|'settle'`, `dealer:{cards,total|null}`, cada player `hand:{cards,total,soft,status:'waiting'|'playing'|'stand'|'bust'|'blackjack',doubled}`, `result:{delta}|null`.
+- Hold'em extra: `phase:'waiting'|'preflop'|'flop'|'turn'|'river'|'showdown'`, `board`, `pot`, `currentBet`, `minRaise`, `dealerSeat`, cada player `seat,folded,allIn,cards:[c|null,c|null],handName|null`, `winners:[{id,amount,handName}]|null`. `you.cards`. `you.legal = {fold,check,call:n|false,raise:{min,max}|false,allin:n}`.
+
+## REST (JSON; cookie `tbc_session` HttpOnly SameSite=Lax; las peticiones que modifican llevan cabecera `X-TBC: 1`)
+Errores: `{error:'mensaje en español'}` con 4xx.
+```
+POST /api/auth/register {username,password}      -> {user}     username ^[a-zA-Z0-9_]{3,20}$, pass ≥8
+POST /api/auth/login    {username,password}      -> {user}
+POST /api/auth/logout
+GET  /api/me                                      -> {user} | 401
+PATCH /api/me {displayName?, bio?}                -> {user}     displayName ≤32, bio ≤280
+POST /api/me/avatar {dataUrl}                     -> {user}     png/jpeg/webp ≤512KB
+POST /api/me/password {oldPassword,newPassword}
+POST /api/daily                                   -> {balance, amount} | 409 si ya cobrado hoy
+GET  /api/users?q=                                -> {users:[PublicUser]}
+GET  /api/users/:username                         -> {user:PublicUser & {stats, friendship:'none'|'friends'|'outgoing'|'incoming'|'self'}}
+GET  /api/friends                                 -> {friends:[PublicUser&{online,roomId}], incoming:[PublicUser], outgoing:[PublicUser]}
+POST /api/friends/request {username}
+POST /api/friends/:username/accept | /decline
+DELETE /api/friends/:username
+GET  /api/shop                                    -> {packs:[Pack], balance}
+POST /api/shop/open {packId}                      -> {items:[Item], balance}
+GET  /api/collection                              -> {cards:[{id,level,copies,foil}], items:{glifo_menor,glifo_mayor,polvo}, loadout:[ids]}
+POST /api/collection/upgrade {id}                 -> {card, items}
+POST /api/collection/craft {id}                   -> {card, items}     (gasta polvo)
+PUT  /api/loadout {arcana:[ids ≤3]}               -> {loadout}
+GET  /api/rooms                                   -> {rooms:[RoomSummary]}  (solo públicas)
+POST /api/rooms {name,mode,private,maxPlayers,stakes,bots} -> {room}
+GET  /api/rooms/code/:code                        -> {room}
+```
+- `User` (propio): `{id,username,displayName,bio,avatarUrl,balance,level,xp,createdAt}`
+- `PublicUser`: `{username,displayName,bio,avatarUrl,level}`
+- `Pack`: `{id,name,arcana /*id de la portada*/,price,cards,odds:{comun,raro,epico,mitico},desc}`
+- `Item`: `{kind:'arcana',id,foil,isNew,dupe}` | `{kind:'item',id:'glifo_menor'|'glifo_mayor'|'polvo',qty}`
+- `RoomSummary`: `{id,name,mode,private,players,maxPlayers,stakes,code? (solo al creador)}`; stakes = `'low'|'mid'|'high'` (low: bj 10–100 / holdem 5/10; mid ×5; high ×25). Buy-in = 100× apuesta mínima / ciega grande, se descuenta del saldo al sentarse y se devuelve al salir.
+
+Economía: saldo inicial 1000 Óbolos y 3 arcanos comunes de regalo; diario 250. Mejora a II: 2 copias extra + 3 glifo_menor; a III: 3 copias extra + 2 glifo_mayor. Duplicados a nivel máx → polvo (comun 10, raro 25, epico 60, mitico 150). Crear: comun 40, raro 100, epico 250, mitico 600 de polvo.
+
+Sobres (portadas = arcanos): `moon` «Sobre de La Luna» 150 (3 cartas) · `star` «La Estrella» 400 (4) · `sun` «El Sol» 900 (5, 1 raro+ garantizado) · `world` «El Mundo» 2000 (5, 1 épico+ garantizado). Además glifos/polvo pueden salir en huecos.
+
+## WebSocket `/ws` (auth por cookie, se comprueba Origin)
+Cliente → servidor: `{t:'join',roomId}` `{t:'leave'}` `{t:'act',action}` `{t:'chat',text}` `{t:'ping'}`
+Servidor → cliente: `{t:'room',room:RoomSummary&{players:[PublicUser&{id}]}}` `{t:'state',view}` `{t:'events',events}` `{t:'chat',from,text,at}` `{t:'error',error}` `{t:'presence',friends:[{username,online,roomId}]}` `{t:'pong'}`
+Turno: 25 s → `timeoutAction`. Entre manos 4 s. Bots de relleno si `bots:true`.
+
+## Offline
+El navegador importa `/shared/engine/*.js` y juega contra bots en local (sin Óbolos reales; fichas de práctica). Usa la Tirada del usuario.
+
+## Estilo visual (todos)
+Grabado antiguo / xilografía sobre pergamino, tinta negra con tramado, dorado viejo, carmesí y negro profundo; ojos que todo lo ven, rayos, calaveras, lunas, estrellas, velas. Místico, oscuro, elegante. Tipos: serif con versalitas (Cinzel/IM Fell vía Google Fonts con fallback `Georgia, serif`). **Arte 100% original** (no copiar barajas existentes).

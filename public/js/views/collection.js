@@ -1,0 +1,224 @@
+// Colección: rejilla de los 22 Arcanos, detalle con tilt 3D, mejorar/crear y editor de Tirada.
+import { A } from '../api.js';
+import { store } from '../store.js';
+import { ARCANA, BY_ID, arcanaSVG, svgMask, rarityLabel, RARITY_ORDER, arcanaOf } from '../assets.js';
+import { h, fromHTML, tilt, toast, toastError, openModal, loading, errorState, fmt, debounce, busy } from '../ui.js';
+import { icon } from '../icons.js';
+
+export const title = 'Colección';
+
+const CRAFT_COST = { comun: 40, raro: 100, epico: 250, mitico: 600 };
+const UPGRADE = { 2: { copies: 2, item: 'glifo_menor', qty: 3, label: 'glifos menores' }, 3: { copies: 3, item: 'glifo_mayor', qty: 2, label: 'glifos mayores' } };
+const ROMAN_LV = ['', 'I', 'II', 'III'];
+
+export async function mount(root) {
+  let data = null;               // { cards:Map, items, loadout:[] }
+  let rarityFilter = 'all', onlyOwned = false;
+  const cleanups = [];
+  const host = h('div.page');
+  root.append(host);
+  host.append(h('div.page-title', h('h1', 'Colección'), h('p', 'Los veintidós Arcanos Mayores.')), loading('Barajando tu colección…'));
+
+  const owned = (id) => data.cards.get(id);
+
+  async function load() {
+    try {
+      const r = await A.collection();
+      data = { cards: new Map((r.cards || []).map((c) => [c.id, c])), items: r.items || {}, loadout: [...(r.loadout || [])] };
+      build();
+    } catch (e) { host.replaceChildren(h('div.page-title', h('h1', 'Colección')), errorState(e, load)); }
+  }
+
+  /* ───── Estructura ───── */
+  let gridEl, statsEl, slotsEl, saveNote, chipsEl;
+  function build() {
+    statsEl = h('div.coll-stats');
+    chipsEl = h('div.filter-chips');
+    gridEl = h('div.coll-grid');
+    slotsEl = h('div.slots');
+    saveNote = h('small.faint.center');
+    const panel = h('aside.tirada.noir',
+      h('h3.panel-title', 'Tu Tirada'),
+      slotsEl,
+      h('p.hint.center', { style: 'margin:.8rem 0 0' }, 'Arrastra un Arcano a un hueco, o usa el botón ', h('b', '+'), '. Hasta 3.'),
+      saveNote);
+    host.replaceChildren(
+      h('div.page-title', h('h1', 'Colección'), h('p', 'Los veintidós Arcanos Mayores.')),
+      statsEl,
+      h('div.coll-layout', h('div.coll-main', h('div.coll-toolbar', chipsEl, h('label.switch', h('input', { type: 'checkbox', onChange: (e) => { onlyOwned = e.target.checked; paintGrid(); } }), h('span.track'), h('span.small', 'Solo conseguidas'))), gridEl), panel));
+    paintStats(); paintChips(); paintGrid(); paintSlots();
+  }
+
+  function paintStats() {
+    const have = [...data.cards.values()].length;
+    const it = data.items;
+    statsEl.replaceChildren(
+      h('div.stat', h('b', `${have}/${ARCANA.length}`), h('small', 'Arcanos')),
+      h('div.stat', h('span', { html: icon('dust', 22) }), h('b', fmt(it.polvo || 0)), h('small', 'Polvo')),
+      h('div.stat', h('span', { html: icon('glyph', 22) }), h('b', fmt(it.glifo_menor || 0)), h('small', 'Glifos menores')),
+      h('div.stat', h('span.gl2', { html: icon('glyph', 22) }), h('b', fmt(it.glifo_mayor || 0)), h('small', 'Glifos mayores')));
+  }
+
+  function paintChips() {
+    chipsEl.replaceChildren(...[['all', 'Todas'], ...RARITY_ORDER.map((r) => [r, rarityLabel(r)])].map(([k, l]) =>
+      h('button.chip' + (k !== 'all' ? '.r-' + k : '') + (rarityFilter === k ? '.on' : ''), { type: 'button', onClick: () => { rarityFilter = k; paintChips(); paintGrid(); } }, l)));
+  }
+
+  /* ───── Rejilla ───── */
+  function tileEl(a) {
+    const c = owned(a.id);
+    const inTirada = data.loadout.includes(a.id);
+    const art = fromHTML(arcanaSVG(a.id, { foil: !!c?.foil }), 'ctile-art');
+    const el = h('div.ctile.r-' + a.rarity + (c ? '.owned' : '.locked') + (inTirada ? '.in-tirada' : ''),
+      { tabindex: '0', role: 'button', 'aria-label': c ? `${a.name}, nivel ${c.level}` : `${a.name}, sin conseguir`, draggable: c ? 'true' : 'false' },
+      art,
+      c && h('div.ctile-lv', ROMAN_LV[c.level] || c.level),
+      c && c.copies > 0 && h('div.ctile-copies', { title: c.copies + ' copias extra' }, '+' + c.copies),
+      c?.foil && h('div.ctile-foil'),
+      inTirada && h('div.ctile-badge', { title: 'En tu Tirada', html: icon('star', 14) }),
+      c && h('button.ctile-add', { type: 'button', title: inTirada ? 'Quitar de la Tirada' : 'Añadir a la Tirada', 'aria-label': inTirada ? 'Quitar de la Tirada' : 'Añadir a la Tirada', html: icon(inTirada ? 'minus' : 'plus', 16),
+        onClick: (e) => { e.stopPropagation(); toggleLoadout(a.id); } }),
+      h('div.ctile-name', c ? a.name : h('span', a.roman, ' · ???')));
+    el.addEventListener('click', () => openDetail(a.id));
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter') openDetail(a.id); });
+    if (c) {
+      el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', a.id); e.dataTransfer.effectAllowed = 'copy'; el.classList.add('dragging'); document.body.classList.add('is-dragging'); });
+      el.addEventListener('dragend', () => { el.classList.remove('dragging'); document.body.classList.remove('is-dragging'); });
+    }
+    return el;
+  }
+
+  function paintGrid() {
+    const list = ARCANA.filter((a) => (rarityFilter === 'all' || a.rarity === rarityFilter) && (!onlyOwned || owned(a.id)));
+    gridEl.replaceChildren(...(list.length ? list.map(tileEl) : [h('p.dim.center', { style: 'grid-column:1/-1;padding:2rem' }, 'Ningún Arcano coincide con el filtro.')]));
+  }
+
+  /* ───── Tirada ───── */
+  const saveLoadout = debounce(async () => {
+    try { const r = await A.loadout(data.loadout); data.loadout = r.loadout || data.loadout; saveNote.textContent = 'Tirada guardada.'; setTimeout(() => { if (saveNote.textContent === 'Tirada guardada.') saveNote.textContent = ''; }, 2200); }
+    catch (e) { toastError(e); saveNote.textContent = 'No se pudo guardar.'; await load(); }
+  }, 450);
+
+  function setLoadout(next) {
+    data.loadout = next.slice(0, 3);
+    saveNote.textContent = 'Guardando…';
+    saveLoadout();
+    paintSlots(); paintGrid();
+    refreshDetail?.();
+  }
+  function toggleLoadout(id) {
+    if (data.loadout.includes(id)) { setLoadout(data.loadout.filter((x) => x !== id)); return; }
+    if (data.loadout.length >= 3) { toast('Tu Tirada está llena. Quita un Arcano antes.', 'warn'); return; }
+    setLoadout([...data.loadout, id]);
+    toast(`${arcanaOf(id).name} entra en tu Tirada (${data.loadout.length}/3).`, 'ok', 2200);
+  }
+  function dropOnSlot(i, id) {
+    if (!owned(id)) return;
+    const cur = data.loadout.filter((x) => x !== id);
+    const old = data.loadout[i];
+    const arr = [...data.loadout];
+    if (arr.includes(id)) { const j = arr.indexOf(id); arr[j] = old ?? undefined; }
+    arr[i] = id;
+    setLoadout(arr.filter(Boolean));
+  }
+
+  function paintSlots() {
+    slotsEl.replaceChildren(...[0, 1, 2].map((i) => {
+      const id = data.loadout[i];
+      const slot = h('div.slot' + (id ? '.full' : ''), { 'data-i': i });
+      if (id) {
+        const a = arcanaOf(id), c = owned(id);
+        const lv = c?.level || 1;
+        slot.append(
+          h('div.slot-card.r-' + a.rarity, fromHTML(arcanaSVG(id, { foil: !!c?.foil }), 'slot-art')),
+          h('div.slot-info', h('b', a.name), h('small', `Nivel ${ROMAN_LV[lv]} · `, h('span.ether', (a.cost?.[lv - 1] ?? '?') + ' éter'))),
+          h('button.icon-btn.slot-x', { type: 'button', 'aria-label': 'Quitar de la Tirada', html: icon('close', 18), onClick: () => setLoadout(data.loadout.filter((x) => x !== id)) }));
+        slot.addEventListener('click', (e) => { if (!e.target.closest('.slot-x')) openDetail(id); });
+      } else slot.append(h('div.slot-empty', h('span', { html: icon('plus', 24) }), h('small', `Hueco ${['I', 'II', 'III'][i]}`)));
+      slot.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; slot.classList.add('over'); });
+      slot.addEventListener('dragleave', () => slot.classList.remove('over'));
+      slot.addEventListener('drop', (e) => { e.preventDefault(); slot.classList.remove('over'); const did = e.dataTransfer.getData('text/plain'); if (did) dropOnSlot(i, did); });
+      return slot;
+    }));
+  }
+
+  /* ───── Detalle ───── */
+  let refreshDetail = null;
+  function openDetail(id) {
+    const a = arcanaOf(id);
+    let game = 'bj', orient = 'upright';
+    const wrap = h('div.detail');
+    const m = openModal({ title: '', content: wrap, wide: true, className: 'detail-modal', onClose: () => { refreshDetail = null; disposeTilt?.(); } });
+    let disposeTilt = null;
+
+    function render() {
+      disposeTilt?.();
+      const c = owned(id);
+      const lv = c?.level || 0;
+      const inT = data.loadout.includes(id);
+      const svg = arcanaSVG(id, { foil: !!c?.foil });
+      const big = h('div.big-card.r-' + a.rarity + (c ? '' : '.locked') + (orient === 'reversed' ? '.rev' : ''), { style: { '--pmask': svgMask(svg) } },
+        h('div.big-tilt', h('div.big-art', { html: svg }), c?.foil && h('div.big-foil'), h('div.big-glare')));
+      disposeTilt = tilt(big, { max: 16 });
+
+      const orientSeg = h('div.seg.fill', [['upright', 'Derecho'], ['reversed', 'Invertido']].map(([k, l]) => h('button', { type: 'button', class: orient === k ? 'on' : '', onClick: () => { orient = k; big.classList.toggle('rev', k === 'reversed'); paintFx(); orientSeg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', ['upright', 'reversed'][i] === k)); } }, l)));
+      const gameSeg = h('div.seg.fill', [['bj', 'Blackjack'], ['holdem', "Hold'em"]].map(([k, l]) => h('button', { type: 'button', class: game === k ? 'on' : '', onClick: () => { game = k; paintFx(); gameSeg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', ['bj', 'holdem'][i] === k)); } }, l)));
+      const fx = h('div.fx-box');
+      function paintFx() {
+        const text = a[orient]?.[game];
+        fx.className = 'fx-box ' + orient;
+        fx.replaceChildren(h('div.fx-head', h('span', { html: icon(orient === 'upright' ? 'arrowup' : 'swap', 18) }), orient === 'upright' ? 'Derecho: te beneficia' : 'Invertido: maldice a un rival o a la banca'), h('p', text || 'Sin descripción.'));
+      }
+      paintFx();
+
+      const costRow = h('div.costs', [1, 2, 3].map((n) => h('div.cost' + (lv === n ? '.cur' : ''), h('small', 'Nivel ' + ROMAN_LV[n]), h('b', (a.cost?.[n - 1] ?? '–') + ' éter'))));
+
+      const actions = h('div.detail-actions');
+      if (c && lv < 3) {
+        const up = UPGRADE[lv + 1];
+        const haveGl = data.items[up.item] || 0;
+        const okC = c.copies >= up.copies, okG = haveGl >= up.qty;
+        const upBtn = h('button.btn.gold', { type: 'button', disabled: !(okC && okG) }, h('span', { html: icon('arrowup', 18) }), `Mejorar a ${ROMAN_LV[lv + 1]}`);
+        upBtn.addEventListener('click', busy(upBtn, async () => {
+          try { const r = await A.upgrade(id); applyResult(r); toast(`${a.name} asciende al nivel ${ROMAN_LV[r.card?.level ?? lv + 1]}.`, 'ok'); }
+          catch (e) { toastError(e); }
+        }));
+        const need = (ok, txt) => h('span.need' + (ok ? '.ok' : '.no'), h('span', { html: icon(ok ? 'check' : 'close', 14) }), txt);
+        actions.append(h('div.req', h('small.dim', 'Mejora a ' + ROMAN_LV[lv + 1] + ':'),
+          h('div.needs', need(okC, `${c.copies}/${up.copies} copias extra`), need(okG, `${fmt(haveGl)}/${up.qty} ${up.label}`))), upBtn);
+      } else if (c) actions.append(h('p.dim.center', { style: 'margin:0' }, 'Este Arcano está en su nivel máximo. Las copias sobrantes se convierten en polvo.'));
+      const cost = CRAFT_COST[a.rarity] ?? 0, polvo = data.items.polvo || 0;
+      const craftBtn = h('button.btn' + (c ? '' : '.crimson'), { type: 'button', disabled: polvo < cost }, h('span', { html: icon('dust', 18) }), c ? `Crear una copia · ${cost}` : `Crear con polvo · ${cost}`);
+      craftBtn.addEventListener('click', busy(craftBtn, async () => {
+        try { const r = await A.craft(id); applyResult(r); toast(c ? `Nueva copia de ${a.name}.` : `${a.name} se materializa entre el polvo.`, 'ok'); }
+        catch (e) { toastError(e); }
+      }));
+      actions.append(h('div.req', h('small.dim', 'Polvo: '), h('span', `${fmt(polvo)} disponible`), polvo < cost && h('small', { style: 'color:#ff8d95' }, ` · faltan ${cost - polvo}`)), craftBtn);
+      if (c) actions.append(h('button.btn.sm' + (inT ? '.ghost' : ''), { type: 'button', onClick: () => toggleLoadout(id) }, h('span', { html: icon(inT ? 'minus' : 'plus', 16) }), inT ? 'Quitar de la Tirada' : 'Añadir a la Tirada'));
+
+      wrap.replaceChildren(
+        h('div.detail-art', big, h('p.hint.center', 'Mueve el cursor sobre la carta')),
+        h('div.detail-info',
+          h('div.detail-head', h('span.caps.dim.small', `${a.roman} · Arcano Mayor`), h('h2', a.name),
+            h('div.row', { style: 'gap:.5rem' }, h('span.chip.r-' + a.rarity, rarityLabel(a.rarity)),
+              c ? h('span.chip', 'Nivel ' + ROMAN_LV[lv]) : h('span.chip.crimson', 'Sin conseguir'), c?.foil && h('span.chip', 'Foil'), c && c.copies > 0 && h('span.chip', `${c.copies} ${c.copies === 1 ? 'copia extra' : 'copias extra'}`))),
+          a.flavor && h('p.flavor', `«${a.flavor}»`),
+          costRow,
+          h('div.grid-2', orientSeg, gameSeg), fx,
+          a.omen?.text && h('div.omen', h('small.caps', 'Como Presagio'), h('p', a.omen.text)),
+          actions));
+    }
+    refreshDetail = render;
+    render();
+    return m;
+  }
+
+  function applyResult(r) {
+    if (r.items) data.items = { ...data.items, ...r.items };
+    if (r.card) data.cards.set(r.card.id, r.card);
+    paintStats(); paintGrid(); paintSlots(); refreshDetail?.();
+  }
+
+  load();
+  return () => cleanups.forEach((c) => c && c());
+}

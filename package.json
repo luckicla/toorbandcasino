@@ -1,0 +1,12 @@
+{
+  "name": "toorband-casino",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Toorband Casino: casino místico con arcanos del tarot. Moneda ficticia (Óbolos).",
+  "type": "module",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test"
+  }
+}

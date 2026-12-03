@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesa · dev</title>
+<link rel="stylesheet" href="/public/css/table.css">
+<style>html,body{margin:0;height:100%;background:#050304}#app{height:100vh}</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+  // Solo desarrollo. Sirve desde la raíz del repo: python3 -m http.server  →  /public/js/table/dev.html
+  // ?mode=blackjack|holdem  &fake=1 (vistas fijas sin motor)  &phase=…  &online=1 (socket falso; con fake solo muestra el chat)
+  const q = new URLSearchParams(location.search);
+  const mode = q.get('mode') === 'holdem' ? 'holdem' : 'blackjack';
+  const app = document.getElementById('app');
+  const stubApi = async (path) => {
+    if (path === '/api/collection') return { cards: [{ id: 'magician', level: 2, copies: 3 }, { id: 'tower', level: 1, copies: 1 }, { id: 'star', level: 1, copies: 1 }, { id: 'death', level: 1, copies: 1 }], items: {}, loadout: ['magician', 'tower', 'star'] };
+    if (path === '/api/me') return { user: { username: 'luckicla', displayName: 'Lluc', avatarUrl: null } };
+    throw new Error('stub: ' + path);
+  };
+  if (q.get('fake')) {
+    const { mountFake } = await import('./dev-fixtures.js');
+    await mountFake(app, mode, q);
+  } else if (q.get('online') === '1') {
+    const { mountTable } = await import('./index.js');
+    const { makeStubSocket } = await import('./dev-socket.js');
+    window.tbl = mountTable(app, { mode, online: true, roomId: 'dev', socket: makeStubSocket(mode), onExit: () => console.log('exit') });
+  } else {
+    const { mountTable } = await import('./index.js');
+    window.tbl = mountTable(app, { mode, online: false, onExit: () => console.log('exit'), api: stubApi });
+  }
+</script>
+</body>
+</html>

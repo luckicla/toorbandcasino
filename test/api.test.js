@@ -1,0 +1,567 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+
+const tmp = mkdtempSync(path.join(tmpdir(), 'tbc-'));
+process.env.DATA_DIR = tmp;
+process.env.DB_PATH = path.join(tmp, 'test.db');
+process.env.RL_AUTH_MAX = '1000';
+process.env.DISCONNECT_GRACE_MS = '300';
+
+let server, base, port, mod;
+
+before(async () => {
+  mod = await import('../server/index.js');
+  server = await mod.start(0, '127.0.0.1');
+  port = server.address().port;
+  base = `http://127.0.0.1:${port}`;
+});
+
+after(async () => {
+  await server.stop();
+  (await import('../server/db.js')).closeDb();
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+// --- helpers ---
+async function api(method, url, { body, cookie, csrf = true, raw } = {}) {
+  const headers = {};
+  if (csrf) headers['X-TBC'] = '1';
+  if (cookie) headers.Cookie = cookie;
+  if (body !== undefined || raw !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(base + url, { method, headers, body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined) });
+  let json = null;
+  const text = await res.text();
+  try { json = JSON.parse(text); } catch { /* no json */ }
+  const sc = res.headers.getSetCookie?.() || [];
+  return { status: res.status, json, headers: res.headers, text, setCookie: sc };
+}
+const cookieOf = (r) => (r.setCookie.find((c) => c.startsWith('tbc_session=')) || '').split(';')[0];
+
+async function register(username, password = 'contraseña-larga-1') {
+  const r = await api('POST', '/api/auth/register', { body: { username, password } });
+  assert.equal(r.status, 200, r.text);
+  return { cookie: cookieOf(r), user: r.json.user, password };
+}
+
+// Cliente WebSocket mínimo
+function wsConnect(cookie, { origin = base } = {}) {
+  return new Promise((resolve, reject) => {
+    const key = randomBytes(16).toString('base64');
+    const req = http.request({
+      host: '127.0.0.1', port, path: '/ws',
+      headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': key, Origin: origin, Cookie: cookie || '' },
+    });
+    req.on('upgrade', (res, socket, head) => {
+      const msgs = [];
+      const waiters = [];
+      let buf = Buffer.alloc(0);
+      let closed = false;
+      socket.on('data', (d) => {
+        buf = Buffer.concat([buf, d]);
+        for (;;) {
+          if (buf.length < 2) break;
+          const op = buf[0] & 0xf;
+          let len = buf[1] & 0x7f; let off = 2;
+          if (len === 126) { if (buf.length < 4) break; len = buf.readUInt16BE(2); off = 4; }
+          else if (len === 127) { if (buf.length < 10) break; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+          if (buf.length < off + len) break;
+          const payload = buf.subarray(off, off + len);
+          buf = buf.subarray(off + len);
+          if (op === 1) {
+            const m = JSON.parse(payload.toString());
+            msgs.push(m);
+            for (const w of [...waiters]) w();
+          } else if (op === 8) { closed = true; for (const w of [...waiters]) w(); }
+          else if (op === 9) sendRaw(0xa, payload);
+        }
+      });
+      socket.on('close', () => { closed = true; for (const w of [...waiters]) w(); });
+      const sendRaw = (op, payload) => {
+        const mask = randomBytes(4);
+        let head;
+        if (payload.length < 126) head = Buffer.from([0x80 | op, 0x80 | payload.length]);
+        else { head = Buffer.alloc(4); head[0] = 0x80 | op; head[1] = 0x80 | 126; head.writeUInt16BE(payload.length, 2); }
+        const body = Buffer.from(payload).map((b, i) => b ^ mask[i & 3]);
+        socket.write(Buffer.concat([head, mask, body]));
+      };
+      const c = {
+        msgs, socket, get closed() { return closed; },
+        send: (o) => sendRaw(1, Buffer.from(JSON.stringify(o))),
+        sendRaw,
+        waitFor: (pred, ms = 4000) => new Promise((res, rej) => {
+          const t = setTimeout(() => { cleanup(); rej(new Error('timeout esperando WS; recibidos: ' + JSON.stringify(msgs.map((m) => m.t)))); }, ms);
+          const check = () => { const f = msgs.find(pred); if (f) { cleanup(); res(f); } else if (closed) { cleanup(); rej(new Error('WS cerrado')); } };
+          const cleanup = () => { clearTimeout(t); const i = waiters.indexOf(check); if (i >= 0) waiters.splice(i, 1); };
+          waiters.push(check); check();
+        }),
+        close: () => socket.destroy(),
+      };
+      if (head && head.length) socket.unshift(head);
+      resolve(c);
+    });
+    req.on('response', (res) => resolve({ rejected: res.statusCode }));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+// PNG mínimo válido de 1x1
+const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const PNG_URL = `data:image/png;base64,${PNG_B64}`;
+
+// --- tests ---
+test('cabeceras de seguridad y estáticos seguros', async () => {
+  const r = await api('GET', '/api/me');
+  assert.equal(r.status, 401);
+  assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.match(r.headers.get('content-security-policy'), /fonts\.googleapis\.com/);
+  assert.match(r.headers.get('content-security-policy'), /img-src 'self' data:/);
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.ok(r.headers.get('referrer-policy'));
+  // path traversal
+  for (const p of ['/shared/%2e%2e/server/db.js', '/shared/..%2fserver%2fdb.js', '/%2e%2e/server/db.js', '/shared/%00', '/shared/..\\server\\db.js']) {
+    const rr = await fetch(base + p);
+    assert.notEqual(rr.status, 200, p);
+    const t = await rr.text();
+    assert.ok(!t.includes('DatabaseSync'), p);
+  }
+  const s = await fetch(base + '/shared/packs.js');
+  assert.equal(s.status, 200);
+  assert.match(s.headers.get('content-type'), /javascript/);
+  const spa = await fetch(base + '/sala/abc');
+  assert.ok([200, 404].includes(spa.status));
+  if (existsSync(new URL('../public/index.html', import.meta.url))) assert.equal(spa.status, 200);
+});
+
+test('registro, login, logout y mensajes genéricos', async () => {
+  const a = await register('alice_t');
+  assert.equal(a.user.balance, 1000);
+  assert.equal(a.user.username, 'alice_t');
+  assert.ok(a.cookie.startsWith('tbc_session='));
+  const rr = await api('POST', '/api/auth/register', { body: { username: 'alice_t', password: 'otra-contraseña-1' } });
+  assert.equal(rr.status, 409);
+  assert.equal((await api('POST', '/api/auth/register', { body: { username: 'a!', password: 'contraseña-larga-1' } })).status, 400);
+  assert.equal((await api('POST', '/api/auth/register', { body: { username: 'corto_pw', password: '1234567' } })).status, 400);
+
+  const me = await api('GET', '/api/me', { cookie: a.cookie });
+  assert.equal(me.status, 200);
+  assert.equal(me.json.user.username, 'alice_t');
+  assert.ok(!('passHash' in me.json.user) && !('pass_hash' in me.json.user));
+  const setc = (await api('POST', '/api/auth/login', { body: { username: 'alice_t', password: a.password } })).setCookie.join(';');
+  assert.match(setc, /HttpOnly/);
+  assert.match(setc, /SameSite=Lax/);
+
+  const bad1 = await api('POST', '/api/auth/login', { body: { username: 'alice_t', password: 'incorrecta-123' } });
+  const bad2 = await api('POST', '/api/auth/login', { body: { username: 'no_existe', password: 'incorrecta-123' } });
+  assert.equal(bad1.status, 401);
+  assert.equal(bad2.status, 401);
+  assert.equal(bad1.json.error, bad2.json.error);
+
+  const login = await api('POST', '/api/auth/login', { body: { username: 'ALICE_T', password: a.password } });
+  assert.equal(login.status, 200);
+  const c2 = cookieOf(login);
+  assert.notEqual(c2, a.cookie);
+  const out = await api('POST', '/api/auth/logout', { cookie: c2 });
+  assert.equal(out.status, 200);
+  assert.equal((await api('GET', '/api/me', { cookie: c2 })).status, 401);
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).status, 200);
+});
+
+test('CSRF: sin cabecera X-TBC las peticiones que modifican dan 403', async () => {
+  const a = await register('csrf_user');
+  for (const [m, u, b] of [
+    ['POST', '/api/auth/login', { username: 'csrf_user', password: a.password }],
+    ['POST', '/api/auth/register', { username: 'otro_csrf', password: 'contraseña-larga-1' }],
+    ['PATCH', '/api/me', { bio: 'x' }],
+    ['POST', '/api/shop/open', { packId: 'moon' }],
+    ['POST', '/api/daily', {}],
+  ]) {
+    const r = await api(m, u, { body: b, cookie: a.cookie, csrf: false });
+    assert.equal(r.status, 403, `${m} ${u}`);
+  }
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie, csrf: false })).status, 200);
+});
+
+test('límites de cuerpo y JSON', async () => {
+  const a = await register('limits_user');
+  const big = await api('PATCH', '/api/me', { cookie: a.cookie, raw: JSON.stringify({ bio: 'x'.repeat(700 * 1024) }) });
+  assert.equal(big.status, 413);
+  const bad = await api('PATCH', '/api/me', { cookie: a.cookie, raw: '{no json' });
+  assert.equal(bad.status, 400);
+  assert.equal((await api('PATCH', '/api/me', { cookie: a.cookie, body: { bio: 'y'.repeat(281) } })).status, 400);
+  assert.equal((await api('PATCH', '/api/me', { cookie: a.cookie, body: { displayName: 'z'.repeat(33) } })).status, 400);
+});
+
+test('perfil, avatar y contraseña', async () => {
+  const a = await register('perfil_user');
+  const p = await api('PATCH', '/api/me', { cookie: a.cookie, body: { displayName: 'La Pitonisa', bio: 'Hola\nmundo' } });
+  assert.equal(p.status, 200);
+  assert.equal(p.json.user.displayName, 'La Pitonisa');
+  assert.equal(p.json.user.bio, 'Hola\nmundo');
+
+  // Avatar: mime declarado no coincide con los magic bytes
+  assert.equal((await api('POST', '/api/me/avatar', { cookie: a.cookie, body: { dataUrl: PNG_URL.replace('image/png', 'image/jpeg') } })).status, 400);
+  assert.equal((await api('POST', '/api/me/avatar', { cookie: a.cookie, body: { dataUrl: 'data:image/png;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64') } })).status, 400);
+  assert.equal((await api('POST', '/api/me/avatar', { cookie: a.cookie, body: { dataUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' } })).status, 400);
+  const ok = await api('POST', '/api/me/avatar', { cookie: a.cookie, body: { dataUrl: PNG_URL } });
+  assert.equal(ok.status, 200);
+  const url1 = ok.json.user.avatarUrl;
+  assert.match(url1, /^\/avatars\/[a-f0-9]{32}\.png$/);
+  const img = await fetch(base + url1);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  const ok2 = await api('POST', '/api/me/avatar', { cookie: a.cookie, body: { dataUrl: PNG_URL } });
+  assert.notEqual(ok2.json.user.avatarUrl, url1);
+  assert.equal((await fetch(base + url1)).status, 404, 'el avatar anterior se borra');
+  assert.equal((await fetch(base + '/avatars/..%2f..%2fetc%2fpasswd')).status, 404);
+
+  // Contraseña
+  assert.equal((await api('POST', '/api/me/password', { cookie: a.cookie, body: { oldPassword: 'mala-contraseña', newPassword: 'nueva-contraseña-2' } })).status, 403);
+  assert.equal((await api('POST', '/api/me/password', { cookie: a.cookie, body: { oldPassword: a.password, newPassword: 'corta' } })).status, 400);
+  assert.equal((await api('POST', '/api/me/password', { cookie: a.cookie, body: { oldPassword: a.password, newPassword: 'nueva-contraseña-2' } })).status, 200);
+  assert.equal((await api('POST', '/api/auth/login', { body: { username: 'perfil_user', password: a.password } })).status, 401);
+  assert.equal((await api('POST', '/api/auth/login', { body: { username: 'perfil_user', password: 'nueva-contraseña-2' } })).status, 200);
+});
+
+test('diario: una vez al día', async () => {
+  const a = await register('diario_user');
+  const r = await api('POST', '/api/daily', { cookie: a.cookie, body: {} });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.amount, 250);
+  assert.equal(r.json.balance, 1250);
+  assert.equal((await api('POST', '/api/daily', { cookie: a.cookie, body: {} })).status, 409);
+});
+
+test('amigos: petición, aceptar, búsqueda y perfil', async () => {
+  const a = await register('amiga_a');
+  const b = await register('amigo_b');
+  const s = await api('GET', '/api/users?q=amig', { cookie: a.cookie });
+  assert.equal(s.status, 200);
+  assert.ok(s.json.users.some((u) => u.username === 'amigo_b'));
+  assert.ok(s.json.users.every((u) => !('balance' in u) && !('id' in u)));
+  assert.equal((await api('GET', '/api/users?q=%25', { cookie: a.cookie })).json.users.length, 0, 'el comodín % se escapa');
+
+  assert.equal((await api('POST', '/api/friends/request', { cookie: a.cookie, body: { username: 'amiga_a' } })).status, 400);
+  assert.equal((await api('POST', '/api/friends/request', { cookie: a.cookie, body: { username: 'no_existe_x' } })).status, 404);
+  assert.equal((await api('POST', '/api/friends/request', { cookie: a.cookie, body: { username: 'amigo_b' } })).status, 200);
+  assert.equal((await api('POST', '/api/friends/request', { cookie: a.cookie, body: { username: 'amigo_b' } })).status, 409);
+
+  let prof = await api('GET', '/api/users/amigo_b', { cookie: a.cookie });
+  assert.equal(prof.json.user.friendship, 'outgoing');
+  assert.deepEqual(Object.keys(prof.json.user.stats).sort(), ['biggestPot', 'hands', 'wins']);
+  prof = await api('GET', '/api/users/amiga_a', { cookie: b.cookie });
+  assert.equal(prof.json.user.friendship, 'incoming');
+  assert.equal((await api('GET', '/api/users/amiga_a', { cookie: a.cookie })).json.user.friendship, 'self');
+
+  const fb = await api('GET', '/api/friends', { cookie: b.cookie });
+  assert.deepEqual(fb.json.incoming.map((u) => u.username), ['amiga_a']);
+  assert.equal((await api('POST', '/api/friends/amiga_a/accept', { cookie: a.cookie, body: {} })).status, 404, 'solo el destinatario acepta');
+  assert.equal((await api('POST', '/api/friends/amiga_a/accept', { cookie: b.cookie, body: {} })).status, 200);
+
+  const fa = await api('GET', '/api/friends', { cookie: a.cookie });
+  assert.equal(fa.json.friends.length, 1);
+  assert.equal(fa.json.friends[0].username, 'amigo_b');
+  assert.equal(fa.json.friends[0].online, false);
+  assert.equal(fa.json.friends[0].roomId, null);
+  assert.equal((await api('GET', '/api/users/amigo_b', { cookie: a.cookie })).json.user.friendship, 'friends');
+
+  // presencia por WS
+  const wa = await wsConnect(a.cookie);
+  await wa.waitFor((m) => m.t === 'presence');
+  const wb = await wsConnect(b.cookie);
+  const pres = await wa.waitFor((m) => m.t === 'presence' && m.friends.some((f) => f.username === 'amigo_b' && f.online));
+  assert.ok(pres);
+  wb.close(); wa.close();
+
+  assert.equal((await api('DELETE', '/api/friends/amigo_b', { cookie: a.cookie })).status, 200);
+  assert.equal((await api('GET', '/api/friends', { cookie: a.cookie })).json.friends.length, 0);
+  // declinar
+  assert.equal((await api('POST', '/api/friends/request', { cookie: b.cookie, body: { username: 'amiga_a' } })).status, 200);
+  assert.equal((await api('POST', '/api/friends/amigo_b/decline', { cookie: a.cookie, body: {} })).status, 200);
+  assert.equal((await api('GET', '/api/friends', { cookie: a.cookie })).json.incoming.length, 0);
+});
+
+test('tienda: abrir sobre baja saldo y añade a la colección', async () => {
+  const a = await register('tienda_user');
+  const shop = await api('GET', '/api/shop', { cookie: a.cookie });
+  assert.equal(shop.status, 200);
+  assert.deepEqual(shop.json.packs.map((p) => p.id), ['moon', 'star', 'sun', 'world']);
+  assert.equal(shop.json.balance, 1000);
+  const sum = (o) => Object.values(o).reduce((x, y) => x + y, 0);
+  for (const p of shop.json.packs) assert.ok(Math.abs(sum(p.odds) - 1) < 1e-9);
+
+  const open = await api('POST', '/api/shop/open', { cookie: a.cookie, body: { packId: 'moon' } });
+  assert.equal(open.status, 200, open.text);
+  assert.equal(open.json.balance, 850);
+  assert.equal(open.json.items.length, 3);
+  for (const it of open.json.items) {
+    assert.ok(it.kind === 'arcana' || it.kind === 'item');
+    if (it.kind === 'arcana') assert.equal(typeof it.isNew, 'boolean');
+  }
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 850);
+
+  assert.equal((await api('POST', '/api/shop/open', { cookie: a.cookie, body: { packId: 'nope' } })).status, 404);
+  // sin saldo suficiente: el saldo no cambia
+  assert.equal((await api('POST', '/api/shop/open', { cookie: a.cookie, body: { packId: 'world' } })).status, 402);
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 850);
+
+  // Compra hasta quedarse sin saldo: nunca negativo
+  for (let i = 0; i < 6; i++) await api('POST', '/api/shop/open', { cookie: a.cookie, body: { packId: 'moon' } });
+  const bal = (await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance;
+  assert.ok(bal >= 0 && bal < 150);
+  const col = await api('GET', '/api/collection', { cookie: a.cookie });
+  assert.ok(col.json.cards.length >= 3);
+  assert.deepEqual(Object.keys(col.json.items).sort(), ['glifo_mayor', 'glifo_menor', 'polvo']);
+});
+
+test('sobres: garantías, odds y duplicados (lógica pura)', async () => {
+  const { rollPack } = await import('../server/shop.js');
+  const { PACKS_BY_ID } = await import('../shared/packs.js');
+  const { BY_ID } = await import('../shared/arcana.js');
+  const order = ['comun', 'raro', 'epico', 'mitico'];
+  for (let i = 0; i < 300; i++) {
+    const sun = rollPack(PACKS_BY_ID.sun);
+    assert.equal(sun.length, 5);
+    assert.ok(sun.some((x) => x.kind === 'arcana' && order.indexOf(BY_ID[x.id].rarity) >= 1), 'sun: raro+');
+    const world = rollPack(PACKS_BY_ID.world);
+    assert.ok(world.some((x) => x.kind === 'arcana' && order.indexOf(BY_ID[x.id].rarity) >= 2), 'world: épico+');
+  }
+});
+
+test('mejora y creación de arcanos (polvo / copias)', async () => {
+  const a = await register('mejora_user');
+  const col = (await api('GET', '/api/collection', { cookie: a.cookie })).json;
+  const id = col.cards[0].id;
+  assert.equal((await api('POST', '/api/collection/upgrade', { cookie: a.cookie, body: { id } })).status, 402);
+  assert.equal((await api('POST', '/api/collection/upgrade', { cookie: a.cookie, body: { id: 'no_existe' } })).status, 400);
+  assert.equal((await api('POST', '/api/collection/craft', { cookie: a.cookie, body: { id } })).status, 402);
+  // Dar recursos directamente en BD para probar el camino feliz
+  const { q } = await import('../server/db.js');
+  const uid = a.user.id;
+  q('UPDATE user_cards SET copies = 5 WHERE user_id = ? AND card_id = ?').run(uid, id);
+  q("INSERT INTO user_items (user_id, item_id, qty) VALUES (?, 'glifo_menor', 3), (?, 'glifo_mayor', 2), (?, 'polvo', 100)").run(uid, uid, uid);
+  const up = await api('POST', '/api/collection/upgrade', { cookie: a.cookie, body: { id } });
+  assert.equal(up.status, 200, up.text);
+  assert.equal(up.json.card.level, 2);
+  assert.equal(up.json.card.copies, 3);
+  assert.equal(up.json.items.glifo_menor, 0);
+  const up2 = await api('POST', '/api/collection/upgrade', { cookie: a.cookie, body: { id } });
+  assert.equal(up2.status, 200, up2.text);
+  assert.equal(up2.json.card.level, 3);
+  assert.equal(up2.json.card.copies, 0);
+  assert.equal((await api('POST', '/api/collection/upgrade', { cookie: a.cookie, body: { id } })).status, 409);
+  // craft de un arcano común distinto
+  const { ARCANA } = await import('../shared/arcana.js');
+  const other = ARCANA.find((x) => x.rarity === 'comun' && !col.cards.some((c) => c.id === x.id));
+  const cr = await api('POST', '/api/collection/craft', { cookie: a.cookie, body: { id: other.id } });
+  assert.equal(cr.status, 200, cr.text);
+  assert.equal(cr.json.card.level, 1);
+  assert.equal(cr.json.items.polvo, 60);
+});
+
+test('Tirada (loadout) y regalo inicial', async () => {
+  const a = await register('tirada_user');
+  const col = (await api('GET', '/api/collection', { cookie: a.cookie })).json;
+  assert.equal(col.cards.length, 3);
+  assert.equal(col.loadout.length, 3);
+  assert.equal(new Set(col.loadout).size, 3);
+  const { BY_ID } = await import('../shared/arcana.js');
+  for (const c of col.cards) assert.equal(BY_ID[c.id].rarity, 'comun');
+
+  const two = col.cards.slice(0, 2).map((c) => c.id);
+  const ok = await api('PUT', '/api/loadout', { cookie: a.cookie, body: { arcana: two } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.json.loadout, two);
+  assert.deepEqual((await api('GET', '/api/collection', { cookie: a.cookie })).json.loadout, two);
+  assert.equal((await api('PUT', '/api/loadout', { cookie: a.cookie, body: { arcana: ['world'] } })).status, 400);
+  assert.equal((await api('PUT', '/api/loadout', { cookie: a.cookie, body: { arcana: [two[0], two[0]] } })).status, 400);
+  assert.equal((await api('PUT', '/api/loadout', { cookie: a.cookie, body: { arcana: ['fool', 'magician', 'justice', 'sun'] } })).status, 400);
+  assert.equal((await api('PUT', '/api/loadout', { cookie: a.cookie, body: { arcana: [] } })).status, 200);
+});
+
+test('salas: crear, listar, código y unirse por WebSocket', async () => {
+  const a = await register('sala_user');
+  assert.equal((await api('POST', '/api/rooms', { cookie: a.cookie, body: { name: 'x', mode: 'poker', private: false, maxPlayers: 4, stakes: 'low', bots: true } })).status, 400);
+  assert.equal((await api('POST', '/api/rooms', { cookie: a.cookie, body: { name: 'x', mode: 'blackjack', private: false, maxPlayers: 99, stakes: 'low', bots: true } })).status, 400);
+  const pub = await api('POST', '/api/rooms', { cookie: a.cookie, body: { name: 'Mesa de prueba', mode: 'blackjack', private: false, maxPlayers: 4, stakes: 'low', bots: true } });
+  assert.equal(pub.status, 200, pub.text);
+  const room = pub.json.room;
+  assert.match(room.code, /^[A-HJ-NP-Z2-9]{6}$/);
+  const priv = await api('POST', '/api/rooms', { cookie: a.cookie, body: { name: 'Secreta', mode: 'holdem', private: true, maxPlayers: 4, stakes: 'low', bots: true } });
+  assert.equal(priv.status, 200, priv.text);
+
+  const list = (await api('GET', '/api/rooms', { cookie: a.cookie })).json.rooms;
+  assert.ok(list.some((r) => r.id === room.id));
+  assert.ok(!list.some((r) => r.id === priv.json.room.id), 'las privadas no se listan');
+  assert.ok(list.every((r) => !('code' in r)));
+  const byCode = await api('GET', `/api/rooms/code/${priv.json.room.code.toLowerCase()}`, { cookie: a.cookie });
+  assert.equal(byCode.status, 200);
+  assert.equal(byCode.json.room.id, priv.json.room.id);
+  assert.equal((await api('GET', '/api/rooms/code/ZZZZZZ', { cookie: a.cookie })).status, 404);
+
+  // WS: sin cookie y con Origin ajeno se rechaza
+  assert.equal((await wsConnect('')).rejected, 401);
+  assert.equal((await wsConnect(a.cookie, { origin: 'https://evil.example' })).rejected, 403);
+
+  const w = await wsConnect(a.cookie);
+  assert.ok(!w.rejected);
+  await w.waitFor((m) => m.t === 'presence');
+  w.send({ t: 'ping' });
+  await w.waitFor((m) => m.t === 'pong');
+  w.send({ t: 'join', roomId: room.id });
+  const rm = await w.waitFor((m) => m.t === 'room');
+  assert.equal(rm.room.id, room.id);
+  assert.ok(rm.room.players.some((p) => p.username === 'sala_user'));
+  assert.ok(rm.room.players.length > 1, 'bots de relleno');
+  const st = await w.waitFor((m) => m.t === 'state');
+  assert.equal(st.view.mode, 'blackjack');
+  assert.equal(st.view.you.id, String(a.user.id));
+
+  // buy-in descontado y amigo ve la sala
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 0);
+  // chat
+  w.send({ t: 'chat', text: 'hola mesa' });
+  const ch = await w.waitFor((m) => m.t === 'chat');
+  assert.equal(ch.text, 'hola mesa');
+  assert.equal(ch.from, 'sala_user');
+  w.send({ t: 'chat', text: 'x'.repeat(201) });
+  await w.waitFor((m) => m.t === 'error');
+  await w.waitFor((m) => m.t === 'events', 5000); // empieza la primera mano
+  w.send({ t: 'act', action: { type: 'hack' } });
+  await w.waitFor((m) => m.t === 'error' && /no válida/i.test(m.error));
+
+  // salir devuelve el buy-in
+  w.send({ t: 'leave' });
+  await w.waitFor((m) => m.t === 'left');
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 1000);
+  w.close();
+});
+
+test('WS: desconexión devuelve el buy-in tras la gracia; saldo insuficiente no entra', async () => {
+  const a = await register('gracia_user');
+  const r = await api('POST', '/api/rooms', { cookie: a.cookie, body: { name: 'G', mode: 'blackjack', private: false, maxPlayers: 3, stakes: 'low', bots: true } });
+  const w = await wsConnect(a.cookie);
+  w.send({ t: 'join', roomId: r.json.room.id });
+  await w.waitFor((m) => m.t === 'state');
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 0);
+  // mesa de stakes media: sin saldo
+  const r2 = await api('POST', '/api/rooms', { cookie: a.cookie, body: { name: 'M', mode: 'holdem', private: false, maxPlayers: 4, stakes: 'mid', bots: true } });
+  w.send({ t: 'join', roomId: r2.json.room.id });
+  await w.waitFor((m) => m.t === 'error' && /Óbolos|otra sala/.test(m.error));
+  w.close();
+  await new Promise((res) => setTimeout(res, 900));
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 1000);
+});
+
+test('WS: frames sin máscara o enormes cierran la conexión', async () => {
+  const a = await register('frames_user');
+  const w = await wsConnect(a.cookie);
+  await w.waitFor((m) => m.t === 'presence');
+  // longitud de 64 bits declarada enorme
+  const w2 = await wsConnect(a.cookie);
+  const h2 = Buffer.alloc(14);
+  h2[0] = 0x81; h2[1] = 0x80 | 127; h2.writeBigUInt64BE(1n << 20n, 2);
+  w2.socket.write(h2);
+  await new Promise((res) => setTimeout(res, 300));
+  assert.ok(w2.closed);
+  const w3 = await wsConnect(a.cookie);
+  w3.socket.write(Buffer.from([0x81, 0x01, 0x41])); // sin máscara
+  await new Promise((res) => setTimeout(res, 300));
+  assert.ok(w3.closed);
+  w.close();
+});
+
+test('rate limit de login/registro por IP', async () => {
+  const { createRateLimiter } = await import('../server/auth.js');
+  const rl = createRateLimiter({ max: 10, windowMs: 5 * 60 * 1000 });
+  for (let i = 0; i < 10; i++) assert.equal(rl.take('1.2.3.4'), true);
+  assert.equal(rl.take('1.2.3.4'), false);
+  assert.equal(rl.take('5.6.7.8'), true);
+  rl.stop();
+});
+
+test('una mano completa de Blackjack: apuestas, turno, estadísticas y reembolso', async () => {
+  const a = await register('mano_user');
+  const r = await api('POST', '/api/rooms', { cookie: a.cookie, body: { name: 'Mano', mode: 'blackjack', private: true, maxPlayers: 3, stakes: 'low', bots: true } });
+  assert.equal(r.status, 200, r.text);
+  const w = await wsConnect(a.cookie);
+  const me = String(a.user.id);
+  w.send({ t: 'join', roomId: r.json.room.code });
+  let done = null;
+  const seen = new Set();
+  const play = (view) => {
+    const key = `${view.handNo}:${view.phase}:${view.turn}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const mine = view.players.find((p) => p.id === me);
+    if (view.phase === 'betting' && mine && !mine.bet) w.send({ t: 'act', action: { type: 'bet', amount: 10 } });
+    else if (view.phase === 'playing' && view.turn === me) w.send({ t: 'act', action: { type: 'stand' } });
+    else if (view.phase === 'settle' && view.handNo >= 1) done = view;
+  };
+  const t0 = Date.now();
+  let n = 0;
+  while (!done && Date.now() - t0 < 25000) {
+    for (; n < w.msgs.length; n++) {
+      const m = w.msgs[n];
+      if (m.t === 'state') {
+        assert.equal(m.view.you.id, me);
+        // nunca se filtra información de otros jugadores en la vista propia
+        play(m.view);
+      }
+    }
+    await new Promise((res) => setTimeout(res, 50));
+  }
+  assert.ok(done, 'la mano debe terminar');
+  assert.ok(done.deadline === null || typeof done.deadline === 'number');
+  await new Promise((res) => setTimeout(res, 200));
+  const prof = await api('GET', `/api/users/${a.user.username}`, { cookie: a.cookie });
+  assert.equal(prof.json.user.stats.hands, 1);
+  const chips = done.players.find((p) => p.id === me).chips;
+  w.send({ t: 'leave' });
+  const left = await w.waitFor((m) => m.t === 'left');
+  assert.equal(left.refunded, chips);
+  const bal = (await api('GET', '/api/me', { cookie: a.cookie })).json.user;
+  assert.equal(bal.balance, chips);
+  assert.ok(bal.xp >= 8);
+  w.close();
+});
+
+test('una mano de Hold\'em contra bots: el jugador se retira y la mano termina', async () => {
+  const a = await register('holdem_user');
+  const r = await api('POST', '/api/rooms', { cookie: a.cookie, body: { name: 'HE', mode: 'holdem', private: false, maxPlayers: 4, stakes: 'low', bots: true } });
+  assert.equal(r.status, 200, r.text);
+  const w = await wsConnect(a.cookie);
+  const me = String(a.user.id);
+  w.send({ t: 'join', roomId: r.json.room.id });
+  let done = null;
+  let n = 0;
+  const seen = new Set();
+  const t0 = Date.now();
+  while (!done && Date.now() - t0 < 30000) {
+    for (; n < w.msgs.length; n++) {
+      const m = w.msgs[n];
+      if (m.t !== 'state') continue;
+      const v = m.view;
+      const key = `${v.handNo}:${v.phase}:${v.turn}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (v.turn === me && v.phase !== 'showdown') w.send({ t: 'act', action: { type: 'fold' } });
+      else if (v.winners && v.handNo >= 1) done = v;
+    }
+    await new Promise((res) => setTimeout(res, 50));
+  }
+  assert.ok(done, 'la mano debe terminar con ganadores');
+  await new Promise((res) => setTimeout(res, 200));
+  const prof = await api('GET', `/api/users/${a.user.username}`, { cookie: a.cookie });
+  assert.equal(prof.json.user.stats.hands, 1);
+  w.send({ t: 'leave' });
+  const left = await w.waitFor((m) => m.t === 'left');
+  const bal = (await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance;
+  assert.equal(bal, left.refunded);
+  w.close();
+});

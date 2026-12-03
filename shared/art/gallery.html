@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Toorband Casino — galería de arte</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; background:#0d0b0a radial-gradient(ellipse at top,#1d1611,#0d0b0a 70%); background-color:#0d0b0a; color:#d9c79a; font-family:'Cinzel','IM Fell English SC',Georgia,serif; padding:24px 20px 80px; }
+  h1 { text-align:center; letter-spacing:.3em; font-weight:600; color:#e0b957; margin:8px 0 4px; }
+  h2 { letter-spacing:.25em; font-weight:500; color:#c9993a; border-bottom:1px solid #4a3a20; padding-bottom:6px; margin:44px 0 18px; text-transform:uppercase; font-size:15px; }
+  .grid { display:grid; gap:18px; justify-items:center; }
+  .g22 { grid-template-columns:repeat(auto-fill,minmax(var(--w,300px),1fr)); }
+  figure { margin:0; text-align:center; }
+  figure svg { display:block; width:var(--w,300px); height:auto; filter:drop-shadow(0 6px 14px #000a); }
+  figcaption { font-size:11px; opacity:.6; margin-top:6px; letter-spacing:.1em; }
+  .row { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; justify-content:center; }
+  .bgl { background:#e8dcc0; padding:20px; border-radius:6px; }
+  .wide { --w: 520px; }
+  .small svg { width:100%; }
+  .logos svg { max-width:100%; }
+  .cards figure svg { width:var(--cw,110px); }
+  .packs figure svg { width:200px; }
+  .foilwrap svg { width:300px; }
+</style>
+</head>
+<body>
+<h1>TOORBAND CASINO</h1>
+<p style="text-align:center;opacity:.6;margin:0">Galería de arte — todo SVG generado por código</p>
+<div id="root"></div>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const only = q.get('only');
+const W = q.get('w');
+const root = document.getElementById('root');
+const sec = (title, cls = '') => { const h = document.createElement('h2'); h.textContent = title; const d = document.createElement('div'); d.className = cls; root.append(h, d); return d; };
+const fig = (svg, cap, style = '') => { const f = document.createElement('figure'); f.innerHTML = svg + `<figcaption>${cap}</figcaption>`; if (style) f.style.cssText = style; return f; };
+const show = (s) => !only || only.split(',').includes(s);
+const fail = (what, e) => { const p = document.createElement('pre'); p.style.color = '#f66'; p.textContent = what + ': ' + e.stack; root.append(p); console.error(what, e); };
+
+if (show('arcana')) {
+  try {
+    const { arcanaSVG, ARCANA_IDS, ARCANA_NAMES } = await import('./arcana.js');
+    const ids = (q.get('ids') || '').split(',').filter(Boolean);
+    const list = ids.length ? ids : ARCANA_IDS;
+    for (const variant of ['parchment', 'noir']) {
+      const g = sec(`Arcanos — ${variant === 'parchment' ? 'pergamino' : 'noir'}`, 'grid g22');
+      if (W) g.style.setProperty('--w', W + 'px');
+      for (const id of list) g.append(fig(arcanaSVG(id, { variant }), `${id} · ${ARCANA_NAMES[id]}`));
+    }
+    if (show('arcana')) {
+      const g = sec('Foil (animado)', 'row foilwrap');
+      for (const [id, v] of [['star', 'parchment'], ['sun', 'noir'], ['moon', 'noir']]) g.append(fig(arcanaSVG(id, { variant: v, foil: true }), `${id} foil · ${v}`));
+    }
+  } catch (e) { fail('arcana', e); }
+}
+if (show('logo')) {
+  try {
+    const { logoSVG, logoMarkSVG } = await import('./logo.js');
+    const g = sec('Logo', 'row logos');
+    g.append(fig(`<div style="background:#0d0b0a;padding:20px;border:1px solid #3a2e1c">${logoSVG({ size: 520 })}</div>`, 'logoSVG (oscuro)'));
+    g.append(fig(`<div class="bgl">${logoSVG({ size: 420, variant: 'light' })}</div>`, 'logoSVG (claro)'));
+    const m = document.createElement('div'); m.className = 'row small';
+    for (const s of [220, 96, 48, 24, 16]) m.append(fig(`<div style="width:${s}px">${logoMarkSVG()}</div>`, s + 'px'));
+    g.append(m);
+  } catch (e) { fail('logo', e); }
+}
+if (show('cards')) {
+  try {
+    const { playingCardSVG, cardBackSVG } = await import('./cards.js');
+    const g = sec('Cartas de póker', 'row cards');
+    if (W) g.style.setProperty('--cw', W + 'px');
+    const ranks = ['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+    for (const s of ['S','H','D','C']) { const r = document.createElement('div'); r.className = 'row cards'; r.style.width = '100%'; if (W) r.style.setProperty('--cw', W + 'px'); for (const rk of ranks) r.append(fig(playingCardSVG({ r: rk, s }), rk + s)); g.append(r); }
+    const b = sec('Dorsos y carta oculta', 'row cards');
+    b.style.setProperty('--cw', '170px');
+    for (const v of ['noir', 'crimson', 'parchment']) b.append(fig(cardBackSVG({ variant: v }), 'dorso ' + v));
+    b.append(fig(playingCardSVG(null), 'null → dorso'));
+  } catch (e) { fail('cards', e); }
+}
+if (show('packs')) {
+  try {
+    const { packSVG } = await import('./packs.js');
+    const g = sec('Sobres', 'row packs');
+    for (const p of ['moon', 'star', 'sun', 'world']) g.append(fig(packSVG(p), p));
+  } catch (e) { fail('packs', e); }
+}
+document.body.dataset.ready = '1';
+</script>
+</body>
+</html>
