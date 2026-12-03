@@ -41,7 +41,7 @@ export class TableBase {
     this.center = h('div', { class: 'tbl-center' });
     this.seatsEl = h('div', { class: 'tbl-seats' });
     this.deckEl = h('div', { class: 'tbl-deck', title: 'Mazo' });
-    for (let i = 0; i < 4; i++) this.deckEl.append(h('div', { class: 'dk', style: { '--k': i }, html: this.art.back() }));
+    for (let i = 0; i < 4; i++) this.deckEl.append(h('div', { class: 'dk', style: { '--k': i }, html: (this.art.pback || this.art.back)() }));
     this.omenHost = h('div', { class: 'omen-host' });
     this.hint = h('div', { class: 'tbl-hint', hidden: true });
     this.fx = h('div', { class: 'tbl-fx' });

@@ -5,6 +5,8 @@ import { packSVG, svgMask } from '../assets.js';
 import { playOpening, forceCloseOpening } from '../opening.js';
 import { h, fromHTML, tilt, gyroTilt, toast, toastError, loading, errorState, fmt, obolos } from '../ui.js';
 import { icon, coin } from '../icons.js';
+import { loadDecks, DECKS, DEFAULT_DECK, equippedDeck, equipDeck, normDeck } from '../decks.js';
+import { deckFan, openDeckViewer, confirmBuyDeck } from '../deckui.js';
 
 export const title = 'Tienda';
 
@@ -16,19 +18,24 @@ function oddsPct(odds = {}) {
   return vals.map((v) => (v / sum) * 100);
 }
 
-export async function mount(root) {
+export async function mount(root, { query = {} } = {}) {
   const cleanups = [];
   const host = h('div.page');
   root.append(host);
   host.append(h('div.page-title', h('h1', 'Tienda del Arcano'), h('p', 'Cada sobre guarda un fragmento del destino.')), loading('Desempolvando los sobres…'));
 
   let packs = [], balance = store.user?.balance ?? 0, rendered = false;
+  let decks = [], tab = query.tab === 'barajas' ? 'barajas' : 'sobres';
+  let decksPanel = null, packsPanel = null, tabsEl = null;
   const buyBtns = new Map();
+  const deckCards = new Map();   // id → { refresh() }
 
   async function load() {
     try {
       const r = await A.shop();
       packs = r.packs || []; balance = r.balance ?? balance;
+      await loadDecks();
+      decks = mergeDecks(r.decks);
       store.setBalance(balance);
       paint();
     } catch (e) {
@@ -66,12 +73,123 @@ export async function mount(root) {
           h('p.pack-desc', p.desc || ''),
           odds, btn)));
     });
-    host.replaceChildren(h('div.page-title', h('h1', 'Tienda del Arcano'), h('p', 'Cada sobre guarda un fragmento del destino.')),
-      h('div.shop-wallet', h('span.dim', 'Tienes'), obolos(store.user?.balance ?? balance, { size: 24 })), grid,
+    packsPanel = h('div.shop-panel#panel-sobres', { role: 'tabpanel' }, grid);
+    decksPanel = h('div.shop-panel#panel-barajas', { role: 'tabpanel', hidden: true });
+    tabsEl = h('div.tabs.shop-tabs', { role: 'tablist' },
+      [['sobres', 'Sobres'], ['barajas', 'Barajas']].map(([k, l]) => h('button', { type: 'button', role: 'tab', dataset: { tab: k }, onClick: () => setTab(k) }, l)));
+    host.replaceChildren(h('div.page-title', h('h1', 'Tienda del Arcano'), h('p', 'Sobres de destino y barajas para tu mesa.')),
+      h('div.shop-wallet', h('span.dim', 'Tienes'), obolos(store.user?.balance ?? balance, { size: 24 })), tabsEl, packsPanel, decksPanel,
       h('p.center.faint.small', { style: 'margin-top:2rem' }, 'Los Óbolos son moneda ficticia del juego. No tienen valor real.'));
     rendered = true;
     paintButtons();
     cleanups.push(gyroTilt(() => tiltTargets));
+    setTab(tab, false);
+  }
+
+  function setTab(k, push = true) {
+    tab = k;
+    for (const b of tabsEl.children) { const on = b.dataset.tab === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
+    packsPanel.hidden = k !== 'sobres';
+    decksPanel.hidden = k !== 'barajas';
+    if (k === 'barajas' && !decksPanel.firstChild) paintDecks();
+    if (push) { try { history.replaceState(null, '', k === 'barajas' ? '#/shop?tab=barajas' : '#/shop'); } catch { /* sin history */ } }
+  }
+
+  /* ───── Barajas ───── */
+  function mergeDecks(server) {
+    const byId = new Map((server || []).map((d) => [d.id, d]));
+    const list = (server && server.length ? server : DECKS.map((d) => ({ ...d, owned: d.price === 0, exoticOwned: false })));
+    return list.map((d) => ({ ...(DECKS.find((x) => x.id === d.id) || {}), ...(byId.get(d.id) || d) })).filter((d) => d.id !== DEFAULT_DECK && !(d.price === 0));
+  }
+  const deckOf = (id) => decks.find((d) => d.id === id);
+  const isEquipped = (id, exo = false) => { const e = equippedDeck(); return e.id === id && e.exotic === exo; };
+
+  function paintDecks() {
+    deckCards.clear();
+    const grid = h('div.decks');
+    decks.forEach((d, i) => grid.append(deckCard(d, i)));
+    const n = decks.filter((d) => d.owned).length;
+    decksPanel.replaceChildren(
+      h('p.center.dim.decks-intro', `${n} de ${decks.length} barajas en tu poder. Cada una cambia el arte de todas tus cartas de póker en la mesa.`),
+      grid);
+    refreshDecks();
+  }
+
+  function deckCard(d, i) {
+    const fan = deckFan(d.id, { index: i });
+    cleanups.push(fan.dispose);
+    fan.el.addEventListener('click', () => view(d));
+    fan.el.setAttribute('role', 'button'); fan.el.tabIndex = 0;
+    fan.el.setAttribute('aria-label', `Ver la baraja ${d.name}`);
+    fan.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); view(d); } });
+    const badges = h('div.deck-badges');
+    const btn = h('button.btn.gold.block', { type: 'button' });
+    const exo = h('div.deck-exo');
+    const peek = h('button.btn.ghost.sm', { type: 'button', onClick: () => view(d) }, 'Ver baraja');
+    const el = h('article.deck-card', { style: { '--i': Math.min(i, 12) }, dataset: { deck: d.id } },
+      fan.el,
+      h('div.deck-info.noir', h('h3', d.name), badges, h('p.deck-desc', d.desc || ''), exo, h('div.deck-actions', btn, peek)));
+    const entry = {
+      refresh() {
+        const cur = deckOf(d.id) || d;
+        const eq = isEquipped(cur.id, false), eqX = isEquipped(cur.id, true);
+        el.classList.toggle('owned', !!cur.owned); el.classList.toggle('equipped', eq || eqX);
+        badges.replaceChildren(...[h('span.chip', cur.theme),
+          cur.owned ? h('span.chip.ok', 'Comprada') : null,
+          (eq || eqX) ? h('span.chip.crimson', { html: icon('check', 12) + (eqX ? ' Equipada · exótica' : ' Equipada') }) : null].filter(Boolean));
+        exo.replaceChildren(h('span', { html: icon(cur.exoticOwned ? 'sparkle' : 'lock', 14) }),
+          cur.exoticOwned ? h('span', 'Exótica: ', h('b', cur.exoticName || '')) : h('span', 'Exótica solo en sobres'));
+        exo.classList.toggle('got', !!cur.exoticOwned);
+        btn.disabled = false; btn.classList.remove('is-poor', 'ghost', 'crimson'); btn.classList.add('gold');
+        let showPeek = true;
+        if (!cur.owned) {
+          const bal = store.user?.balance ?? balance, can = bal >= cur.price;
+          btn.classList.toggle('is-poor', !can);
+          btn.replaceChildren(h('span.coin-ico', { html: coin(20) }), fmt(cur.price), can ? ' · Comprar' : ' · Faltan ' + fmt(cur.price - bal));
+          btn.onclick = () => buyDeck(cur);
+        } else if (eq && !cur.exoticOwned) {
+          btn.classList.replace('gold', 'ghost'); btn.disabled = true; btn.replaceChildren('Equipada');
+        } else if (!eq) {
+          btn.replaceChildren('Equipar'); btn.onclick = () => equip(cur, false);
+        } else { btn.replaceChildren('Ver baraja'); btn.onclick = () => view(cur); showPeek = false; }
+        peek.hidden = !showPeek;
+      },
+    };
+    deckCards.set(d.id, entry);
+    return el;
+  }
+
+  function refreshDecks() { for (const e of deckCards.values()) e.refresh(); }
+
+  async function buyDeck(d) {
+    const bal = store.user?.balance ?? balance;
+    if (bal < d.price) { toast(`Te faltan ${fmt(d.price - bal)} Óbolos para esta baraja.`, 'warn'); return false; }
+    if (!(await confirmBuyDeck(d, bal))) return false;
+    try {
+      const r = await A.buyDeck(d.id);
+      if (typeof r.balance === 'number') { balance = r.balance; store.setBalance(r.balance); }
+      if (Array.isArray(r.decks)) decks = mergeDecks(r.decks); else { const x = deckOf(d.id); if (x) x.owned = true; }
+      refreshDecks();
+      toast(`«${d.name}» ya es tuya. Equípala para verla en la mesa.`, 'ok');
+      return true;
+    } catch (e) { toastError(e); return false; }
+  }
+
+  async function equip(d, exotic) {
+    try {
+      await equipDeck(d.id, exotic);
+      refreshDecks();
+      toast(`«${exotic ? d.exoticName : d.name}» equipada: así lucirán tus cartas en la mesa.`, 'ok');
+    } catch (e) { toastError(e); }
+  }
+
+  function view(d) {
+    openDeckViewer({
+      deck: d, packs,
+      getState: () => { const x = deckOf(d.id) || d; return { owned: !!x.owned, exoticOwned: !!x.exoticOwned, equipped: equippedDeck(), balance: store.user?.balance ?? balance }; },
+      onBuy: (dk) => buyDeck(deckOf(dk.id) || dk),
+      onEquip: (dk, exo) => equip(deckOf(dk.id) || dk, exo),
+    });
   }
 
   function paintButtons() {
@@ -83,7 +201,7 @@ export async function mount(root) {
       btn.replaceChildren(h('span.coin-ico', { html: coin(20) }), fmt(pack.price), can ? ' · Comprar' : ' · Faltan ' + fmt(pack.price - bal));
     }
   }
-  cleanups.push(store.subscribe(() => { if (rendered) { paintButtons(); const w = host.querySelector('.shop-wallet'); if (w) w.replaceChildren(h('span.dim', 'Tienes'), obolos(store.user?.balance ?? 0, { size: 24 })); } }));
+  cleanups.push(store.subscribe(() => { if (rendered) { paintButtons(); refreshDecks(); const w = host.querySelector('.shop-wallet'); if (w) w.replaceChildren(h('span.dim', 'Tienes'), obolos(store.user?.balance ?? 0, { size: 24 })); } }));
 
   let buying = false;
   async function buy(p) {

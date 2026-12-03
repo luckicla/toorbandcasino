@@ -60,7 +60,7 @@ async function register({ username, password } = {}) {
     const r = await c.auth.signInWithPassword({ email: emailOf(username), password });
     if (r.error) throw authError(r.error);
   }
-  return { user: await rpc('me', {}, c) };
+  return { user: withDeck(await rpc('me', {}, c)) };
 }
 async function login({ username, password } = {}) {
   const c = await getClient();
@@ -68,7 +68,7 @@ async function login({ username, password } = {}) {
   if (!username || !password) throw new ApiError('Escribe tu nombre de usuario y contraseña.', 400);
   const { error } = await c.auth.signInWithPassword({ email: emailOf(username), password });
   if (error) throw authError(error);
-  return { user: await rpc('me', {}, c) };
+  return { user: withDeck(await rpc('me', {}, c)) };
 }
 async function logout() {
   const c = await getClient();
@@ -76,10 +76,15 @@ async function logout() {
   try { await c.auth.signOut(); } catch { /* sesión ya caducada */ }
   return { ok: true };
 }
+// Barajas: el contrato siempre entrega equippedDeck:{id,exotic}; aquí se normaliza por si la RPC devuelve texto o null.
+const DEFAULT_DECK = 'grabado';
+const normDeck = (d) => (typeof d === 'string' ? { id: d, exotic: false } : { id: d?.id || DEFAULT_DECK, exotic: !!d?.exotic });
+const withDeck = (u) => (u && typeof u === 'object' ? { ...u, equippedDeck: normDeck(u.equippedDeck) } : u);
+
 async function me() {
   const c = await getClient();
   await needSession(c);
-  return { user: await rpc('me', {}, c) };
+  return { user: withDeck(await rpc('me', {}, c)) };
 }
 async function changePassword({ oldPassword, newPassword } = {}) {
   const c = await getClient();
@@ -137,9 +142,17 @@ const ROUTES = [
   R('POST', /^api\/friends\/([^/]+)\/accept$/, (m) => rpc('friend_accept', { p_username: dec(m[1]) })),
   R('POST', /^api\/friends\/([^/]+)\/decline$/, (m) => rpc('friend_decline', { p_username: dec(m[1]) })),
   R('DELETE', /^api\/friends\/([^/]+)$/, (m) => rpc('friend_remove', { p_username: dec(m[1]) })),
-  R('GET', /^api\/shop$/, () => rpc('get_shop')),
+  R('GET', /^api\/shop$/, async () => { const r = (await rpc('get_shop')) || {}; return { ...r, decks: Array.isArray(r.decks) ? r.decks : [] }; }),
   R('POST', /^api\/shop\/open$/, (_m, b = {}) => rpc('open_pack', { p_pack: b.packId })),
-  R('GET', /^api\/collection$/, () => rpc('get_collection')),
+  R('POST', /^api\/shop\/deck$/, (_m, b = {}) => rpc('buy_deck', { p_deck: b.deckId })),
+  R('PUT', /^api\/deck$/, async (_m, b = {}) => {
+    const r = (await rpc('set_deck', { p_deck: b.id, p_exotic: b.exotic === true })) || {};
+    return { ...r, equippedDeck: normDeck(r.equippedDeck ?? { id: b.id, exotic: b.exotic === true }) };
+  }),
+  R('GET', /^api\/collection$/, async () => {
+    const r = (await rpc('get_collection')) || {};
+    return { ...r, decks: Array.isArray(r.decks) ? r.decks : [], equippedDeck: normDeck(r.equippedDeck) };
+  }),
   R('POST', /^api\/collection\/upgrade$/, (_m, b = {}) => rpc('upgrade_card', { p_id: b.id })),
   R('POST', /^api\/collection\/craft$/, (_m, b = {}) => rpc('craft_card', { p_id: b.id })),
   R('PUT', /^api\/loadout$/, (_m, b = {}) => rpc('set_loadout', { p_ids: Array.isArray(b.arcana) ? b.arcana : [] })),

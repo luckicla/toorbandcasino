@@ -74,6 +74,8 @@ export const A = {
   friendRemove: (u) => del('api/friends/' + enc(u)),
   shop: () => get('api/shop'),
   open: (packId) => post('api/shop/open', { packId }),
+  buyDeck: (deckId) => post('api/shop/deck', { deckId }),
+  setDeck: (id, exotic = false) => put('api/deck', { id, exotic: !!exotic }),
   collection: () => get('api/collection'),
   upgrade: (id) => post('api/collection/upgrade', { id }),
   craft: (id) => post('api/collection/craft', { id }),

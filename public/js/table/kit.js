@@ -239,7 +239,7 @@ export function cardEl(card, art) {
   const el = h('div', { class: 'pc' });
   const inner = h('div', { class: 'pc-in' });
   const face = h('div', { class: 'pc-face' });
-  const back = h('div', { class: 'pc-back', html: art.back() });
+  const back = h('div', { class: 'pc-back', html: (art.pback || art.back)() });
   inner.append(face, back);
   el.append(inner);
   el._inner = inner;
@@ -250,7 +250,7 @@ export function cardEl(card, art) {
 export const cardKey = (c) => (c ? c.r + c.s : '·');
 export function setCard(el, card, art) {
   el._key = cardKey(card);
-  if (card) { el._face.innerHTML = art.card(card); el.classList.remove('down'); el.dataset.suit = card.s; }
+  if (card) { el._face.innerHTML = (art.pcard || art.card)(card); el.classList.remove('down'); el.dataset.suit = card.s; }
   else { el._face.innerHTML = ''; el.classList.add('down'); delete el.dataset.suit; }
 }
 

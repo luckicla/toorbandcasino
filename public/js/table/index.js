@@ -20,6 +20,18 @@ function ensureCss() {
     setTimeout(res, 1800);
   });
 }
+/** Baraja equipada del jugador: opts.deck, el usuario del store. Nunca rompe la mesa. */
+async function deckPainters(opts) {
+  try {
+    let deck = opts.deck;
+    if (!deck) { try { deck = (await import('../store.js')).store.user?.equippedDeck; } catch { /* dev.html sin store */ } }
+    if (!deck || (typeof deck === 'object' && !deck.id)) return null;
+    const m = await import('../decks.js');
+    await m.loadDecks();
+    return m.tablePainters(deck);
+  } catch (e) { console.warn('[mesa] baraja no disponible, uso la clásica', e); return null; }
+}
+
 async function pickExport(path, names) {
   const m = await import(path);
   for (const n of names) if (m[n] != null) return m[n];
@@ -47,8 +59,12 @@ export function mountTable(el, opts = {}) {
   const exit = () => { leave(); ctrl?.destroy(); try { opts.onExit?.(); } catch { /* ignore */ } };
 
   (async () => {
-    const [art] = await Promise.all([loadArt(), ensureCss()]);
+    const [art0] = await Promise.all([loadArt(), ensureCss()]);
     if (destroyed) return;
+    // La baraja equipada sale del usuario ya cargado (/api/me al arrancar la SPA, actualizado al equipar), online y offline.
+    const deckP = await deckPainters(opts);
+    if (destroyed) return;
+    const art = deckP ? { ...art0, pcard: deckP.card, pback: deckP.back } : art0;
     const ctx = {
       art, online, exit,
       label: online ? 'En línea' : 'Práctica',

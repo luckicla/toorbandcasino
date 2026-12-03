@@ -8,7 +8,8 @@ export const store = {
     return !!this.user && localStorage.getItem('tbc_daily_' + this.user.id) === new Date().toDateString();
   },
   markDaily() { if (this.user) localStorage.setItem('tbc_daily_' + this.user.id, new Date().toDateString()); emit(); },
-  setUser(u) { this.user = u || null; emit(); },
+  // equippedDeck lo devuelve /api/me; otras rutas (perfil, avatar…) no: se conserva la baraja ya conocida.
+  setUser(u) { this.user = u ? (u.equippedDeck || !this.user?.equippedDeck || this.user.id !== u.id ? u : { ...u, equippedDeck: this.user.equippedDeck }) : null; emit(); },
   patchUser(p) { if (this.user) { this.user = { ...this.user, ...p }; emit(); } },
   setBalance(n) { if (this.user && typeof n === 'number') { this.user = { ...this.user, balance: n }; emit(); } },
   subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
