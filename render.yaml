@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: toorbandcasino
+    runtime: docker
+    plan: starter          # el plan free no admite disco: se perderían cuentas y cartas
+    region: frankfurt
+    healthCheckPath: /healthz
+    disk:
+      name: datos
+      mountPath: /data
+      sizeGB: 1

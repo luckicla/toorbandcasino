@@ -39,3 +39,13 @@ Pruebas/ajuste: `RL_AUTH_MAX` (intentos de login/registro por IP cada 5 min, 10)
 - `copies` en `/api/collection` son **copias extra** (duplicados). Mejora a II gasta 2 y a III gasta 3.
 - `Item` de arcano puede incluir `dust` cuando un duplicado a nivel máximo se convierte en polvo.
 - Mensaje WS adicional: `{t:'left',reason,refunded}` cuando sales de la mesa (sin fichas, inactividad, cierre...).
+
+## Desplegar en la nube
+
+Incluye `Dockerfile` (Node 22, sin dependencias). Necesita **un disco persistente montado en `/data`** (ahí van la base de datos y las fotos de perfil) y **una sola instancia** (las salas viven en memoria).
+
+**Railway** (recomendado): New Project → Deploy from GitHub repo → `toorbandcasino`. Usa `railway.json` solo. Después: clic derecho en el servicio → *Attach Volume* con ruta `/data`, y en *Settings → Networking* pulsa *Generate Domain*.
+
+**Render**: New → Blueprint → este repo (usa `render.yaml`, plan Starter + disco de 1 GB). El plan gratis no sirve porque borra el disco.
+
+Variables ya puestas en la imagen: `COOKIE_SECURE=1`, `TRUST_PROXY=1`, `DATA_DIR=/data`. Opcional: `ORIGIN=https://tudominio` si usas dominio propio. Comprobación de salud: `/healthz`.

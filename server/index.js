@@ -77,6 +77,7 @@ async function onRequest(req, res) {
   for (const [k, v] of Object.entries(securityHeaders(req))) res.setHeader(k, v);
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }); res.end('ok'); return; }
     if (url.pathname.startsWith('/api/') || url.pathname === '/api') await handleApi(req, res, url);
     else await handleStatic(req, res, url.pathname);
   } catch (e) {
