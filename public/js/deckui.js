@@ -1,9 +1,10 @@
 // Piezas visuales de las barajas, compartidas por tienda y colección:
-// abanico 2.5D con tilt, silueta bloqueada de la versión exótica, visor grande y confirmación de compra.
+// caja 2.5D (caras CSS 3D con el arte de shared/art/deckboxes.js), abanico 2.5D, silueta bloqueada de la exótica,
+// visor grande y confirmación de compra.
 import { h, fromHTML, tilt, fmt, openModal, toastError } from './ui.js';
 import { icon, coin } from './icons.js';
 import { svgMask, arcanaOf } from './assets.js';
-import { DEFAULT_DECK, EXOTIC_ODDS, deckCard, deckBack, deckPreview, exoticRange, pct } from './decks.js';
+import { DEFAULT_DECK, EXOTIC_ODDS, DECK_BOX_EXOTIC_ODDS, deckCard, deckBack, deckPreview, deckBox, exoticRange, pct } from './decks.js';
 
 export const FAN = [
   { card: { r: 'A', s: 'S' }, a: -17, z: 0 },
@@ -33,8 +34,94 @@ export function deckFan(id, { exotic = false, silhouette = false, index = 0, sti
   return { el: root, dispose: off };
 }
 
-/** Texto «Solo en sobres · probabilidad 0,3 % – 3 %». */
-export const exoticLine = () => `Solo en sobres · probabilidad ${exoticRange()}`;
+
+const BOX_CARDS = [{ r: 'A', s: 'S' }, { r: 'K', s: 'H' }, { r: 'Q', s: 'D' }, { r: 'J', s: 'C' }, { r: '10', s: 'H' }, { r: '7', s: 'S' }, { r: '2', s: 'D' }];
+
+/**
+ * Caja de baraja 2.5D: seis caras CSS 3D (frente, trasera, dos lomos, fondo y tapa con bisagra) pintadas con deckBoxSVG.
+ * Gira con el ratón/giroscopio (tilt), flota y tiene brillo especular (--mx/--my).
+ *  opciones: exotic, silhouette (bloqueada), index (desfase de la flotación), still (sin flotar), tiltMax,
+ *            cards (n cartas dentro de la caja, para la escena de apertura), full (trasera + interior), spin (arrastrar para girar del todo).
+ *  devuelve: { el, dispose, parts } — parts: box, tilt, hinge, seal, cards[], setExotic(x), breakSeal(), dims().
+ */
+export function deckBox3D(id, { exotic = false, silhouette = false, index = 0, still = false, tiltMax = 16, cards = 0, full = false, spin = false } = {}) {
+  let exo = !!exotic;
+  const openable = cards > 0 || full;
+  const root = h('div.bx3d' + (exo ? '.exo' : '') + (silhouette ? '.sil' : '') + (still ? '.still' : '') + (spin ? '.spin' : ''), { style: { '--fd': -index * 0.9 + 's' } });
+  const art = (face, o = {}) => fromHTML(deckBox(id, { exotic: exo, face, ...o }), 'bx-art');
+  const faces = [];
+  const mk = (cls, face, o = {}, glare = false) => {
+    const f = h('div.bx-face.' + cls, art(face, o), glare && h('div.bx-glare'));
+    f._art = [face, o];
+    faces.push(f);
+    return f;
+  };
+  const front = mk('bx-front', 'front', { noSeal: true }, true);
+  const back = openable ? mk('bx-back', 'back', {}, true) : h('div.bx-face.bx-back.plain');
+  const left = mk('bx-left', 'side'), right = mk('bx-right', 'side');
+  const bottom = h('div.bx-face.bx-bottom');
+  const lidOut = mk('bx-lid-out', 'top', {}, true);
+  const lidIn = openable ? mk('bx-lid-in', 'inner') : h('div.bx-face.bx-lid-in');
+  const lid = h('div.bx-lid', lidOut, lidIn);
+  const hinge = h('div.bx-hinge', lid);
+  const hole = openable ? mk('bx-hole', 'top', { open: true }) : null;
+  const seal = silhouette ? null : h('div.bx-seal', art('seal'));
+  const cardEls = [];
+  for (let i = 0; i < cards; i++) {
+    const cd = BOX_CARDS[i % BOX_CARDS.length];
+    const el = h('div.bx-card', { style: { '--k': i - (cards - 1) / 2 } }, h('div.bx-card-in', h('div.bx-cf.bx-cback', fromHTML(deckBack(id, exo), 'bx-ca')), h('div.bx-cf.bx-cfront', fromHTML(deckCard(id, cd, exo), 'bx-ca'), h('div.bx-csheen'))));
+    el._card = cd;
+    cardEls.push(el);
+  }
+  const box = h('div.bx3d-box', back, left, right, bottom, hole, ...cardEls, front, seal, hinge);
+  const tl = h('div.bx3d-tilt', box);
+  if (silhouette) tl.append(h('span.bx-lock', { html: icon('lock', 30) }));
+  root.append(h('div.bx3d-float', h('div.bx3d-spin', tl)), h('div.bx3d-shadow'));
+  const offTilt = still ? () => {} : tilt(root, { max: tiltMax });
+
+  // giro completo arrastrando (visor)
+  let offSpin = () => {};
+  if (spin) {
+    const spinEl = root.querySelector('.bx3d-spin');
+    let ang = 0, down = null, raf = 0;
+    const set = (a) => { ang = a; spinEl.style.transform = `rotateY(${a}deg)`; };
+    const onDown = (e) => { cancelAnimationFrame(raf); down = { x: e.clientX, a: ang }; root.classList.add('is-grab'); try { root.setPointerCapture(e.pointerId); } catch { /* sin captura */ } };
+    const onMove = (e) => { if (down) set(down.a + (e.clientX - down.x) * 0.7); };
+    const onUp = () => {
+      if (!down) return; down = null; root.classList.remove('is-grab');
+      const target = Math.round(ang / 360) * 360, from = ang, t0 = performance.now();
+      const step = (t) => { const k = Math.min(1, (t - t0) / 700), e = 1 - (1 - k) ** 3; set(from + (target - from) * e); if (k < 1) raf = requestAnimationFrame(step); };
+      raf = requestAnimationFrame(step);
+    };
+    root.addEventListener('pointerdown', onDown); root.addEventListener('pointermove', onMove); root.addEventListener('pointerup', onUp); root.addEventListener('pointercancel', onUp);
+    offSpin = () => { cancelAnimationFrame(raf); root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointermove', onMove); root.removeEventListener('pointerup', onUp); root.removeEventListener('pointercancel', onUp); };
+  }
+
+  const parts = {
+    box, tilt: tl, hinge, lid, seal, cards: cardEls, front,
+    /** Medidas reales de la caja en px (para animar con WAAPI). */
+    dims: () => { const w = box.offsetWidth; return { w, h: box.offsetHeight, d: w * 70 / 250 }; },
+    /** Cambia el arte a la versión normal/exótica (la usa la transformación de la apertura). */
+    setExotic(x) {
+      exo = !!x; root.classList.toggle('exo', exo);
+      for (const f of faces) { const [face, o] = f._art; f.querySelector('.bx-art')?.replaceWith(art(face, o)); }
+      if (seal) { const old = seal.querySelector('.bx-art'); if (old) old.replaceWith(art('seal')); }
+      for (const c of cardEls) { const [b, fr] = c.querySelectorAll('.bx-ca'); b.innerHTML = deckBack(id, exo); fr.innerHTML = deckCard(id, c._card, exo); }
+    },
+    /** Parte el sello en dos mitades; devuelve {l, r} para animarlas. */
+    breakSeal() {
+      if (!seal) return null;
+      const mkHalf = (half) => h('div.bx-seal-half', art('seal', { half }));
+      const l = mkHalf('l'), r = mkHalf('r');
+      seal.replaceChildren(l, r);
+      return { l, r };
+    },
+  };
+  return { el: root, dispose() { offTilt(); offSpin(); }, parts };
+}
+
+/** Cómo se consigue la exótica: «2 % al abrir su caja · también en sobres (0,3 % – 3 %)». */
+export const exoticLine = () => `${pct(DECK_BOX_EXOTIC_ODDS)} al abrir su caja · también en sobres (${exoticRange()})`;
 
 function oddsList() {
   const name = (pid) => PACK_NAMES[pid] || arcanaOf(pid).name;
@@ -44,12 +131,13 @@ function oddsList() {
 /** Confirmación de compra con vista previa. Devuelve Promise<boolean>. */
 export function confirmBuyDeck(d, balance) {
   return new Promise((resolve) => {
-    const fan = deckFan(d.id, { still: true });
+    const fan = deckBox3D(d.id, { still: false, tiltMax: 14 });
     const left = balance - d.price;
     openModal({
       title: 'Comprar baraja', className: 'deck-confirm',
       content: h('div.dc', h('div.dc-fan', fan.el),
         h('div.dc-text', h('h3', d.name), h('p.dim', d.desc),
+          h('p.dc-exo', h('span', { html: icon('sparkle', 14) }), `Al abrir la caja: ${pct(DECK_BOX_EXOTIC_ODDS)} de que salga también la exótica.`),
           h('p.dc-price', h('span.coin-ico', { html: coin(22) }), h('b', fmt(d.price)), h('small.faint', ` · te quedarán ${fmt(left)}`)))),
       onClose: (r) => { fan.dispose(); resolve(r === true); },
       actions: [{ label: 'Cancelar', kind: 'ghost', value: false }, { label: `Comprar · ${fmt(d.price)}`, kind: 'gold', value: true }],
@@ -66,6 +154,7 @@ export function confirmBuyDeck(d, balance) {
 export function openDeckViewer({ deck, getState, onBuy, onEquip, packs = [], shopHref = null, startExotic = false }) {
   const wrap = h('div.dv');
   let view = startExotic ? 'exotic' : 'normal';
+  let stageMode = 'box';
   let disposers = [];
   const hasExotic = deck.id !== DEFAULT_DECK;
   const m = openModal({ title: '', content: wrap, wide: true, className: 'deck-view', onClose: () => { disposers.forEach((d) => d()); disposers = []; } });
@@ -75,7 +164,7 @@ export function openDeckViewer({ deck, getState, onBuy, onEquip, packs = [], sho
     const st = getState();
     const showExo = view === 'exotic' && st.exoticOwned;
     const isEq = (exo) => st.equipped?.id === deck.id && !!st.equipped?.exotic === exo;
-    const fan = deckFan(deck.id, { exotic: showExo, tiltMax: 14 });
+    const fan = stageMode === 'fan' ? deckFan(deck.id, { exotic: showExo, tiltMax: 14 }) : deckBox3D(deck.id, { exotic: showExo, tiltMax: 14, full: true, spin: true });
     disposers.push(fan.dispose);
 
     const own = showExo ? st.exoticOwned : st.owned;
@@ -104,6 +193,8 @@ export function openDeckViewer({ deck, getState, onBuy, onEquip, packs = [], sho
     const toggle = hasExotic && st.exoticOwned && h('div.seg', { style: 'justify-self:start' },
       [['normal', 'Normal'], ['exotic', 'Exótica']].map(([k, l]) => h('button', { type: 'button', class: view === k ? 'on' : '', onClick: () => { view = k; render(); } }, l)));
 
+    const modeBtn = h('div.seg.dv-mode', [['box', 'Caja'], ['fan', 'Abanico']].map(([k, l]) => h('button', { type: 'button', class: stageMode === k ? 'on' : '', onClick: () => { stageMode = k; render(); } }, l)));
+
     // cartas sueltas
     const row = h('div.dv-cards', SAMPLE.map((c) => h('figure.dv-card',
       fromHTML(c ? deckCard(deck.id, c, showExo) : deckBack(deck.id, showExo), 'dv-art'),
@@ -113,22 +204,24 @@ export function openDeckViewer({ deck, getState, onBuy, onEquip, packs = [], sho
     let teaser = null;
     if (hasExotic) {
       if (st.exoticOwned && !showExo) {
-        const f2 = deckFan(deck.id, { exotic: true, still: true });
+        const f2 = deckBox3D(deck.id, { exotic: true, still: true });
+        disposers.push(f2.dispose);
         teaser = h('section.dv-exo.owned', h('div.dv-exo-fan', f2.el),
           h('div.dv-exo-text', h('small.caps', 'Variante exótica · conseguida'), h('h4', deck.exoticName || deck.name),
             h('p.dim', 'La tienes. Cámbiala arriba con «Exótica» para verla en grande.')));
       } else if (!st.exoticOwned) {
-        const f2 = deckFan(deck.id, { silhouette: true, still: true });
+        const f2 = deckBox3D(deck.id, { silhouette: true, still: true });
+        disposers.push(f2.dispose);
         teaser = h('section.dv-exo', h('div.dv-exo-fan', f2.el),
-          h('div.dv-exo-text', h('small.caps', 'Variante exótica'), h('h4', deck.exoticName || '???'),
+          h('div.dv-exo-text', h('small.caps', 'Variante exótica · cómo conseguirla'), h('h4', deck.exoticName || '???'),
             h('p.exo-line', h('span', { html: icon('lock', 15) }), exoticLine()),
-            h('small.faint', 'Probabilidad de que un sobre traiga una baraja exótica al azar:'), oddsList()));
+            h('small.faint', 'Por sobre, probabilidad de que traiga una baraja exótica al azar:'), oddsList()));
       }
     }
 
     wrap.replaceChildren(
       h('div.dv-top',
-        h('div.dv-stage', fan.el, toggle),
+        h('div.dv-stage', fan.el, modeBtn, toggle, stageMode === 'box' && h('small.faint.dv-tip', 'Arrastra la caja para girarla')),
         h('div.dv-info',
           h('span.caps.dim.small', hasExotic ? 'Baraja' : 'Baraja de la casa'),
           h('h2', showExo ? (deck.exoticName || deck.name) : deck.name), chips,

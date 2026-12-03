@@ -1,8 +1,10 @@
 // Apertura de sobre: temblor, rasgado de la tira, abanico de cartas boca abajo y volteo 3D con destello por rareza.
+// Si sale una baraja exótica, la escena épica es su caja exótica abriéndose (boxopening.js).
 import { h, fromHTML, sleep, clamp, reducedMotion, tilt, fmt } from './ui.js';
 import { arcanaSVG, cardBackSVG, packSVG, arcanaOf, rarityLabel, ITEM_INFO } from './assets.js';
 import { icon } from './icons.js';
-import { loadDecks, deckCard, deckBack, deckName } from './decks.js';
+import { loadDecks, deckName } from './decks.js';
+import { playBoxOpening, forceCloseBoxOpening } from './boxopening.js';
 
 const RAR_ORDER = { comun: 0, raro: 1, epico: 2, mitico: 3 };
 
@@ -17,8 +19,6 @@ function normalize(items) {
     return { ...it, kind: 'item', name: info.name, icon: info.icon, rarity: info.rarity, desc: info.desc, label: it.qty != null ? '×' + fmt(it.qty) : '' };
   });
 }
-
-const EPIC_CARDS = [null, { r: '7', s: 'D' }, { r: '10', s: 'S' }, { r: 'A', s: 'S' }, { r: 'Q', s: 'H' }, { r: 'K', s: 'C' }, { r: 'J', s: 'D' }];
 
 /** Abre el overlay y reproduce la animación. Devuelve una promesa que se resuelve al cerrar. */
 export async function playOpening(pack, rawItems, opts = {}) {
@@ -194,98 +194,23 @@ function openingScene(pack, rawItems, { onClose } = {}) {
     function onKey(e) {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
-      if (epic) { if (epic.done) epic.finish(); else skip(); return; }
+      if (boxScene) return;
       if (!ready) skip(); else if (flippedCount < n) revealAll(); else proceed();
     }
 
-    /* ── Momento ÉPICO: baraja exótica ── */
-    let epic = null;
+    /* ── Momento ÉPICO: baraja exótica = su caja exótica abriéndose ── */
+    let boxScene = false;
     async function proceed() {
-      if (closed || epic) return;
+      if (closed || boxScene) return;
       btnDone.hidden = true; btnAll.hidden = true;
-      for (const it of deckItems.splice(0)) await epicDeck(it);
+      boxScene = true;
+      for (const it of deckItems.splice(0)) {
+        await playBoxOpening({ deckId: it.id, exotic: true, fromPack: true, isNew: !(it.isNew === false || it.dupe), dust: it.dust });
+      }
+      boxScene = false;
       close();
     }
 
-    function epicDeck(it) {
-      return new Promise((done) => {
-        if (reduce) skipped = true;
-        const W2 = window.innerWidth, H2 = window.innerHeight;
-        const ecw = Math.round(clamp(Math.min(W2 * 0.2, H2 * 0.27), 74, 190));
-        const nE = EPIC_CARDS.length, half = (nE - 1) / 2;
-        const maxAng = W2 < 560 ? 40 : 54, step = maxAng / half;
-        const bg = h('div.ep-bg'), glow = h('div.ep-glow');
-        const rays = h('div.ep-rays'), rays2 = h('div.ep-rays.b');
-        const embers = h('div.ep-embers');
-        for (let k = 0; k < (reduce ? 0 : 38); k++) {
-          embers.append(h('i', { style: { left: (Math.random() * 100).toFixed(1) + '%', '--s': (2 + Math.random() * 4).toFixed(1) + 'px', '--d': (5 + Math.random() * 7).toFixed(1) + 's', '--dl': (-Math.random() * 10).toFixed(1) + 's', '--x': ((Math.random() - 0.5) * 120).toFixed(0) + 'px' } }));
-        }
-        const cards = EPIC_CARDS.map((c, i) => {
-          const front = h('div.ep-face.front', fromHTML(deckCard(it.id, c, true), 'ep-art'), h('div.ep-sheen'));
-          const back = h('div.ep-face.back', fromHTML(deckBack(it.id, true), 'ep-art'));
-          const inner = h('div.ep-inner', back, front);
-          const el = h('div.ep-card' + (i === 3 ? '.mid' : ''), { style: { opacity: 0, zIndex: i === 3 ? 9 : 8 - Math.abs(i - 3) } }, inner);
-          return { el, inner, ang: (i - half) * step, i };
-        });
-        const fanBox = h('div.ep-fan', { style: { '--ecw': ecw + 'px' } }, cards.map((c) => c.el));
-        const fanTilt = h('div.ep-tilt', fanBox);
-        const kicker = h('div.ep-kicker');
-        const name = h('h2.ep-name');
-        const tags = h('div.ep-tags');
-        const btn = h('button.btn.gold.lg', { type: 'button', hidden: true }, 'Continuar');
-        const box = h('div.ep-text', kicker, name, tags);
-        const ep = h('div.ep', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Baraja exótica: ' + it.name }, bg, rays, rays2, glow, embers, fanTilt, box, h('div.ep-actions', btn));
-        epic = { done: false, finish: () => finish() };
-        overlay.append(ep);
-        ep.addEventListener('click', (e) => { if (!epic.done && !e.target.closest('button')) skip(); });
-        const disposeTilt = tilt(fanTilt, { max: 9 });
-        let ended = false;
-        function finish() { if (ended) return; ended = true; disposeTilt(); A(ep, [{ opacity: 1 }, { opacity: 0 }], { duration: 450 }).then(() => { ep.remove(); epic = null; done(); }); }
-        btn.addEventListener('click', finish);
-
-        (async () => {
-          kicker.textContent = 'Algo se agita en el mazo…';
-          await A(ep, [{ opacity: 0 }, { opacity: 1 }], { duration: 650 });
-          A(rays, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.4)' }, { opacity: .85, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 1600, easing: 'ease-out' });
-          A(glow, [{ opacity: 0, transform: 'translate(-50%,-50%) scale(.3)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 2000, easing: 'ease-in' });
-          // la pila entra boca abajo
-          for (const c of cards) c.inner.style.transform = 'rotateY(180deg)';
-          await Promise.all(cards.map((c, i) => wait(i * 60).then(() => {
-            c.el.style.opacity = 1;
-            return A(c.el, [{ transform: `translateY(${ecw * 1.4}px) scale(.55)`, opacity: 0 }, { transform: `translateY(${-i * 1.2}px) scale(1)`, opacity: 1 }], { duration: 700, easing: 'cubic-bezier(.2,.9,.3,1.1)' });
-          })));
-          // temblor creciente de la pila
-          const kf = [];
-          for (let k = 0; k <= 18; k++) { const q = k / 18, amp = 1 + q * 9; kf.push({ transform: `translate(${(k % 2 ? 1 : -1) * amp * (.5 + Math.random() * .6)}px, ${((k % 3) - 1) * amp * .4}px) rotate(${(k % 2 ? 1 : -1) * q * 2.6}deg)` }); }
-          await A(fanBox, kf, { duration: 1400, easing: 'linear', fill: 'none' });
-          // estallido y abanico
-          kicker.textContent = '';
-          flash.style.zIndex = 60;
-          A(flash, [{ opacity: 0 }, { opacity: .9, offset: .22 }, { opacity: 0 }], { duration: 1100, easing: 'ease-out', fill: 'none' });
-          A(ep, [{ transform: 'translate(0,0)' }, { transform: 'translate(-7px,4px)' }, { transform: 'translate(6px,-5px)' }, { transform: 'translate(-4px,-3px)' }, { transform: 'translate(0,0)' }], { duration: 480, fill: 'none' });
-          const lift = ecw * 0.05;
-          await Promise.all(cards.map((c, i) => wait(i * 85).then(() => {
-            A(c.inner, [{ transform: 'rotateY(180deg)' }, { transform: 'rotateY(0deg)' }], { duration: 760, delay: 140, easing: 'cubic-bezier(.3,1.2,.5,1)' });
-            const mid = i === 3;
-            return A(c.el, [{ transform: 'translateY(0) rotate(0deg) scale(1)' }, { transform: `rotate(${c.ang * 1.12}deg) translateY(${-lift * 2}px) scale(1.04)`, offset: .62 }, { transform: `rotate(${c.ang}deg) translateY(${mid ? -ecw * 0.12 : 0}px) scale(${mid ? 1.1 : 1})` }], { duration: 1150, easing: 'cubic-bezier(.2,.9,.3,1)' });
-          })));
-          for (const c of cards) {
-            c.el.getAnimations().forEach((a) => a.cancel()); c.inner.getAnimations().forEach((a) => a.cancel());
-            c.el.style.opacity = 1; c.el.style.transform = `rotate(${c.ang}deg) translateY(${c.i === 3 ? -ecw * 0.12 : 0}px) scale(${c.i === 3 ? 1.1 : 1})`; c.inner.style.transform = 'rotateY(0deg)';
-          }
-          ep.classList.add('revealed');
-          // nombre y etiqueta
-          kicker.textContent = 'Baraja exótica' + (it.baseName && it.baseName !== it.name ? ' · ' + it.baseName : '');
-          name.textContent = it.name;
-          const dupe = it.isNew === false || it.dupe;
-          tags.append(dupe ? h('span.ep-tag.dupe', `+${it.dust ?? 500} polvo`) : h('span.ep-tag.new', 'Nueva'), h('span.ep-tag.exo', 'Exótica'));
-          if (dupe) tags.append(h('small', 'Ya la tenías: se convierte en polvo.'));
-          box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
-          epic.done = true;
-          btn.hidden = false; btn.focus?.();
-        })();
-      });
-    }
     document.addEventListener('keydown', onKey);
     overlay._close = close;
 
@@ -340,5 +265,6 @@ function openingScene(pack, rawItems, { onClose } = {}) {
 }
 
 export function forceCloseOpening() {
+  forceCloseBoxOpening();
   document.querySelectorAll('.opening').forEach((o) => o._close?.());
 }

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Toorband Casino — galería de cajas de barajas</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root { color-scheme: dark; --w: 150px; }
+  body { margin:0; background:#0d0b0a; color:#d9c79a; font-family:Georgia,serif; padding:20px 16px 60px; }
+  h1 { text-align:center; letter-spacing:.3em; font-weight:600; color:#e0b957; margin:6px 0 4px; font-size:20px; }
+  .deck { margin:18px auto 0; max-width:1200px; }
+  h2 { letter-spacing:.2em; font-weight:500; color:#c9993a; border-bottom:1px solid #4a3a20; padding-bottom:4px; margin:0 0 8px; font-size:13px; text-transform:uppercase; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-start; margin:6px 0; }
+  figure { margin:0; text-align:center; }
+  figure svg { display:block; height:auto; filter:drop-shadow(0 4px 8px #000a); }
+  .f svg { width:var(--w); } .b svg { width:var(--w); } .s svg { width:calc(var(--w) * .28); } .t svg { width:var(--w); } .l svg { width:var(--w); } .z svg { width:var(--w); }
+  figcaption { font-size:10px; opacity:.5; margin-top:3px; }
+  .err { color:#f66; white-space:pre-wrap; font-size:12px; }
+</style>
+</head>
+<body>
+<h1>CAJAS DE BARAJAS</h1>
+<p style="text-align:center;font-size:12px;opacity:.7">Parámetros: <code>?only=talavera,pixel</code> · <code>?w=200</code> · <code>?exo=1</code> (solo exóticas) · <code>?norm=1</code> (solo normales) · <code>?more=1</code> (trasera, interior, tapa abierta, sello roto)</p>
+<div id="root"></div>
+<script type="module" src="./deckboxes-gallery.js"></script>
+</body>
+</html>

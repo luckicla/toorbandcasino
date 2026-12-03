@@ -144,7 +144,11 @@ const ROUTES = [
   R('DELETE', /^api\/friends\/([^/]+)$/, (m) => rpc('friend_remove', { p_username: dec(m[1]) })),
   R('GET', /^api\/shop$/, async () => { const r = (await rpc('get_shop')) || {}; return { ...r, decks: Array.isArray(r.decks) ? r.decks : [] }; }),
   R('POST', /^api\/shop\/open$/, (_m, b = {}) => rpc('open_pack', { p_pack: b.packId })),
-  R('POST', /^api\/shop\/deck$/, (_m, b = {}) => rpc('buy_deck', { p_deck: b.deckId })),
+  // buy_deck devuelve además deck:{id,exotic} (comprar = abrir la caja; exotic=true si tocó la exótica): se normaliza sin perderlo.
+  R('POST', /^api\/shop\/deck$/, async (_m, b = {}) => {
+    const r = (await rpc('buy_deck', { p_deck: b.deckId })) || {};
+    return { ...r, deck: { id: r.deck?.id || b.deckId, exotic: r.deck?.exotic === true } };
+  }),
   R('PUT', /^api\/deck$/, async (_m, b = {}) => {
     const r = (await rpc('set_deck', { p_deck: b.id, p_exotic: b.exotic === true })) || {};
     return { ...r, equippedDeck: normDeck(r.equippedDeck ?? { id: b.id, exotic: b.exotic === true }) };

@@ -6,18 +6,25 @@ import { playingCardSVG, cardBackSVG } from './assets.js';
 export let DECKS = [];
 export let DEFAULT_DECK = 'grabado';
 export let EXOTIC_ODDS = { moon: 0.003, star: 0.008, sun: 0.015, world: 0.03 };
+/** Probabilidad de que al abrir la caja de una baraja comprada venga también la exótica. */
+export let DECK_BOX_EXOTIC_ODDS = 0.02;
 let art = null;
+let boxArt = null;
 let loading = null;
 
 export function loadDecks() {
   if (!loading) {
     loading = (async () => {
-      const [d, a] = await Promise.all([
+      const [d, a, b] = await Promise.all([
         import('../shared/decks.js').catch((e) => { console.warn('[barajas] catálogo no disponible', e?.message); return null; }),
         import('../shared/art/decks.js').catch((e) => { console.warn('[barajas] arte no disponible', e?.message); return null; }),
+        import('../shared/art/deckboxes.js').catch((e) => { console.warn('[cajas] arte no disponible', e?.message); return null; }),
       ]);
-      if (d) { DECKS = d.DECKS || []; DEFAULT_DECK = d.DEFAULT_DECK || DEFAULT_DECK; EXOTIC_ODDS = d.EXOTIC_ODDS || EXOTIC_ODDS; }
-      art = a;
+      if (d) {
+        DECKS = d.DECKS || []; DEFAULT_DECK = d.DEFAULT_DECK || DEFAULT_DECK; EXOTIC_ODDS = d.EXOTIC_ODDS || EXOTIC_ODDS;
+        if (typeof d.DECK_BOX_EXOTIC_ODDS === 'number') DECK_BOX_EXOTIC_ODDS = d.DECK_BOX_EXOTIC_ODDS;
+      }
+      art = a; boxArt = b;
     })();
   }
   return loading;
@@ -50,6 +57,12 @@ export function deckPreview(id, exotic = false) {
   return guard(() => art.deckPreviewSVG(id, { exotic }), () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 280"></svg>`);
 }
 export const hasDeckArt = () => !!art;
+export const hasBoxArt = () => !!boxArt;
+
+/** SVG de una cara de la caja de la baraja: face 'front'|'back'|'side'|'top'|'inner'|'seal' (ver shared/art/deckboxes.js). */
+export function deckBox(id, { exotic = false, open = false, face = 'front', noSeal = false, half = null } = {}) {
+  return guard(() => boxArt.deckBoxSVG(id, { exotic, open, face, noSeal, half }), () => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" preserveAspectRatio="none"><rect width="10" height="10" fill="#2a1f14"/></svg>');
+}
 
 /** Pintores para la mesa: memoizados por (baraja, exótica, carta). Devuelve null si es la baraja de la casa o no hay arte. */
 export function tablePainters(deck) {

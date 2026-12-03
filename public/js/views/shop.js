@@ -5,8 +5,9 @@ import { packSVG, svgMask } from '../assets.js';
 import { playOpening, forceCloseOpening } from '../opening.js';
 import { h, fromHTML, tilt, gyroTilt, toast, toastError, loading, errorState, fmt, obolos } from '../ui.js';
 import { icon, coin } from '../icons.js';
-import { loadDecks, DECKS, DEFAULT_DECK, equippedDeck, equipDeck, normDeck } from '../decks.js';
-import { deckFan, openDeckViewer, confirmBuyDeck } from '../deckui.js';
+import { loadDecks, DECKS, DEFAULT_DECK, DECK_BOX_EXOTIC_ODDS, equippedDeck, equipDeck, normDeck, pct } from '../decks.js';
+import { deckBox3D, openDeckViewer, confirmBuyDeck } from '../deckui.js';
+import { playBoxOpening } from '../boxopening.js';
 
 export const title = 'Tienda';
 
@@ -29,6 +30,7 @@ export async function mount(root, { query = {} } = {}) {
   let decksPanel = null, packsPanel = null, tabsEl = null;
   const buyBtns = new Map();
   const deckCards = new Map();   // id → { refresh() }
+  const deckBoxes = [];          // cajas 3D del panel (giroscopio)
 
   async function load() {
     try {
@@ -105,22 +107,24 @@ export async function mount(root, { query = {} } = {}) {
   const isEquipped = (id, exo = false) => { const e = equippedDeck(); return e.id === id && e.exotic === exo; };
 
   function paintDecks() {
-    deckCards.clear();
+    deckCards.clear(); deckBoxes.length = 0;
     const grid = h('div.decks');
     decks.forEach((d, i) => grid.append(deckCard(d, i)));
     const n = decks.filter((d) => d.owned).length;
     decksPanel.replaceChildren(
-      h('p.center.dim.decks-intro', `${n} de ${decks.length} barajas en tu poder. Cada una cambia el arte de todas tus cartas de póker en la mesa.`),
+      h('p.center.dim.decks-intro', `${n} de ${decks.length} barajas en tu poder. Cada baraja se vende en su caja: al abrirla, ${pct(DECK_BOX_EXOTIC_ODDS)} de probabilidad de que salga también su versión exótica.`),
       grid);
     refreshDecks();
+    cleanups.push(gyroTilt(() => deckBoxes));
   }
 
   function deckCard(d, i) {
-    const fan = deckFan(d.id, { index: i });
+    const fan = deckBox3D(d.id, { index: i });
     cleanups.push(fan.dispose);
+    deckBoxes.push(fan.el);
     fan.el.addEventListener('click', () => view(d));
     fan.el.setAttribute('role', 'button'); fan.el.tabIndex = 0;
-    fan.el.setAttribute('aria-label', `Ver la baraja ${d.name}`);
+    fan.el.setAttribute('aria-label', `Ver la caja de la baraja ${d.name}`);
     fan.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); view(d); } });
     const badges = h('div.deck-badges');
     const btn = h('button.btn.gold.block', { type: 'button' });
@@ -138,7 +142,7 @@ export async function mount(root, { query = {} } = {}) {
           cur.owned ? h('span.chip.ok', 'Comprada') : null,
           (eq || eqX) ? h('span.chip.crimson', { html: icon('check', 12) + (eqX ? ' Equipada · exótica' : ' Equipada') }) : null].filter(Boolean));
         exo.replaceChildren(h('span', { html: icon(cur.exoticOwned ? 'sparkle' : 'lock', 14) }),
-          cur.exoticOwned ? h('span', 'Exótica: ', h('b', cur.exoticName || '')) : h('span', 'Exótica solo en sobres'));
+          cur.exoticOwned ? h('span', 'Exótica: ', h('b', cur.exoticName || '')) : h('span', `Exótica: ${pct(DECK_BOX_EXOTIC_ODDS)} al abrir la caja · también en sobres`));
         exo.classList.toggle('got', !!cur.exoticOwned);
         btn.disabled = false; btn.classList.remove('is-poor', 'ghost', 'crimson'); btn.classList.add('gold');
         let showPeek = true;
@@ -168,9 +172,12 @@ export async function mount(root, { query = {} } = {}) {
     try {
       const r = await A.buyDeck(d.id);
       if (typeof r.balance === 'number') { balance = r.balance; store.setBalance(r.balance); }
-      if (Array.isArray(r.decks)) decks = mergeDecks(r.decks); else { const x = deckOf(d.id); if (x) x.owned = true; }
+      if (Array.isArray(r.decks)) decks = mergeDecks(r.decks); else { const x = deckOf(d.id); if (x) { x.owned = true; if (r.deck?.exotic) x.exoticOwned = true; } }
+      const got = normDeck(r.deck ?? { id: d.id });
+      // comprar = abrir la caja (con animación; si toca la exótica, escena épica)
+      await playBoxOpening({ deckId: d.id, exotic: got.exotic, onEquip: (exo) => equipDeck(d.id, exo).then(() => { refreshDecks(); }) });
       refreshDecks();
-      toast(`«${d.name}» ya es tuya. Equípala para verla en la mesa.`, 'ok');
+      toast(got.exotic ? `¡Exótica! «${d.exoticName}» se une a «${d.name}».` : `«${d.name}» ya es tuya. Equípala para verla en la mesa.`, 'ok');
       return true;
     } catch (e) { toastError(e); return false; }
   }

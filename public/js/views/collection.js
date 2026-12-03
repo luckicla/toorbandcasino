@@ -5,7 +5,7 @@ import { ARCANA, BY_ID, arcanaSVG, svgMask, rarityLabel, RARITY_ORDER, arcanaOf 
 import { h, fromHTML, tilt, toast, toastError, openModal, loading, errorState, fmt, debounce, busy } from '../ui.js';
 import { icon } from '../icons.js';
 import { loadDecks, DECKS, DEFAULT_DECK, normDeck, equippedDeck, equipDeck, deckName } from '../decks.js';
-import { deckFan, openDeckViewer } from '../deckui.js';
+import { deckBox3D, openDeckViewer } from '../deckui.js';
 
 export const title = 'Colección';
 
@@ -87,18 +87,18 @@ export async function mount(root, { query = {} } = {}) {
         h('div.stat', h('b', `${exo}/${totalExo}`), h('small', 'Exóticas')),
         h('div.stat.wide', h('b', eqDeck ? (eq.exotic ? eqDeck.exoticName : eqDeck.name) : '—'), h('small', 'En tu mesa'))),
       h('h2.coll-h', 'Barajas'), (deckGrids = { normal: h('div.dtiles'), exotic: h('div.dtiles') }).normal,
-      h('h2.coll-h.exo-h', 'Exóticas ', h('small', 'solo salen de los sobres')), deckGrids.exotic);
+      h('h2.coll-h.exo-h', 'Exóticas ', h('small', 'al abrir la caja (2 %) y en sobres')), deckGrids.exotic);
     list.forEach((d, i) => deckGrids.normal.append(deckTile(d, false, i)));
     list.filter((d) => d.id !== DEFAULT_DECK).forEach((d, i) => deckGrids.exotic.append(deckTile(d, true, i)));
   }
 
   function deckTile(d, exo, i) {
     const have = hasDeck(d.id, exo), eq = isEq(d.id, exo);
-    const fan = deckFan(d.id, { exotic: exo && have, silhouette: !have, index: i, tiltMax: 12 });
+    const fan = deckBox3D(d.id, { exotic: exo && have, silhouette: !have, index: i, tiltMax: 12 });
     deckCleanups.push(fan.dispose);
     const name = exo ? (d.exoticName || d.name) : d.name;
     const open = () => viewDeck(d, exo);
-    fan.el.addEventListener('click', () => (have || !exo ? open() : (location.hash = '#/shop')));
+    fan.el.addEventListener('click', () => (have || !exo ? open() : (location.hash = '#/shop?tab=barajas')));
     const btn = have
       ? (eq ? h('button.btn.sm.ghost', { type: 'button', disabled: true }, 'Equipada')
         : h('button.btn.sm.gold', { type: 'button', onClick: (e) => { e.stopPropagation(); equip(d, exo); } }, 'Equipar'))
@@ -106,7 +106,7 @@ export async function mount(root, { query = {} } = {}) {
     return h('article.dtile' + (have ? '.owned' : '.locked') + (exo ? '.exo' : '') + (eq ? '.equipped' : ''), { dataset: { deck: d.id } },
       fan.el,
       h('div.dtile-info', h('h3', have || !exo ? name : '???'),
-        h('div.dtile-sub', eq ? h('span.chip.crimson', { html: icon('check', 12) + ' Equipada' }) : have ? h('span.chip.ok', exo ? 'Conseguida' : 'Tuya') : (exo ? h('a.chip', { href: '#/shop', title: 'Se consiguen en los sobres de la tienda' }, 'Solo en sobres') : h('span.chip', 'Sin comprar'))),
+        h('div.dtile-sub', eq ? h('span.chip.crimson', { html: icon('check', 12) + ' Equipada' }) : have ? h('span.chip.ok', exo ? 'Conseguida' : 'Tuya') : (exo ? h('a.chip', { href: '#/shop?tab=barajas', title: '2 % al abrir la caja de la baraja · también en sobres' }, '2 % en su caja · sobres') : h('span.chip', 'Sin comprar'))),
         btn));
   }
 
