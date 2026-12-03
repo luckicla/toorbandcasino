@@ -103,13 +103,16 @@ create function tt.rar(p_id text) returns text language sql security definer as 
 
 grant execute on all functions in schema tt to anon, authenticated;
 
+-- Sin drops exóticos aleatorios salvo en la sección de barajas (3d).
+select set_config('app.test_exotic', '0', false);
+
 -- ---------------------------------------------------------------------------
 -- 0. Estructura: RLS, permisos, funciones
 -- ---------------------------------------------------------------------------
 select tt.eq(tt.q($$select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity$$),
   '0', 'RLS activado en todas las tablas de public');
 select tt.eq(tt.q($$select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'$$),
-  '8', 'existen las 8 tablas del contrato');
+  '9', 'existen las 9 tablas (8 del contrato + user_decks)');
 select tt.eq(tt.q($$select count(*) from information_schema.role_table_grants
   where table_schema = 'public' and grantee in ('anon','authenticated')
     and privilege_type in ('INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER')$$),
@@ -129,19 +132,19 @@ select tt.eq(tt.q($$select count(*) from information_schema.column_privileges
 select tt.eq(tt.q($$select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace
   and p.proname in ('me','update_profile','set_avatar','claim_daily','get_profile','search_users','get_friends',
   'friend_request','friend_accept','friend_decline','friend_remove','get_shop','open_pack','get_collection',
-  'upgrade_card','craft_card','set_loadout','list_rooms','create_room','room_by_code','room_join','room_sync',
-  'room_heartbeat','room_close','room_leave')$$), '25', 'las 25 RPC del contrato existen');
+  'buy_deck','set_deck','upgrade_card','craft_card','set_loadout','list_rooms','create_room','room_by_code','room_join','room_sync',
+  'room_heartbeat','room_close','room_leave')$$), '27', 'las 27 RPC (25 del contrato + buy_deck/set_deck) existen');
 select tt.eq(tt.q($$select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace
   and p.proname in ('me','update_profile','set_avatar','claim_daily','get_profile','search_users','get_friends',
   'friend_request','friend_accept','friend_decline','friend_remove','get_shop','open_pack','get_collection',
-  'upgrade_card','craft_card','set_loadout','list_rooms','create_room','room_by_code','room_join','room_sync',
+  'buy_deck','set_deck','upgrade_card','craft_card','set_loadout','list_rooms','create_room','room_by_code','room_join','room_sync',
   'room_heartbeat','room_close','room_leave')
   and p.prosecdef and p.prorettype = 'jsonb'::regtype
   and exists (select 1 from unnest(p.proconfig) c where c like 'search_path=public%')
   and has_function_privilege('authenticated', p.oid, 'execute')
   and not has_function_privilege('anon', p.oid, 'execute')
   and not has_function_privilege('public', p.oid, 'execute')$$),
-  '25', 'RPC: security definer, search_path fijo, jsonb, solo authenticated');
+  '27', 'RPC: security definer, search_path fijo, jsonb, solo authenticated');
 select tt.eq(tt.q($$select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace
   and (p.proname like '\_tbc\_%' or p.proname = 'handle_new_user')
   and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))$$),
@@ -194,7 +197,7 @@ select tt.eq(public.me() ->> 'balance', '1000', 'me().balance = 1000');
 select tt.eq((public.me() -> 'avatarUrl')::text, 'null', 'me().avatarUrl null');
 select tt.eq(public.me() ->> 'id', tt.q($$select {Alice}::text$$), 'me().id = auth.uid()');
 select tt.eq((select string_agg(k, ',' order by k) from jsonb_object_keys(public.me()) k),
-  'avatarUrl,balance,bio,createdAt,displayName,id,level,username,xp', 'me() tiene exactamente la forma User');
+  'avatarUrl,balance,bio,createdAt,displayName,equippedDeck,id,level,username,xp', 'me() tiene exactamente la forma User');
 select tt.ok(jsonb_typeof(public.me() -> 'createdAt') = 'number' and (public.me() ->> 'createdAt')::bigint > 1600000000000, 'createdAt en ms');
 
 -- sin sesión
@@ -434,6 +437,153 @@ select tt.throws($$select public._tbc_grant_card({Dave}, 'nope', false)$$, 'desc
 select tt.throws($$insert into public.user_cards (user_id, card_id) values ({Dave}, 'nope')$$, 'check', 'CHECK: card_id inexistente');
 select tt.throws($$insert into public.user_cards (user_id, card_id, level) values ({Dave}, 'death', 4)$$, 'check', 'CHECK: nivel > 3');
 select tt.throws($$update public.profiles set balance = -1 where id = {Dave}$$, 'check', 'CHECK: saldo negativo');
+set role authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3d. Barajas (skins): catálogo, compra, equipar, sobres exóticos
+-- ---------------------------------------------------------------------------
+reset role;
+select tt.eq(tt.suq($$select count(*) from jsonb_array_elements(public._tbc_decks()) e$$), '21', 'catálogo: 21 barajas (20 + grabado)');
+select tt.eq(tt.suq($$select count(*) from jsonb_array_elements(public._tbc_decks()) e where (e ->> 'price')::int > 0$$), '20', 'catálogo: 20 de pago');
+select tt.eq(tt.suq($$select (e ->> 'price') from jsonb_array_elements(public._tbc_decks()) e where e ->> 'id' = 'grabado'$$), '0', 'grabado es gratuita');
+select tt.eq(tt.suq($$select min((e ->> 'price')::int) || '-' || max((e ->> 'price')::int) from jsonb_array_elements(public._tbc_decks()) e where (e ->> 'price')::int > 0$$), '300-3000', 'precios 300-3000');
+select tt.eq(tt.suq($$select public._tbc_exotic_odds()::text$$), '{"sun": 0.015, "moon": 0.003, "star": 0.008, "world": 0.03}', 'odds exóticas iguales a EXOTIC_ODDS');
+select tt.eq(tt.suq($$select count(*) from pg_class where oid = 'public.user_decks'::regclass and relrowsecurity$$), '1', 'user_decks con RLS');
+select tt.eq(tt.suq($$select count(*) from information_schema.role_table_grants where table_schema = 'public' and table_name = 'user_decks' and grantee in ('anon','authenticated') and privilege_type <> 'SELECT'$$), '0', 'user_decks: solo select para clientes');
+select tt.throws($$insert into public.user_decks (user_id, deck_id, exotic) values ({Dave}, 'nope', false)$$, 'check', 'CHECK: deck_id inexistente');
+select tt.throws($$update public.profiles set equipped_deck = 'nope' where id = {Dave}$$, 'check', 'CHECK: equipped_deck inexistente');
+set role authenticated;
+
+select tt.login('Carol');
+select tt.eq(jsonb_array_length(public.get_shop() -> 'decks')::text, '21', 'get_shop: 21 barajas');
+select tt.eq((select string_agg(k, ',' order by k) from jsonb_object_keys(public.get_shop() -> 'decks' -> 1) k),
+  'desc,exoticName,exoticOwned,id,name,owned,price,theme', 'baraja de la tienda con forma Deck+owned+exoticOwned');
+select tt.eq((public.get_shop() -> 'decks' -> 0 ->> 'id') || ':' || (public.get_shop() -> 'decks' -> 0 ->> 'owned') || ':' || (public.get_shop() -> 'decks' -> 0 ->> 'exoticOwned'), 'grabado:true:false', 'grabado poseída desde el inicio');
+select tt.eq(tt.q($$select count(*) from jsonb_array_elements(public.get_shop() -> 'decks') e where (e ->> 'owned')::boolean$$), '1', 'solo grabado poseída al inicio');
+select tt.eq((public.get_collection() -> 'decks')::text, '[{"id": "grabado", "exotic": false}]', 'get_collection: decks inicial');
+select tt.eq((public.get_collection() -> 'equippedDeck')::text, '{"id": "grabado", "exotic": false}', 'get_collection: equippedDeck inicial');
+select tt.eq((public.me() -> 'equippedDeck')::text, '{"id": "grabado", "exotic": false}', 'me(): equippedDeck inicial');
+
+-- compra
+select tt.throws($$select public.buy_deck('nope')$$, 'Baraja desconocida', 'buy_deck: desconocida');
+select tt.throws($$select public.buy_deck(null)$$, 'Baraja desconocida', 'buy_deck: null');
+select tt.throws($$select public.buy_deck('grabado')$$, 'gratuita', 'buy_deck: la gratuita no se compra');
+select tt.su($$update public.profiles set balance = 1000 where id = {Carol}$$);
+select tt.throws($$select public.buy_deck('deco')$$, 'No tienes suficientes', 'buy_deck: saldo insuficiente');
+select tt.eq(public.me() ->> 'balance', '1000', 'buy_deck fallido no cobra');
+select tt.eq(public.buy_deck('talavera') ->> 'balance', '700', 'buy_deck(talavera) descuenta 300');
+select tt.eq(public.me() ->> 'balance', '700', 'saldo tras comprar');
+select tt.eq((select (e ->> 'owned') from jsonb_array_elements(public.buy_deck('marselles') -> 'decks') e where e ->> 'id' = 'marselles'), 'true', 'buy_deck devuelve decks con owned');
+select tt.eq(public.me() ->> 'balance', '250', 'saldo tras segunda compra (450)');
+select tt.throws($$select public.buy_deck('talavera')$$, 'Ya tienes', 'buy_deck: no se compra dos veces');
+select tt.eq(public.me() ->> 'balance', '250', 'compra repetida no cobra');
+select tt.throws($$select public.buy_deck('minimal')$$, 'No tienes suficientes', 'buy_deck: saldo justo insuficiente (500 > 250)');
+select tt.eq((public.get_collection() -> 'decks')::text, '[{"id": "grabado", "exotic": false}, {"id": "marselles", "exotic": false}, {"id": "talavera", "exotic": false}]', 'get_collection: decks tras comprar');
+
+-- equipar
+select tt.eq(public.set_deck('talavera', false)::text, '{"equippedDeck": {"id": "talavera", "exotic": false}}', 'set_deck: propia');
+select tt.eq((public.me() -> 'equippedDeck')::text, '{"id": "talavera", "exotic": false}', 'me(): equippedDeck actualizado');
+select tt.eq((public.get_collection() -> 'equippedDeck')::text, '{"id": "talavera", "exotic": false}', 'get_collection: equippedDeck actualizado');
+select tt.eq(public.set_deck('grabado')::text, '{"equippedDeck": {"id": "grabado", "exotic": false}}', 'set_deck: grabado siempre (p_exotic por defecto)');
+select tt.throws($$select public.set_deck('minimal', false)$$, 'No posees', 'set_deck: no la tienes');
+select tt.throws($$select public.set_deck('talavera', true)$$, 'No posees', 'set_deck: exótica no poseída');
+select tt.throws($$select public.set_deck('grabado', true)$$, 'No posees', 'set_deck: grabado exótica no poseída');
+select tt.throws($$select public.set_deck('nope', false)$$, 'Baraja desconocida', 'set_deck: desconocida');
+select tt.eq((public.me() -> 'equippedDeck')::text, '{"id": "grabado", "exotic": false}', 'set_deck fallido no cambia la baraja');
+-- la baraja ajena no se equipa y la de Carol no se ve en otros usuarios
+select tt.login('Bob');
+select tt.throws($$select public.set_deck('talavera', false)$$, 'No posees', 'set_deck: la baraja de otro usuario no es mía');
+select tt.eq((public.get_collection() -> 'decks')::text, '[{"id": "grabado", "exotic": false}]', 'la compra de Carol no afecta a Bob');
+select tt.eq(tt.q($$select count(*) from public.user_decks$$), '0', 'RLS: user_decks no muestra las de otros');
+select tt.login('Carol');
+select tt.eq(tt.q($$select count(*) from public.user_decks$$), '2', 'RLS: veo mis user_decks');
+select tt.throws($$insert into public.user_decks (user_id, deck_id, exotic) values ({Carol}, 'deco', false)$$, 'permission denied', 'insert directo en user_decks denegado');
+select tt.throws($$update public.profiles set equipped_deck = 'deco' where id = {Carol}$$, 'permission denied', 'update directo de equipped_deck denegado');
+select tt.throws($$select equipped_deck from public.profiles$$, 'permission denied', 'equipped_deck no legible directamente');
+select tt.throws($$select public._tbc_grant_exotic({Carol}, 'deco')$$, 'permission denied', '_tbc_grant_exotic no ejecutable');
+select tt.logout();
+select tt.throws($$select public.buy_deck('talavera')$$, 'iniciar sesión', 'buy_deck sin sesión falla');
+select tt.throws($$select public.set_deck('grabado', false)$$, 'iniciar sesión', 'set_deck sin sesión falla');
+select tt.login('Carol');
+
+-- sobres exóticos (forzados con app.test_exotic)
+select tt.su($$update public.profiles set balance = 100000 where id = {Carol}$$);
+select set_config('app.test_exotic', '0', false);
+select tt.eq(jsonb_array_length(public.open_pack('moon') -> 'items')::text, '3', 'app.test_exotic=0: sin baraja exótica (3 huecos)');
+select set_config('app.test_exotic', 'cosmica', false);
+do $do$
+declare r jsonb; it jsonb; p0 bigint; p1 bigint; b0 bigint;
+begin
+  perform tt.login('Carol');
+  b0 := (public.me() ->> 'balance')::bigint;
+  p0 := (public.get_collection() -> 'items' ->> 'polvo')::bigint;
+  r := public.open_pack('moon');
+  if jsonb_array_length(r -> 'items') <> 4 then raise exception 'FAIL - exótica forzada: se esperaban 4 items %', r; end if;
+  it := r -> 'items' -> 3;
+  if it <> '{"id": "cosmica", "kind": "deck", "exotic": true, "isNew": true}'::jsonb then raise exception 'FAIL - item exótico nuevo: %', it; end if;
+  if (r ->> 'balance')::bigint <> b0 - 150 then raise exception 'FAIL - el drop exótico no debe cobrar extra'; end if;
+  perform tt.ok(true, 'open_pack con exótica forzada: item {kind:deck,id,exotic:true,isNew:true} al final');
+
+  if (public.get_collection() -> 'decks') <> '[{"id": "grabado", "exotic": false}, {"id": "marselles", "exotic": false}, {"id": "talavera", "exotic": false}, {"id": "cosmica", "exotic": true}]'::jsonb
+     and (public.get_collection() -> 'decks') <> '[{"id": "grabado", "exotic": false}, {"id": "cosmica", "exotic": true}, {"id": "marselles", "exotic": false}, {"id": "talavera", "exotic": false}]'::jsonb then
+    raise exception 'FAIL - decks tras exótica: %', public.get_collection() -> 'decks';
+  end if;
+  perform tt.ok(true, 'la exótica queda en la colección (sin regalar la normal)');
+  if (select (e ->> 'owned') || ':' || (e ->> 'exoticOwned') from jsonb_array_elements(public.get_shop() -> 'decks') e where e ->> 'id' = 'cosmica') <> 'false:true' then
+    raise exception 'FAIL - get_shop owned/exoticOwned de la exótica';
+  end if;
+  perform tt.ok(true, 'get_shop: owned=false, exoticOwned=true');
+
+  -- repetida: 500 de polvo
+  p1 := (public.get_collection() -> 'items' ->> 'polvo')::bigint;
+  r := public.open_pack('moon');
+  it := r -> 'items' -> (jsonb_array_length(r -> 'items') - 1);
+  if it <> '{"id": "cosmica", "dust": 500, "kind": "deck", "exotic": true, "isNew": false}'::jsonb then raise exception 'FAIL - exótica repetida: %', it; end if;
+  -- polvo ganado = 500 + polvo de los items normales del sobre
+  if (public.get_collection() -> 'items' ->> 'polvo')::bigint - p1 <> 500 + coalesce((select sum(case when x ->> 'kind' = 'item' and x ->> 'id' = 'polvo' then (x ->> 'qty')::int
+       when x ->> 'kind' = 'arcana' and x ? 'dust' then (x ->> 'dust')::int else 0 end) from jsonb_array_elements(r -> 'items') x), 0) then
+    raise exception 'FAIL - la exótica repetida debe sumar 500 de polvo';
+  end if;
+  perform tt.ok(true, 'exótica repetida: dust 500 sumado al polvo');
+end $do$;
+select tt.eq(tt.suq($$select count(*) from public.user_decks where user_id = {Carol} and deck_id = 'cosmica'$$), '1', 'exótica repetida no duplica la fila');
+
+-- equipar la exótica poseída
+select tt.eq(public.set_deck('cosmica', true)::text, '{"equippedDeck": {"id": "cosmica", "exotic": true}}', 'set_deck: exótica poseída');
+select tt.eq((public.get_collection() -> 'equippedDeck')::text, '{"id": "cosmica", "exotic": true}', 'equippedDeck exótica en get_collection');
+select tt.eq((public.me() -> 'equippedDeck')::text, '{"id": "cosmica", "exotic": true}', 'equippedDeck exótica en me()');
+select tt.throws($$select public.set_deck('cosmica', false)$$, 'No posees', 'set_deck: tengo la exótica pero no la normal');
+select tt.su($$select tt.set('b0', (select balance::text from public.profiles where id = {Carol}))$$);
+select tt.eq(public.buy_deck('cosmica') ->> 'balance', ((select tt.get('b0'))::bigint - 2800)::text, 'la exótica no impide comprar la normal (2800)');
+select tt.eq(public.set_deck('cosmica', false)::text, '{"equippedDeck": {"id": "cosmica", "exotic": false}}', 'set_deck: normal tras comprarla');
+
+-- con setting vacío (comportamiento real): frecuencia aproximada de EXOTIC_ODDS y solo decks de pago
+reset role;
+select set_config('app.test_exotic', '', false);
+do $do$
+declare p text; i int; n int := 20000; hits int; v text; lo numeric; hi numeric; odds jsonb := public._tbc_exotic_odds();
+begin
+  foreach p in array array['moon','world'] loop
+    hits := 0;
+    for i in 1..n loop
+      v := public._tbc_roll_exotic(p);
+      if v is not null then
+        hits := hits + 1;
+        if public._tbc_deck_price(v) is null or public._tbc_deck_price(v) = 0 then raise exception 'FAIL - baraja exótica inválida/gratuita: %', v; end if;
+      end if;
+    end loop;
+    lo := n * (odds ->> p)::numeric * 0.5; hi := n * (odds ->> p)::numeric * 1.8;
+    if hits < lo or hits > hi then raise exception 'FAIL - frecuencia exótica % fuera de rango: % de % (esperado ~%)', p, hits, n, n * (odds ->> p)::numeric; end if;
+    perform tt.ok(true, format('frecuencia exótica %s: %s de %s (esperado ~%s)', p, hits, n, round(n * (odds ->> p)::numeric)));
+  end loop;
+  -- reparto entre las 20 de pago (con forzado '1')
+  perform set_config('app.test_exotic', '1', false);
+  if (select count(distinct public._tbc_roll_exotic('moon')) from generate_series(1, 2000)) <> 20 then
+    raise exception 'FAIL - la exótica forzada no cubre las 20 barajas de pago';
+  end if;
+  perform tt.ok(true, 'la exótica elegida cubre las 20 barajas de pago (nunca grabado)');
+end $do$;
+select set_config('app.test_exotic', '0', false);
 set role authenticated;
 
 -- ---------------------------------------------------------------------------

@@ -65,6 +65,45 @@ language sql immutable set search_path = public, pg_temp as $f$
   ]'::jsonb
 $f$;
 
+-- Barajas (shared/decks.js): id, precio en Óbolos (0 = gratuita, la tienen todos). La exótica solo sale de sobres.
+create or replace function public._tbc_decks() returns jsonb
+language sql immutable set search_path = public, pg_temp as $f$
+  select '[
+    {"id":"grabado","name":"Grabado","desc":"Xilografía sobre pergamino: la baraja de la casa, con calaveras, rayos y ojos que todo lo ven.","price":0,"theme":"xilografía","exoticName":"Grabado"},
+    {"id":"talavera","name":"Azulejo de Talavera","desc":"Cerámica esmaltada en azul cobalto y ocre, con cenefas de azulejo sevillano.","price":300,"theme":"cerámica","exoticName":"Lustre Real"},
+    {"id":"marselles","name":"Xilografía de Marsella","desc":"Tintas planas, trazo grueso y reyes de otro siglo: el tarot de siempre, hecho baraja.","price":450,"theme":"tarot","exoticName":"Marsella de Oro Batido"},
+    {"id":"minimal","name":"Monolito","desc":"Blanco, negro y geometría pura. Ni un trazo de más.","price":500,"theme":"minimalista","exoticName":"Monolito Prismático"},
+    {"id":"pixel","name":"Bit de Medianoche","desc":"Píxeles gordos, paleta de 8 bits y héroes de cartucho.","price":800,"theme":"retro 8-bit","exoticName":"Arcade CRT"},
+    {"id":"herbolario","name":"Herbario del Alba","desc":"Hojas prensadas, flores y notas del herbolario sobre papel de algodón.","price":900,"theme":"botánica","exoticName":"Jardín Lunar"},
+    {"id":"nordica","name":"Runas del Norte","desc":"Piedra tallada, nudos nórdicos y runas que susurran destino.","price":1000,"theme":"nórdico","exoticName":"Aurora Rúnica"},
+    {"id":"cartografia","name":"Atlas del Navegante","desc":"Cartas náuticas, rosas de los vientos y rutas hacia lo desconocido.","price":1100,"theme":"mapas antiguos","exoticName":"Mapa del Tesoro"},
+    {"id":"ouija","name":"Tablero de las Ánimas","desc":"Madera quemada, alfabeto espiritista y una plancheta que no deja de moverse.","price":1200,"theme":"espiritismo","exoticName":"Médium Ectoplásmico"},
+    {"id":"alquimia","name":"Opus Magnum","desc":"Tinta sepia, símbolos alquímicos y el eterno intento de convertir plomo en oro.","price":1300,"theme":"alquimia","exoticName":"Piedra Filosofal"},
+    {"id":"sakura","name":"Sumi de Sakura","desc":"Tinta sumi-e, washi y pétalos de cerezo. Silencio entre pinceladas.","price":1400,"theme":"japonés","exoticName":"Sakura Nocturna"},
+    {"id":"vitral","name":"Vitral del Réquiem","desc":"Cristales de colores entre plomos negros, como un rosetón de catedral.","price":1500,"theme":"gótico","exoticName":"Vitral Solar"},
+    {"id":"muertos","name":"Catrina de Cempasúchil","desc":"Calaveras floridas, papel picado y la fiesta de los que ya se fueron.","price":1600,"theme":"día de muertos","exoticName":"Noche de Ánimas"},
+    {"id":"nouveau","name":"Lirio Nouveau","desc":"Líneas de látigo, lirios y damas de cabellos infinitos, a lo modernista.","price":1700,"theme":"art nouveau","exoticName":"Pavo Real Iridiscente"},
+    {"id":"steampunk","name":"Autómata de Latón","desc":"Engranajes, remaches y aviadores con gafas de cobre.","price":1900,"theme":"steampunk","exoticName":"Autómata de Éter"},
+    {"id":"hielo","name":"Cristal de Escarcha","desc":"Facetas de hielo, copos fractales y reyes de nieve eterna.","price":2000,"theme":"hielo","exoticName":"Cristal Eterno"},
+    {"id":"egipcia","name":"Sarcófago de Lapislázuli","desc":"Oro, turquesa y jeroglíficos del reino de las dos tierras.","price":2200,"theme":"egipcio","exoticName":"Tumba de Oro Vivo"},
+    {"id":"carmesi","name":"Espinas Carmesí","desc":"Rosas con espinas, sangre sobre negro y reyes que nunca duermen.","price":2400,"theme":"gótico carmesí","exoticName":"Obsidiana y Brasas"},
+    {"id":"synthwave","name":"Medianoche Synthwave","desc":"Neón, rejilla y sol poniente en una autopista de 1986.","price":2600,"theme":"neón","exoticName":"Neón Cromado"},
+    {"id":"cosmica","name":"Firmamento Errante","desc":"Constelaciones que dibujan los palos y reyes hechos de estrellas.","price":2800,"theme":"cósmico","exoticName":"Nebulosa Viva"},
+    {"id":"deco","name":"Oro Déco","desc":"Abanicos dorados, simetría y lujo de salón de los años veinte.","price":3000,"theme":"art déco","exoticName":"Oro Líquido"}
+  ]'::jsonb
+$f$;
+
+create or replace function public._tbc_deck_price(p_id text) returns int
+language sql immutable set search_path = public, pg_temp as $$
+  select (e ->> 'price')::int from jsonb_array_elements(public._tbc_decks()) e where e ->> 'id' = p_id
+$$;
+
+-- Probabilidad por sobre de que salga una baraja exótica al azar (EXOTIC_ODDS de shared/decks.js).
+create or replace function public._tbc_exotic_odds() returns jsonb
+language sql immutable set search_path = public, pg_temp as $$
+  select '{"moon":0.003,"star":0.008,"sun":0.015,"world":0.03}'::jsonb
+$$;
+
 -- Polvo por duplicado a nivel máximo / coste de crear, por rareza.
 create or replace function public._tbc_dupe_dust(p_rarity text) returns int
 language sql immutable set search_path = public, pg_temp as $$
@@ -155,6 +194,19 @@ create table if not exists public.loadouts (
   cards   text[] not null default '{}' check (cardinality(cards) <= 3)
 );
 
+-- Baraja equipada (barajas/skins). La gratuita `grabado` la tienen todos.
+alter table public.profiles add column if not exists equipped_deck text not null default 'grabado'
+  check (public._tbc_deck_price(equipped_deck) is not null);
+alter table public.profiles add column if not exists equipped_exotic boolean not null default false;
+
+-- Barajas poseídas: una fila por (baraja, variante). `grabado` normal no se guarda: se cuenta siempre.
+create table if not exists public.user_decks (
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  deck_id text not null check (public._tbc_deck_price(deck_id) is not null),
+  exotic  boolean not null default false,
+  primary key (user_id, deck_id, exotic)
+);
+
 create table if not exists public.friendships (
   requester_id uuid not null references public.profiles (id) on delete cascade,
   addressee_id uuid not null references public.profiles (id) on delete cascade,
@@ -211,20 +263,21 @@ create table if not exists public.room_seats (
 alter table public.profiles     enable row level security;
 alter table public.user_cards   enable row level security;
 alter table public.user_items   enable row level security;
+alter table public.user_decks   enable row level security;
 alter table public.loadouts     enable row level security;
 alter table public.friendships  enable row level security;
 alter table public.daily_claims enable row level security;
 alter table public.rooms        enable row level security;
 alter table public.room_seats   enable row level security;
 
-revoke all on table public.profiles, public.user_cards, public.user_items, public.loadouts,
+revoke all on table public.profiles, public.user_cards, public.user_items, public.user_decks, public.loadouts,
   public.friendships, public.daily_claims, public.rooms, public.room_seats
   from public, anon, authenticated;
 
 -- Perfiles: solo columnas públicas (sin balance ni xp; esos van por me()).
 grant select (id, username, display_name, bio, avatar_url, level, hands, wins, biggest_pot, created_at)
   on public.profiles to authenticated;
-grant select on public.user_cards, public.user_items, public.loadouts,
+grant select on public.user_cards, public.user_items, public.user_decks, public.loadouts,
   public.friendships, public.daily_claims, public.room_seats to authenticated;
 -- Salas: sin la columna `code` (el código solo lo ve el creador al crearla).
 grant select (id, name, mode, private, max_players, stakes, bots, host_id, closed, created_at, updated_at)
@@ -240,6 +293,10 @@ create policy user_cards_select_own on public.user_cards
 
 drop policy if exists user_items_select_own on public.user_items;
 create policy user_items_select_own on public.user_items
+  for select to authenticated using (user_id = (select auth.uid()));
+
+drop policy if exists user_decks_select_own on public.user_decks;
+create policy user_decks_select_own on public.user_decks
   for select to authenticated using (user_id = (select auth.uid()));
 
 drop policy if exists loadouts_select_own on public.loadouts;
@@ -291,7 +348,8 @@ language sql stable set search_path = public, pg_temp as $$
     'id', p.id, 'username', p.username, 'displayName', coalesce(p.display_name, p.username),
     'bio', coalesce(p.bio, ''), 'avatarUrl', p.avatar_url, 'balance', p.balance,
     'level', p.level, 'xp', p.xp,
-    'createdAt', (extract(epoch from p.created_at) * 1000)::bigint)
+    'createdAt', (extract(epoch from p.created_at) * 1000)::bigint,
+    'equippedDeck', jsonb_build_object('id', p.equipped_deck, 'exotic', p.equipped_exotic))
 $$;
 
 create or replace function public._tbc_public_json(p public.profiles) returns jsonb
@@ -421,6 +479,57 @@ begin
       'foil', public._tbc_rand() < 0.04);
   end loop;
   return v_out;
+end $$;
+
+-- Barajas: poseídas ([{id,exotic}], `grabado` normal siempre) y catálogo con owned/exoticOwned.
+create or replace function public._tbc_decks_owned(p_uid uuid) returns jsonb
+language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_array(jsonb_build_object('id', 'grabado', 'exotic', false))
+    || coalesce((select jsonb_agg(jsonb_build_object('id', deck_id, 'exotic', exotic) order by deck_id, exotic)
+                 from public.user_decks
+                 where user_id = p_uid and not (deck_id = 'grabado' and not exotic)), '[]'::jsonb)
+$$;
+
+create or replace function public._tbc_decks_shop(p_uid uuid) returns jsonb
+language sql stable set search_path = public, pg_temp as $$
+  select jsonb_agg(t.e || jsonb_build_object(
+      'owned', (t.e ->> 'price')::int = 0 or exists (
+        select 1 from public.user_decks u where u.user_id = p_uid and u.deck_id = t.e ->> 'id' and not u.exotic),
+      'exoticOwned', exists (
+        select 1 from public.user_decks u where u.user_id = p_uid and u.deck_id = t.e ->> 'id' and u.exotic))
+    order by t.o)
+  from jsonb_array_elements(public._tbc_decks()) with ordinality as t(e, o)
+$$;
+
+-- ¿Cae una baraja exótica en este sobre? Devuelve su id o null. CSPRNG como el resto.
+-- Solo para tests: el setting `app.test_exotic` = '0' lo anula, '1' lo fuerza (baraja al azar),
+-- un id de baraja de pago lo fuerza con esa baraja; vacío/ausente = comportamiento real.
+create or replace function public._tbc_roll_exotic(p_pack text) returns text
+language plpgsql volatile set search_path = public, pg_temp as $$
+declare
+  v_force text := coalesce(current_setting('app.test_exotic', true), '');
+  v_ids text[];
+begin
+  if v_force = '0' then return null; end if;
+  if v_force = '' and public._tbc_rand() >= coalesce((public._tbc_exotic_odds() ->> p_pack)::double precision, 0) then
+    return null;
+  end if;
+  select array_agg(e ->> 'id' order by e ->> 'id') into v_ids
+    from jsonb_array_elements(public._tbc_decks()) e where (e ->> 'price')::int > 0;
+  if v_force = any (v_ids) then return v_force; end if;
+  return v_ids[public._tbc_rint(1, cardinality(v_ids))];
+end $$;
+
+-- Concede la baraja exótica; si ya la tenías -> 500 de polvo.
+create or replace function public._tbc_grant_exotic(p_uid uuid, p_id text) returns jsonb
+language plpgsql set search_path = public, pg_temp as $$
+begin
+  insert into public.user_decks (user_id, deck_id, exotic) values (p_uid, p_id, true) on conflict do nothing;
+  if found then
+    return jsonb_build_object('kind', 'deck', 'id', p_id, 'exotic', true, 'isNew', true);
+  end if;
+  perform public._tbc_add_item(p_uid, 'polvo', 500);
+  return jsonb_build_object('kind', 'deck', 'id', p_id, 'exotic', true, 'isNew', false, 'dust', 500);
 end $$;
 
 -- Resumen de sala (forma RoomSummary). `hostId` es un extra para el front.
@@ -735,7 +844,7 @@ begin
   select balance into v_bal from public.profiles where id = v_uid;
   if not found then raise exception 'Perfil no encontrado'; end if;
   select jsonb_agg(e - 'itemChance' - 'dust') into v_packs from jsonb_array_elements(public._tbc_packs()) e;
-  return jsonb_build_object('packs', v_packs, 'balance', v_bal);
+  return jsonb_build_object('packs', v_packs, 'decks', public._tbc_decks_shop(v_uid), 'balance', v_bal);
 end $$;
 
 create or replace function public.open_pack(p_pack text) returns jsonb
@@ -743,7 +852,7 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_uid uuid := public._tbc_uid();
   v_pack jsonb; v_price bigint; v_bal bigint;
-  v_slot jsonb; v_items jsonb := '[]'::jsonb;
+  v_slot jsonb; v_items jsonb := '[]'::jsonb; v_deck text;
 begin
   select e into v_pack from jsonb_array_elements(public._tbc_packs()) e where e ->> 'id' = p_pack;
   if v_pack is null then raise exception 'Sobre desconocido'; end if;
@@ -760,6 +869,10 @@ begin
       v_items := v_items || public._tbc_grant_card(v_uid, v_slot ->> 'id', (v_slot ->> 'foil')::boolean);
     end if;
   end loop;
+  v_deck := public._tbc_roll_exotic(p_pack);
+  if v_deck is not null then
+    v_items := v_items || public._tbc_grant_exotic(v_uid, v_deck);
+  end if;
   return jsonb_build_object('items', v_items, 'balance', v_bal);
 end $$;
 
@@ -775,7 +888,44 @@ begin
     where l.user_id = v_uid
       and exists (select 1 from public.user_cards uc where uc.user_id = v_uid and uc.card_id = t.c)
       and o <= 3;
-  return jsonb_build_object('cards', v_cards, 'items', public._tbc_items(v_uid), 'loadout', v_load);
+  return jsonb_build_object('cards', v_cards, 'items', public._tbc_items(v_uid), 'loadout', v_load,
+    'decks', public._tbc_decks_owned(v_uid),
+    'equippedDeck', (select jsonb_build_object('id', equipped_deck, 'exotic', equipped_exotic)
+                     from public.profiles where id = v_uid));
+end $$;
+
+-- Comprar una baraja normal con Óbolos (una sola vez). Devuelve {balance, decks}.
+create or replace function public.buy_deck(p_deck text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_uid uuid := public._tbc_uid(); v_price int; v_bal bigint;
+begin
+  v_price := public._tbc_deck_price(p_deck);
+  if v_price is null then raise exception 'Baraja desconocida'; end if;
+  if v_price <= 0 then raise exception 'Esa baraja es gratuita'; end if;
+  perform public._tbc_lock(v_uid);
+  if exists (select 1 from public.user_decks where user_id = v_uid and deck_id = p_deck and not exotic) then
+    raise exception 'Ya tienes esa baraja';
+  end if;
+  update public.profiles set balance = balance - v_price
+   where id = v_uid and balance >= v_price returning balance into v_bal;
+  if not found then raise exception 'No tienes suficientes Óbolos'; end if;
+  insert into public.user_decks (user_id, deck_id, exotic) values (v_uid, p_deck, false);
+  return jsonb_build_object('balance', v_bal, 'decks', public._tbc_decks_shop(v_uid));
+end $$;
+
+-- Equipar una baraja que posees (la exótica solo si posees la exótica). Devuelve {equippedDeck}.
+create or replace function public.set_deck(p_deck text, p_exotic boolean default false) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_uid uuid := public._tbc_uid(); v_ex boolean := coalesce(p_exotic, false);
+begin
+  if public._tbc_deck_price(p_deck) is null then raise exception 'Baraja desconocida'; end if;
+  perform public._tbc_lock(v_uid);
+  if not ((not v_ex and p_deck = 'grabado')
+          or exists (select 1 from public.user_decks where user_id = v_uid and deck_id = p_deck and exotic = v_ex)) then
+    raise exception 'No posees esa baraja';
+  end if;
+  update public.profiles set equipped_deck = p_deck, equipped_exotic = v_ex where id = v_uid;
+  return jsonb_build_object('equippedDeck', jsonb_build_object('id', p_deck, 'exotic', v_ex));
 end $$;
 
 create or replace function public.upgrade_card(p_id text) returns jsonb
@@ -1096,7 +1246,7 @@ declare
   v_rpc constant text[] := array[
     'me', 'update_profile', 'set_avatar', 'claim_daily', 'get_profile', 'search_users',
     'get_friends', 'friend_request', 'friend_accept', 'friend_decline', 'friend_remove',
-    'get_shop', 'open_pack', 'get_collection', 'upgrade_card', 'craft_card', 'set_loadout',
+    'get_shop', 'open_pack', 'get_collection', 'buy_deck', 'set_deck', 'upgrade_card', 'craft_card', 'set_loadout',
     'list_rooms', 'create_room', 'room_by_code', 'room_join', 'room_sync', 'room_heartbeat',
     'room_close', 'room_leave'];
 begin

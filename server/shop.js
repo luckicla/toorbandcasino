@@ -4,6 +4,11 @@ import { q, tx, addItem, getItems } from './db.js';
 import { HttpError } from './http.js';
 import { ARCANA, BY_ID } from '../shared/arcana.js';
 import { PACKS, PACKS_BY_ID, ECONOMY, RARITY_ORDER, publicPack } from '../shared/packs.js';
+import { DECKS, DEFAULT_DECK, EXOTIC_ODDS } from '../shared/decks.js';
+
+const DECKS_BY_ID = Object.fromEntries(DECKS.map((d) => [d.id, d]));
+const PAID_DECKS = DECKS.filter((d) => d.price > 0);
+export const EXOTIC_DUPE_DUST = 500;
 
 const RNG_RANGE = 2 ** 32;
 /** Float en [0,1) con CSPRNG. */
@@ -90,14 +95,88 @@ export function openPack(userId, packId, rnd = secureRandom, rint = secureInt) {
       if (r.kind === 'item') { addItem(userId, r.id, r.qty); items.push(r); }
       else items.push(grantCard(userId, r.id, r.foil));
     }
+    const exotic = rollExoticDeck(packId, rnd, rint);
+    if (exotic) items.push(grantExoticDeck(userId, exotic));
     const balance = q('SELECT balance FROM users WHERE id = ?').get(userId).balance;
     return { items, balance };
   });
 }
 
+// --- barajas (skins) ---
+/** ¿Cae una baraja exótica en este sobre? TBC_TEST_EXOTIC=1 la fuerza y =0 la anula (solo tests). */
+function rollExoticDeck(packId, rnd, rint) {
+  const forced = process.env.TBC_TEST_EXOTIC;
+  if (forced === '0') return null;
+  if (forced !== '1' && !(rnd() < (EXOTIC_ODDS[packId] || 0))) return null;
+  return PAID_DECKS[rint(0, PAID_DECKS.length - 1)].id;
+}
+
+function grantExoticDeck(userId, id) {
+  const ins = q('INSERT OR IGNORE INTO user_decks (user_id, deck_id, exotic) VALUES (?, ?, 1)').run(userId, id);
+  if (ins.changes === 1) return { kind: 'deck', id, exotic: true, isNew: true };
+  addItem(userId, 'polvo', EXOTIC_DUPE_DUST);
+  return { kind: 'deck', id, exotic: true, isNew: false, dust: EXOTIC_DUPE_DUST };
+}
+
+const ownedDecks = (userId) => q('SELECT deck_id, exotic FROM user_decks WHERE user_id = ?').all(userId);
+
+/** Barajas poseídas: la gratuita siempre (normal) + las de user_decks. */
+export function listOwnedDecks(userId) {
+  const out = [{ id: DEFAULT_DECK, exotic: false }];
+  for (const r of ownedDecks(userId)) {
+    if (r.deck_id === DEFAULT_DECK && !r.exotic) continue;
+    out.push({ id: r.deck_id, exotic: !!r.exotic });
+  }
+  return out;
+}
+
+export function listDecks(userId) {
+  const rows = ownedDecks(userId);
+  return DECKS.map((d) => ({
+    ...d,
+    owned: d.price === 0 || rows.some((r) => r.deck_id === d.id && !r.exotic),
+    exoticOwned: rows.some((r) => r.deck_id === d.id && r.exotic),
+  }));
+}
+
+export function getEquippedDeck(userId) {
+  const r = q('SELECT equipped_deck, equipped_exotic FROM users WHERE id = ?').get(userId);
+  return { id: r?.equipped_deck || DEFAULT_DECK, exotic: !!r?.equipped_exotic };
+}
+
+export function buyDeck(userId, deckId) {
+  const deck = typeof deckId === 'string' ? DECKS_BY_ID[deckId] : null;
+  if (!deck) throw new HttpError(400, 'Baraja desconocida');
+  if (deck.price <= 0) throw new HttpError(400, 'Esa baraja es gratuita');
+  return tx(() => {
+    if (q('SELECT 1 FROM user_decks WHERE user_id = ? AND deck_id = ? AND exotic = 0').get(userId, deck.id)) {
+      throw new HttpError(409, 'Ya tienes esa baraja');
+    }
+    const paid = q('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?').run(deck.price, userId, deck.price);
+    if (paid.changes !== 1) throw new HttpError(402, 'No tienes suficientes Óbolos');
+    q('INSERT INTO user_decks (user_id, deck_id, exotic) VALUES (?, ?, 0)').run(userId, deck.id);
+    const balance = q('SELECT balance FROM users WHERE id = ?').get(userId).balance;
+    return { balance, decks: listDecks(userId) };
+  });
+}
+
+export function setDeck(userId, deckId, exotic) {
+  if (typeof deckId !== 'string' || !DECKS_BY_ID[deckId]) throw new HttpError(400, 'Baraja desconocida');
+  if (exotic !== undefined && typeof exotic !== 'boolean') throw new HttpError(400, 'Dato exotic no válido');
+  const ex = exotic === true;
+  return tx(() => {
+    const own = ex || deckId !== DEFAULT_DECK
+      ? q('SELECT 1 FROM user_decks WHERE user_id = ? AND deck_id = ? AND exotic = ?').get(userId, deckId, ex ? 1 : 0)
+      : true;
+    if (!own) throw new HttpError(403, ex ? 'No posees esa baraja exótica' : 'No posees esa baraja');
+    q('UPDATE users SET equipped_deck = ?, equipped_exotic = ? WHERE id = ?').run(deckId, ex ? 1 : 0, userId);
+    return { equippedDeck: { id: deckId, exotic: ex } };
+  });
+}
+
 export function getCollection(userId) {
   const cards = q('SELECT card_id, level, copies, foil FROM user_cards WHERE user_id = ? ORDER BY card_id').all(userId).map(cardShape);
-  return { cards, items: getItems(userId), loadout: getLoadout(userId) };
+  return { cards, items: getItems(userId), loadout: getLoadout(userId), decks: listOwnedDecks(userId), equippedDeck: getEquippedDeck(userId) };
 }
 
 export function getLoadout(userId) {

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Toorband Casino — galería de barajas</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root { color-scheme: dark; --w: 124px; }
+  body { margin:0; background:#0d0b0a radial-gradient(ellipse at top,#1d1611,#0d0b0a 70%); background-color:#0d0b0a; color:#d9c79a; font-family:'Cinzel','IM Fell English SC',Georgia,serif; padding:24px 20px 80px; }
+  h1 { text-align:center; letter-spacing:.3em; font-weight:600; color:#e0b957; margin:8px 0 4px; }
+  .deck { max-width:960px; margin:34px auto 0; }
+  h2 { letter-spacing:.2em; font-weight:500; color:#c9993a; border-bottom:1px solid #4a3a20; padding-bottom:6px; margin:0 0 10px; font-size:15px; text-transform:uppercase; display:flex; justify-content:space-between; gap:12px; }
+  h2 small { letter-spacing:.05em; opacity:.6; text-transform:none; font-size:12px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; margin:8px 0 14px; align-items:flex-start; }
+  .row .tag { width:100%; font-size:11px; opacity:.55; letter-spacing:.15em; margin-bottom:-4px; }
+  figure { margin:0; text-align:center; }
+  figure svg { display:block; width:var(--w); height:auto; filter:drop-shadow(0 4px 8px #000a); }
+  figure.prev svg { width:calc(var(--w) * 1.5); }
+  figcaption { font-size:10px; opacity:.5; margin-top:4px; }
+  .err { color:#f66; white-space:pre-wrap; font-size:12px; }
+  .bar { text-align:center; font-size:12px; opacity:.7; margin-bottom:10px; }
+  .bar a { color:#e0b957; }
+</style>
+</head>
+<body>
+<h1>BARAJAS</h1>
+<p class="bar">Dorso · A♠ · 10♥ · Q♦ · K♣ · vista previa — normal y exótica. Parámetros: <code>?only=vitral,pixel</code> · <code>?w=160</code> · <code>?all=1</code> (muestra toda la baraja)</p>
+<div id="root"></div>
+<script type="module">
+import { DECKS } from '../decks.js';
+import { deckCardSVG, deckBackSVG, deckPreviewSVG } from './decks.js';
+const q = new URLSearchParams(location.search);
+const only = q.get('only') ? q.get('only').split(',') : null;
+if (q.get('w')) document.documentElement.style.setProperty('--w', q.get('w') + 'px');
+const root = document.getElementById('root');
+const SAMPLE = [['A', 'S'], ['10', 'H'], ['Q', 'D'], ['K', 'C']];
+const ALL = []; for (const s of 'SHDC') for (const r of ['A','2','3','4','5','6','7','8','9','10','J','Q','K']) ALL.push([r, s]);
+const fig = (svg, cap, cls = '') => { const f = document.createElement('figure'); f.className = cls; f.innerHTML = svg + (cap ? `<figcaption>${cap}</figcaption>` : ''); return f; };
+for (const d of DECKS) {
+  if (only && !only.includes(d.id)) continue;
+  const sec = document.createElement('section'); sec.className = 'deck'; sec.id = d.id;
+  sec.innerHTML = `<h2><span>${d.name}</span><small>${d.id} · ${d.price} Ó · ${d.theme}</small></h2>`;
+  for (const exotic of [false, true]) {
+    if (exotic && d.id === 'grabado') continue;
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = `<div class="tag">${exotic ? 'EXÓTICA — ' + (d.exoticName || '') : 'NORMAL'}</div>`;
+    try {
+      row.append(fig(deckBackSVG(d.id, { exotic }), 'dorso'));
+      for (const [r, s] of (q.get('all') ? ALL : SAMPLE)) row.append(fig(deckCardSVG(d.id, { r, s }, { exotic }), r + s));
+      row.append(fig(deckPreviewSVG(d.id, { exotic }), 'preview', 'prev'));
+    } catch (e) { const p = document.createElement('pre'); p.className = 'err'; p.textContent = d.id + ': ' + e.stack; row.append(p); console.error(d.id, e); }
+    sec.append(row);
+  }
+  root.append(sec);
+}
+</script>
+</body>
+</html>

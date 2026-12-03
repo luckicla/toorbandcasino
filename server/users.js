@@ -14,6 +14,7 @@ export function toUser(r) {
     level: r.level,
     xp: r.xp,
     createdAt: r.created_at,
+    equippedDeck: { id: r.equipped_deck || 'grabado', exotic: !!r.equipped_exotic },
   };
 }
 

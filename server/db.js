@@ -95,7 +95,22 @@ const MIGRATIONS = [
     joined_at INTEGER NOT NULL
   );
   `,
+  // v2: barajas (skins)
+  `
+  CREATE TABLE IF NOT EXISTS user_decks (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    deck_id TEXT NOT NULL,
+    exotic INTEGER NOT NULL DEFAULT 0 CHECK (exotic IN (0, 1)),
+    PRIMARY KEY (user_id, deck_id, exotic)
+  );
+  `,
 ];
+
+/** Añade una columna solo si no existe (migración idempotente). */
+function addColumn(table, col, ddl) {
+  const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+  if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
+}
 
 function migrate() {
   const cur = db.prepare('PRAGMA user_version').get().user_version;
@@ -103,6 +118,10 @@ function migrate() {
     db.exec('BEGIN IMMEDIATE');
     try {
       db.exec(MIGRATIONS[v]);
+      if (v === 1) {
+        addColumn('users', 'equipped_deck', "TEXT NOT NULL DEFAULT 'grabado'");
+        addColumn('users', 'equipped_exotic', 'INTEGER NOT NULL DEFAULT 0');
+      }
       db.exec(`PRAGMA user_version = ${v + 1}`);
       db.exec('COMMIT');
     } catch (e) {

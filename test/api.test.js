@@ -11,6 +11,7 @@ process.env.DATA_DIR = tmp;
 process.env.DB_PATH = path.join(tmp, 'test.db');
 process.env.RL_AUTH_MAX = '1000';
 process.env.DISCONNECT_GRACE_MS = '300';
+process.env.TBC_TEST_EXOTIC = '0'; // sin drops exóticos aleatorios (los tests de barajas lo cambian)
 
 let server, base, port, mod;
 
@@ -564,4 +565,112 @@ test('una mano de Hold\'em contra bots: el jugador se retira y la mano termina',
   const bal = (await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance;
   assert.equal(bal, left.refunded);
   w.close();
+});
+
+test('barajas: tienda, compra única, saldo insuficiente y equipar', async () => {
+  const { DECKS } = await import('../shared/decks.js');
+  const a = await register('baraja_user');
+  const other = await register('baraja_otro');
+  const shop = (await api('GET', '/api/shop', { cookie: a.cookie })).json;
+  assert.equal(shop.decks.length, DECKS.length);
+  const g = shop.decks.find((d) => d.id === 'grabado');
+  assert.equal(g.owned, true);
+  assert.equal(g.exoticOwned, false);
+  assert.ok(shop.decks.filter((d) => d.id !== 'grabado').every((d) => !d.owned && !d.exoticOwned));
+  let col = (await api('GET', '/api/collection', { cookie: a.cookie })).json;
+  assert.deepEqual(col.decks, [{ id: 'grabado', exotic: false }]);
+  assert.deepEqual(col.equippedDeck, { id: 'grabado', exotic: false });
+  assert.deepEqual((await api('GET', '/api/me', { cookie: a.cookie })).json.user.equippedDeck, { id: 'grabado', exotic: false });
+
+  // validaciones
+  const buy = (cookie, deckId) => api('POST', '/api/shop/deck', { cookie, body: { deckId } });
+  assert.equal((await buy(a.cookie, 'nope')).status, 400);
+  assert.equal((await buy(a.cookie, 123)).status, 400);
+  assert.equal((await buy(a.cookie, 'grabado')).status, 400); // gratis
+  assert.equal((await buy(a.cookie, 'deco')).status, 402); // 3000 > 1000
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 1000);
+
+  // comprar una vez
+  const ok = await buy(a.cookie, 'talavera');
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.json.balance, 700);
+  assert.equal(ok.json.decks.find((d) => d.id === 'talavera').owned, true);
+  assert.equal((await buy(a.cookie, 'talavera')).status, 409);
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 700);
+  // la compra de uno no afecta a otro usuario
+  assert.equal((await api('GET', '/api/shop', { cookie: other.cookie })).json.decks.find((d) => d.id === 'talavera').owned, false);
+
+  // equipar
+  const put = (cookie, body) => api('PUT', '/api/deck', { cookie, body });
+  const eq = await put(a.cookie, { id: 'talavera', exotic: false });
+  assert.equal(eq.status, 200, eq.text);
+  assert.deepEqual(eq.json.equippedDeck, { id: 'talavera', exotic: false });
+  col = (await api('GET', '/api/collection', { cookie: a.cookie })).json;
+  assert.deepEqual(col.equippedDeck, { id: 'talavera', exotic: false });
+  assert.deepEqual(col.decks, [{ id: 'grabado', exotic: false }, { id: 'talavera', exotic: false }]);
+  assert.deepEqual((await api('GET', '/api/me', { cookie: a.cookie })).json.user.equippedDeck, { id: 'talavera', exotic: false });
+  assert.equal((await put(a.cookie, { id: 'grabado', exotic: false })).status, 200); // la gratuita siempre
+  assert.equal((await put(a.cookie, { id: 'marselles', exotic: false })).status, 403); // no la tiene
+  assert.equal((await put(a.cookie, { id: 'talavera', exotic: true })).status, 403); // exótica no poseída
+  assert.equal((await put(a.cookie, { id: 'grabado', exotic: true })).status, 403);
+  assert.equal((await put(a.cookie, { id: 'nope', exotic: false })).status, 400);
+  assert.equal((await put(a.cookie, { id: 'talavera', exotic: 'si' })).status, 400);
+  // la baraja de otro usuario no se puede equipar
+  assert.equal((await put(other.cookie, { id: 'talavera', exotic: false })).status, 403);
+  assert.deepEqual((await api('GET', '/api/collection', { cookie: other.cookie })).json.equippedDeck, { id: 'grabado', exotic: false });
+});
+
+test('barajas: drop exótico en sobres (forzado)', async () => {
+  const a = await register('exotica_user');
+  process.env.TBC_TEST_EXOTIC = '1';
+  try {
+    const dust0 = (await api('GET', '/api/collection', { cookie: a.cookie })).json.items.polvo;
+    const open = await api('POST', '/api/shop/open', { cookie: a.cookie, body: { packId: 'moon' } });
+    assert.equal(open.status, 200, open.text);
+    assert.equal(open.json.items.length, 4);
+    const d = open.json.items[3];
+    assert.equal(d.kind, 'deck');
+    assert.equal(d.exotic, true);
+    assert.equal(d.isNew, true);
+    assert.equal(d.dust, undefined);
+    assert.notEqual(d.id, 'grabado');
+    let col = (await api('GET', '/api/collection', { cookie: a.cookie })).json;
+    assert.ok(col.decks.some((x) => x.id === d.id && x.exotic === true));
+    assert.ok(!col.decks.some((x) => x.id === d.id && x.exotic === false)); // la normal no se regala
+    const dustAfter1 = col.items.polvo;
+    const shopDeck = (await api('GET', '/api/shop', { cookie: a.cookie })).json.decks.find((x) => x.id === d.id);
+    assert.equal(shopDeck.exoticOwned, true);
+    assert.equal(shopDeck.owned, false);
+
+    // se puede equipar la exótica poseída, no la normal
+    assert.equal((await api('PUT', '/api/deck', { cookie: a.cookie, body: { id: d.id, exotic: true } })).status, 200);
+    assert.deepEqual((await api('GET', '/api/me', { cookie: a.cookie })).json.user.equippedDeck, { id: d.id, exotic: true });
+    assert.equal((await api('PUT', '/api/deck', { cookie: a.cookie, body: { id: d.id, exotic: false } })).status, 403);
+
+    assert.ok(dust0 >= 0 && dustAfter1 >= dust0);
+  } finally {
+    process.env.TBC_TEST_EXOTIC = '0';
+  }
+});
+
+test('barajas: duplicado exótico determinista suma 500 de polvo (lógica con BD)', async () => {
+  const a = await register('exotica_dupe');
+  const { openPack } = await import('../server/shop.js');
+  const { q } = await import('../server/db.js');
+  process.env.TBC_TEST_EXOTIC = '1';
+  try {
+    // RNG fijo: siempre la primera baraja de pago
+    const first = openPack(a.user.id, 'moon', () => 0.5, (min) => min);
+    const dk = first.items.find((x) => x.kind === 'deck');
+    assert.equal(dk.isNew, true);
+    const second = openPack(a.user.id, 'moon', () => 0.5, (min) => min);
+    const dk2 = second.items.find((x) => x.kind === 'deck');
+    assert.equal(dk2.id, dk.id);
+    assert.equal(dk2.isNew, false);
+    assert.equal(dk2.dust, 500);
+    const polvo = q("SELECT qty FROM user_items WHERE user_id = ? AND item_id = 'polvo'").get(a.user.id).qty;
+    assert.ok(polvo >= 500);
+  } finally {
+    process.env.TBC_TEST_EXOTIC = '0';
+  }
 });

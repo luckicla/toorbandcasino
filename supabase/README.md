@@ -11,11 +11,11 @@ Backend gratis (plan Free) para la web de GitHub Pages. Contrato en `SUPABASE.md
 5. En GitHub, repo `luckicla/toorbandcasino` → **Settings → Secrets and variables → Actions → New repository secret**: crea `SUPABASE_URL` y `SUPABASE_ANON_KEY` con esos dos valores.
 6. **Settings → Pages → Source: GitHub Actions**. Haz push a `main` y el workflow publica la web.
 
-Comprobaciones rápidas: en **Storage** debe existir el bucket público `avatars`, y en **Table Editor** las 8 tablas con RLS activado. Realtime (broadcast/presence) no necesita configuración.
+Comprobaciones rápidas: en **Storage** debe existir el bucket público `avatars`, y en **Table Editor** las 9 tablas con RLS activado. Realtime (broadcast/presence) no necesita configuración.
 
 ## Probar el esquema en local
 
-`bash supabase/test/run.sh` levanta un Postgres 16 temporal en `/tmp/pg`, simula lo mínimo de Supabase (`test/stubs.sql`), aplica `schema.sql` dos veces y ejecuta `test/tests.sql` (RLS, economía, amigos, salas, storage). Falla con código distinto de 0 si algo no cuadra. `VERBOSE=1` lista todas las comprobaciones.
+`bash supabase/test/run.sh` levanta un Postgres 16 temporal en `/tmp/pg`, simula lo mínimo de Supabase (`test/stubs.sql`), aplica `schema.sql` dos veces y ejecuta `test/tests.sql` (RLS, economía, barajas, amigos, salas, storage). Falla con código distinto de 0 si algo no cuadra. `VERBOSE=1` lista todas las comprobaciones.
 
 ## Notas de seguridad y límites
 
@@ -26,7 +26,7 @@ Comprobaciones rápidas: en **Storage** debe existir el bucket público `avatars
 
 ## Extras
 
-No hay RPC nuevas: las 25 del contrato, con sus nombres y parámetros exactos. Pequeñas ampliaciones que el front puede aprovechar:
+Las 25 RPC del contrato más `buy_deck(p_deck)` y `set_deck(p_deck, p_exotic)` (barajas), con sus nombres y parámetros exactos. Pequeñas ampliaciones que el front puede aprovechar:
 
 - `RoomSummary` incluye `hostId` (uuid del host). `code` solo viene en la respuesta de `create_room`; la tabla `rooms` no deja leerlo. `players` cuenta solo humanos sentados (los bots los lleva el host).
 - `create_room`: todos los parámetros tienen valor por defecto (`p_max` null = máximo del modo). Máx. 3 salas abiertas por host.
