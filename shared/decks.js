@@ -30,3 +30,6 @@ export const DECKS = [
   { id: 'cosmica', name: 'Firmamento Errante', desc: 'Constelaciones que dibujan los palos y reyes hechos de estrellas.', price: 2800, theme: 'cósmico', exoticName: 'Nebulosa Viva' },
   { id: 'deco', name: 'Oro Déco', desc: 'Abanicos dorados, simetría y lujo de salón de los años veinte.', price: 3000, theme: 'art déco', exoticName: 'Oro Líquido' },
 ];
+
+/** Probabilidad de que al abrir la caja de una baraja comprada venga también su versión exótica. */
+export const DECK_BOX_EXOTIC_ODDS = 0.02;

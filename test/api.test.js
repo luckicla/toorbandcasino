@@ -12,6 +12,7 @@ process.env.DB_PATH = path.join(tmp, 'test.db');
 process.env.RL_AUTH_MAX = '1000';
 process.env.DISCONNECT_GRACE_MS = '300';
 process.env.TBC_TEST_EXOTIC = '0'; // sin drops exóticos aleatorios (los tests de barajas lo cambian)
+process.env.TBC_TEST_DECK_EXOTIC = '0'; // caja de baraja sin exótica aleatoria
 
 let server, base, port, mod;
 
@@ -618,6 +619,16 @@ test('barajas: tienda, compra única, saldo insuficiente y equipar', async () =>
   // la baraja de otro usuario no se puede equipar
   assert.equal((await put(other.cookie, { id: 'talavera', exotic: false })).status, 403);
   assert.deepEqual((await api('GET', '/api/collection', { cookie: other.cookie })).json.equippedDeck, { id: 'grabado', exotic: false });
+  assert.deepEqual(ok.json.deck, { id: 'talavera', exotic: false });
+  // caja con exótica (forzada)
+  process.env.TBC_TEST_DECK_EXOTIC = '1';
+  try {
+    const box = await buy(a.cookie, 'marselles');
+    assert.equal(box.status, 200, box.text);
+    assert.deepEqual(box.json.deck, { id: 'marselles', exotic: true });
+    assert.equal((await put(a.cookie, { id: 'marselles', exotic: true })).status, 200);
+    assert.equal((await put(a.cookie, { id: 'marselles', exotic: false })).status, 200);
+  } finally { process.env.TBC_TEST_DECK_EXOTIC = '0'; }
 });
 
 test('barajas: drop exótico en sobres (forzado)', async () => {

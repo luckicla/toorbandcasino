@@ -898,6 +898,7 @@ end $$;
 create or replace function public.buy_deck(p_deck text) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_uid uuid := public._tbc_uid(); v_price int; v_bal bigint;
+        v_force text; v_roll boolean; v_ex boolean := false;
 begin
   v_price := public._tbc_deck_price(p_deck);
   if v_price is null then raise exception 'Baraja desconocida'; end if;
@@ -910,7 +911,15 @@ begin
    where id = v_uid and balance >= v_price returning balance into v_bal;
   if not found then raise exception 'No tienes suficientes Óbolos'; end if;
   insert into public.user_decks (user_id, deck_id, exotic) values (v_uid, p_deck, false);
-  return jsonb_build_object('balance', v_bal, 'decks', public._tbc_decks_shop(v_uid));
+  -- Abrir la caja: 2 % de que venga también la exótica (si aún no la tienes).
+  v_force := current_setting('app.test_deck_exotic', true);
+  v_roll := case when v_force = '1' then true when v_force = '0' then false else public._tbc_rand() < 0.02 end;
+  if v_roll and not exists (select 1 from public.user_decks where user_id = v_uid and deck_id = p_deck and exotic) then
+    insert into public.user_decks (user_id, deck_id, exotic) values (v_uid, p_deck, true);
+    v_ex := true;
+  end if;
+  return jsonb_build_object('balance', v_bal, 'decks', public._tbc_decks_shop(v_uid),
+                            'deck', jsonb_build_object('id', p_deck, 'exotic', v_ex));
 end $$;
 
 -- Equipar una baraja que posees (la exótica solo si posees la exótica). Devuelve {equippedDeck}.

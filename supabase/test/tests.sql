@@ -105,6 +105,7 @@ grant execute on all functions in schema tt to anon, authenticated;
 
 -- Sin drops exóticos aleatorios salvo en la sección de barajas (3d).
 select set_config('app.test_exotic', '0', false);
+select set_config('app.test_deck_exotic', '0', false);
 
 -- ---------------------------------------------------------------------------
 -- 0. Estructura: RLS, permisos, funciones
@@ -498,6 +499,16 @@ select tt.eq(tt.q($$select count(*) from public.user_decks$$), '0', 'RLS: user_d
 select tt.login('Carol');
 select tt.eq(tt.q($$select count(*) from public.user_decks$$), '2', 'RLS: veo mis user_decks');
 select tt.throws($$insert into public.user_decks (user_id, deck_id, exotic) values ({Carol}, 'deco', false)$$, 'permission denied', 'insert directo en user_decks denegado');
+-- caja de baraja: exótica forzada
+select tt.su($$update public.profiles set balance = balance + 500 where id = {Carol}$$);
+select set_config('app.test_deck_exotic', '1', false);
+select tt.eq((public.buy_deck('minimal') -> 'deck')::text, '{"id": "minimal", "exotic": true}', 'buy_deck: caja con exótica (forzada)');
+select set_config('app.test_deck_exotic', '0', false);
+select tt.eq(tt.q($$select count(*) from public.user_decks where deck_id = 'minimal'$$), '2', 'caja exótica: normal + exótica');
+select tt.eq(public.set_deck('minimal', true)::text, '{"equippedDeck": {"id": "minimal", "exotic": true}}', 'set_deck: exótica de caja equipable');
+select public.set_deck('grabado');
+select tt.su($$delete from public.user_decks where user_id = {Carol} and deck_id = 'minimal'$$);
+select tt.su($$update public.profiles set balance = 250 where id = {Carol}$$);
 select tt.throws($$update public.profiles set equipped_deck = 'deco' where id = {Carol}$$, 'permission denied', 'update directo de equipped_deck denegado');
 select tt.throws($$select equipped_deck from public.profiles$$, 'permission denied', 'equipped_deck no legible directamente');
 select tt.throws($$select public._tbc_grant_exotic({Carol}, 'deco')$$, 'permission denied', '_tbc_grant_exotic no ejecutable');

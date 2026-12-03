@@ -124,3 +124,4 @@ Grabado antiguo / xilografía sobre pergamino, tinta negra con tramado, dorado v
 - Node: `GET /api/shop` añade `decks:[Deck & {owned, exoticOwned}]`; `POST /api/shop/deck {deckId}` → `{balance, decks}`; `GET /api/collection` añade `decks:[{id,exotic}]` y `equippedDeck:{id,exotic}`; `PUT /api/deck {id, exotic}` → `{equippedDeck}`; `User` añade `equippedDeck`. Item de sobre nuevo: `{kind:'deck', id, exotic:true, isNew, dust?}`.
 - Supabase: `buy_deck(p_deck)`, `set_deck(p_deck, p_exotic)`; `get_shop`, `get_collection`, `me` y `open_pack` con lo mismo.
 - La mesa pinta todas las cartas con la baraja equipada del jugador que mira.
+- **Cajas**: cada baraja se vende en su caja (arte `deckBoxSVG(deckId,{exotic, open})` en `shared/art/deckboxes.js`). Comprar = abrir la caja: siempre da la normal y con `DECK_BOX_EXOTIC_ODDS` (2 %) también la exótica si no la tenías. `POST /api/shop/deck` y `buy_deck` devuelven además `deck:{id, exotic:boolean}` (exotic=true si tocó).

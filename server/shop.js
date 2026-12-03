@@ -4,7 +4,7 @@ import { q, tx, addItem, getItems } from './db.js';
 import { HttpError } from './http.js';
 import { ARCANA, BY_ID } from '../shared/arcana.js';
 import { PACKS, PACKS_BY_ID, ECONOMY, RARITY_ORDER, publicPack } from '../shared/packs.js';
-import { DECKS, DEFAULT_DECK, EXOTIC_ODDS } from '../shared/decks.js';
+import { DECKS, DEFAULT_DECK, EXOTIC_ODDS, DECK_BOX_EXOTIC_ODDS } from '../shared/decks.js';
 
 const DECKS_BY_ID = Object.fromEntries(DECKS.map((d) => [d.id, d]));
 const PAID_DECKS = DECKS.filter((d) => d.price > 0);
@@ -155,8 +155,14 @@ export function buyDeck(userId, deckId) {
     const paid = q('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?').run(deck.price, userId, deck.price);
     if (paid.changes !== 1) throw new HttpError(402, 'No tienes suficientes Óbolos');
     q('INSERT INTO user_decks (user_id, deck_id, exotic) VALUES (?, ?, 0)').run(userId, deck.id);
+    // Abrir la caja: 2 % de que venga también la exótica (si aún no la tienes).
+    const force = process.env.TBC_TEST_DECK_EXOTIC;
+    const roll = force === '1' ? true : force === '0' ? false : secureRandom() < DECK_BOX_EXOTIC_ODDS;
+    const hasExotic = !!q('SELECT 1 FROM user_decks WHERE user_id = ? AND deck_id = ? AND exotic = 1').get(userId, deck.id);
+    const exotic = roll && !hasExotic;
+    if (exotic) q('INSERT INTO user_decks (user_id, deck_id, exotic) VALUES (?, ?, 1)').run(userId, deck.id);
     const balance = q('SELECT balance FROM users WHERE id = ?').get(userId).balance;
-    return { balance, decks: listDecks(userId) };
+    return { balance, decks: listDecks(userId), deck: { id: deck.id, exotic } };
   });
 }
 
