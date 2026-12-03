@@ -28,11 +28,11 @@ function buildFallbackData() {
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export async function loadArt() {
-  const files = ['/shared/art/arcana.js', '/shared/art/logo.js', '/shared/art/cards.js', '/shared/art/packs.js'];
+  const files = ['../shared/art/arcana.js', '../shared/art/logo.js', '../shared/art/cards.js', '../shared/art/packs.js'];
   const loaded = await Promise.all(files.map((f) => import(f).catch((e) => { console.warn('[arte] no disponible:', f, e?.message); return null; })));
   for (const m of loaded) if (m) Object.assign(mods, m);
   try {
-    const d = await import('/shared/arcana.js');
+    const d = await import('../shared/arcana.js');
     ARCANA = d.ARCANA || []; BY_ID = d.BY_ID || Object.fromEntries(ARCANA.map((a) => [a.id, a])); RARITY = d.RARITY || {};
     if (!ARCANA.length) throw new Error('vacío');
   } catch (e) {

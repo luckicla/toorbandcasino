@@ -2,13 +2,13 @@
 //
 //   mountTable(el, { mode:'blackjack'|'holdem', online, roomId, onExit, api?, socket? }) -> { destroy() }
 //
-// `api` y `socket` son opcionales (por defecto /js/api.js y /js/socket.js); sirven para pruebas y dev.html.
+// `api` y `socket` son opcionales (por defecto js/api.js y js/socket.js); sirven para pruebas y dev.html.
 import { h, loadArt } from './kit.js';
 import { createBlackjackRenderer } from './blackjack.js';
 import { createHoldemRenderer } from './holdem.js';
 import { createOfflineController } from './offline.js';
 
-const CSS_HREF = '/css/table.css';
+const CSS_HREF = new URL('../../css/table.css', import.meta.url).href;
 
 function ensureCss() {
   const have = [...document.querySelectorAll('link[rel="stylesheet"]')].find((l) => /\/css\/table\.css(\?|$)/.test(l.getAttribute('href') || ''));
@@ -67,7 +67,7 @@ export function mountTable(el, opts = {}) {
   })();
 
   async function startOnline(ctx) {
-    socket = opts.socket || (await pickExport('/js/socket.js', ['socket']));
+    socket = opts.socket || (await pickExport('../socket.js', ['socket']));
     if (destroyed) return;
     chatFn = (text) => socket.send({ t: 'chat', text });
     ctx.send = (action) => { socket.send({ t: 'act', action }); };
@@ -82,19 +82,19 @@ export function mountTable(el, opts = {}) {
   }
 
   async function startOffline(ctx) {
-    // api(path, opts) inyectado, o el cliente real de /js/api.js (get(path) / api('GET', path))
+    // api(path, opts) inyectado, o el cliente real de js/api.js (get(path) / api('GET', path))
     let getFn = opts.api ? (p) => opts.api(p) : null;
     if (!getFn) {
       try {
-        const m = await import('/js/api.js');
+        const m = await import('../api.js');
         getFn = m.get ? (p) => m.get(p) : m.api ? (p) => m.api('GET', p) : null;
       } catch { getFn = null; }
     }
     const get = async (p) => { try { return getFn ? await getFn(p) : null; } catch { return null; } };
     const [collection, me, engine] = await Promise.all([
-      get('/api/collection'),
-      get('/api/me'),
-      import(`/shared/engine/${mode === 'blackjack' ? 'blackjack' : 'holdem'}.js`),
+      get('api/collection'),
+      get('api/me'),
+      import(`../../shared/engine/${mode === 'blackjack' ? 'blackjack' : 'holdem'}.js`),
     ]);
     if (destroyed) return;
     const user = me?.user || null;

@@ -1,0 +1,168 @@
+// Misma interfaz que api.js (request(method, path, body)), pero contra Supabase:
+// cada ruta REST de CONTRACT.md se traduce a Auth, RPC (security definer) o Storage.
+import { ApiError } from '../api.js';
+import { getClient, rpc, toSbError } from './supabase-client.js';
+import { socket as sbSocket } from './supabase-socket.js';
+
+const USER_RE = /^[a-zA-Z0-9_]{3,20}$/;
+const MAX_AVATAR = 512 * 1024;
+const EMAIL_DOMAIN = 'users.toorband.app';
+const emailOf = (username) => `${String(username).toLowerCase()}@${EMAIL_DOMAIN}`;
+const dec = decodeURIComponent;
+
+const toApiError = (e) => {
+  const x = toSbError(e);
+  return new ApiError(x.message, x.status, null);
+};
+
+function authError(e, fallback) {
+  const msg = String(e?.message || '');
+  if (/invalid login credentials/i.test(msg)) return new ApiError('Usuario o contraseña incorrectos.', 401);
+  if (/already registered|already been registered|user_already_exists/i.test(msg) || e?.code === 'user_already_exists') return new ApiError('Ese nombre de usuario ya existe.', 409);
+  if (/password/i.test(msg) && /(least|short|weak)/i.test(msg)) return new ApiError('La contraseña necesita al menos 8 caracteres.', 400);
+  if (/rate limit|too many/i.test(msg) || e?.status === 429) return new ApiError('Demasiados intentos. Espera un momento.', 429);
+  if (/email.*not confirmed/i.test(msg)) return new ApiError('Supabase tiene activada la confirmación de email: desactívala en Auth → Providers → Email.', 400);
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) return new ApiError('No hay conexión con el servidor. Inténtalo de nuevo.', 0);
+  return new ApiError(fallback || msg || 'No se pudo completar la operación.', e?.status && e.status >= 400 && e.status < 500 ? e.status : 400);
+}
+
+async function session(client) {
+  const { data } = await client.auth.getSession();
+  return data?.session || null;
+}
+async function needSession(client) {
+  const s = await session(client);
+  if (!s) throw new ApiError('Debes iniciar sesión', 401);
+  return s;
+}
+
+/** data:image/...;base64,... → Blob */
+export function dataUrlToBlob(dataUrl) {
+  const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(dataUrl || ''));
+  if (!m) throw new ApiError('La imagen debe ser PNG, JPEG o WebP.', 400);
+  const bin = atob(m[2].replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: m[1].toLowerCase() });
+}
+const randomName = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); return [...a].map((b) => b.toString(16).padStart(2, '0')).join(''); };
+
+// ---- auth ----
+async function register({ username, password } = {}) {
+  const c = await getClient();
+  username = String(username ?? '').trim();
+  if (!USER_RE.test(username)) throw new ApiError('Nombre de usuario no válido (3–20 letras, números o _).', 400);
+  if (typeof password !== 'string' || password.length < 8) throw new ApiError('La contraseña necesita al menos 8 caracteres.', 400);
+  const { data, error } = await c.auth.signUp({ email: emailOf(username), password, options: { data: { username } } });
+  if (error) throw authError(error, 'No se pudo crear la cuenta.');
+  // Con «Confirm email» desactivado signUp ya devuelve sesión; si no, entramos a mano.
+  if (!data?.session) {
+    const r = await c.auth.signInWithPassword({ email: emailOf(username), password });
+    if (r.error) throw authError(r.error);
+  }
+  return { user: await rpc('me', {}, c) };
+}
+async function login({ username, password } = {}) {
+  const c = await getClient();
+  username = String(username ?? '').trim();
+  if (!username || !password) throw new ApiError('Escribe tu nombre de usuario y contraseña.', 400);
+  const { error } = await c.auth.signInWithPassword({ email: emailOf(username), password });
+  if (error) throw authError(error);
+  return { user: await rpc('me', {}, c) };
+}
+async function logout() {
+  const c = await getClient();
+  try { await sbSocket.leaveAll(); } catch { /* sin sala */ }
+  try { await c.auth.signOut(); } catch { /* sesión ya caducada */ }
+  return { ok: true };
+}
+async function me() {
+  const c = await getClient();
+  await needSession(c);
+  return { user: await rpc('me', {}, c) };
+}
+async function changePassword({ oldPassword, newPassword } = {}) {
+  const c = await getClient();
+  const s = await needSession(c);
+  if (typeof newPassword !== 'string' || newPassword.length < 8) throw new ApiError('La contraseña nueva necesita al menos 8 caracteres.', 400);
+  const chk = await c.auth.signInWithPassword({ email: s.user.email, password: String(oldPassword ?? '') });
+  if (chk.error) throw new ApiError('La contraseña actual no es correcta.', 400);
+  const { error } = await c.auth.updateUser({ password: newPassword });
+  if (error) throw authError(error, 'No se pudo cambiar la contraseña.');
+  return { ok: true };
+}
+async function setAvatar({ dataUrl } = {}) {
+  const c = await getClient();
+  const s = await needSession(c);
+  const blob = dataUrlToBlob(dataUrl);
+  if (blob.size > MAX_AVATAR) throw new ApiError('La imagen supera los 512 KB.', 413);
+  const file = `${s.user.id}/${randomName()}.webp`;
+  const up = await c.storage.from('avatars').upload(file, blob, { contentType: blob.type, cacheControl: '31536000', upsert: false });
+  if (up.error) throw new ApiError('No se pudo subir la imagen: ' + (up.error.message || 'error de almacenamiento'), 400);
+  const { data } = c.storage.from('avatars').getPublicUrl(file);
+  return { user: await rpc('set_avatar', { p_url: data.publicUrl }, c) };
+}
+
+// ---- amigos: online/roomId viene de la presencia del canal lobby ----
+async function friends() {
+  const f = await rpc('get_friends');
+  const out = { friends: [], incoming: [], outgoing: [], ...(f || {}) };
+  try { sbSocket.setFriends(out.friends.map((x) => x.username)); } catch { /* sin socket */ }
+  out.friends = out.friends.map((x) => {
+    const p = sbSocket.presence.get(x.username);
+    return { ...x, online: !!p?.online, roomId: p?.roomId ?? null };
+  });
+  return out;
+}
+
+// ---- tabla de rutas: [método, patrón, manejador] ----
+const R = (method, re, fn) => ({ method, re, fn });
+const ROUTES = [
+  R('POST', /^api\/auth\/register$/, (_m, b) => register(b)),
+  R('POST', /^api\/auth\/login$/, (_m, b) => login(b)),
+  R('POST', /^api\/auth\/logout$/, () => logout()),
+  R('GET', /^api\/me$/, () => me()),
+  R('PATCH', /^api\/me$/, async (_m, b = {}) => ({ user: await rpc('update_profile', { p_display_name: b.displayName ?? null, p_bio: b.bio ?? null }) })),
+  R('POST', /^api\/me\/avatar$/, (_m, b) => setAvatar(b)),
+  R('POST', /^api\/me\/password$/, (_m, b) => changePassword(b)),
+  R('POST', /^api\/daily$/, async () => {
+    try { return await rpc('claim_daily'); } catch (e) { const x = toApiError(e); if (x.status === 400 && /\bya\b/i.test(x.message)) x.status = 409; throw x; }
+  }),
+  R('GET', /^api\/users$/, (_m, _b, q) => rpc('search_users', { p_q: q.get('q') || '' })),
+  R('GET', /^api\/users\/([^/]+)$/, async (m) => {
+    try { return await rpc('get_profile', { p_username: dec(m[1]) }); } catch (e) { const x = toApiError(e); if (x.status === 400) x.status = 404; throw x; }
+  }),
+  R('GET', /^api\/friends$/, () => friends()),
+  R('POST', /^api\/friends\/request$/, (_m, b = {}) => rpc('friend_request', { p_username: b.username })),
+  R('POST', /^api\/friends\/([^/]+)\/accept$/, (m) => rpc('friend_accept', { p_username: dec(m[1]) })),
+  R('POST', /^api\/friends\/([^/]+)\/decline$/, (m) => rpc('friend_decline', { p_username: dec(m[1]) })),
+  R('DELETE', /^api\/friends\/([^/]+)$/, (m) => rpc('friend_remove', { p_username: dec(m[1]) })),
+  R('GET', /^api\/shop$/, () => rpc('get_shop')),
+  R('POST', /^api\/shop\/open$/, (_m, b = {}) => rpc('open_pack', { p_pack: b.packId })),
+  R('GET', /^api\/collection$/, () => rpc('get_collection')),
+  R('POST', /^api\/collection\/upgrade$/, (_m, b = {}) => rpc('upgrade_card', { p_id: b.id })),
+  R('POST', /^api\/collection\/craft$/, (_m, b = {}) => rpc('craft_card', { p_id: b.id })),
+  R('PUT', /^api\/loadout$/, (_m, b = {}) => rpc('set_loadout', { p_ids: Array.isArray(b.arcana) ? b.arcana : [] })),
+  R('GET', /^api\/rooms$/, () => rpc('list_rooms')),
+  R('POST', /^api\/rooms$/, (_m, b = {}) => rpc('create_room', {
+    p_name: b.name ?? '', p_mode: b.mode, p_private: !!b.private, p_max: b.maxPlayers, p_stakes: b.stakes, p_bots: b.bots === true,
+  })),
+  R('GET', /^api\/rooms\/code\/([^/]+)$/, async (m) => {
+    try { return await rpc('room_by_code', { p_code: dec(m[1]).toUpperCase() }); } catch (e) { const x = toApiError(e); if (x.status === 400) x.status = 404; throw x; }
+  }),
+];
+
+/** Equivalente a api(method, path, body) de api.js. `path` es lógico: 'api/me', 'api/users?q=x'… */
+export async function request(method, path, body) {
+  const [pathname, qs = ''] = String(path).replace(/^\/+/, '').split('?');
+  const query = new URLSearchParams(qs);
+  for (const r of ROUTES) {
+    if (r.method !== method) continue;
+    const m = r.re.exec(pathname);
+    if (!m) continue;
+    try { return (await r.fn(m, body, query)) ?? {}; }
+    catch (e) { throw e instanceof ApiError ? e : toApiError(e); }
+  }
+  throw new ApiError('No se ha encontrado lo que buscas.', 404);
+}
+

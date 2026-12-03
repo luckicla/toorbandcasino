@@ -1,5 +1,8 @@
 // WebSocket singleton: reconexión con backoff, suscripción por tipo y presencia de amigos.
+// Con Supabase configurado (js/config.js) se exporta en su lugar el adaptador Realtime (backend/supabase-socket.js),
+// con la misma interfaz y los mismos mensajes.
 import { store } from './store.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
 const handlers = new Map();         // tipo → Set<fn>
 const presence = new Map();         // username → { online, roomId }
@@ -24,8 +27,9 @@ function dispatch(msg) {
 function open() {
   if (!want || ws) return;
   setStatus('connecting');
-  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
-  try { ws = new WebSocket(url); } catch { schedule(); return; }
+  const u = new URL('../ws', import.meta.url);   // relativo a la carpeta del sitio
+  u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
+  try { ws = new WebSocket(u.href); } catch { schedule(); return; }
   ws.addEventListener('open', () => {
     attempts = 0;
     setStatus('open');
@@ -33,7 +37,7 @@ function open() {
     openWaiters = [];
     while (outbox.length) ws.send(outbox.shift());
     clearInterval(pingTimer);
-    pingTimer = setInterval(() => socket.send({ t: 'ping' }, { queue: false }), 25000);
+    pingTimer = setInterval(() => nodeSocket.send({ t: 'ping' }, { queue: false }), 25000);
     // Tras reconectar, volvemos a la sala en la que estábamos.
     if (currentRoom) rawSend({ t: 'join', roomId: currentRoom });
     dispatch({ t: '_open' });
@@ -71,7 +75,7 @@ function rawSend(obj) {
   if (ws && ws.readyState === 1) ws.send(s); else outbox.push(s);
 }
 
-export const socket = {
+const nodeSocket = {
   get status() { return status; },
   get isOpen() { return status === 'open'; },
   get presence() { return presence; },
@@ -111,5 +115,7 @@ export const socket = {
   onStatus(fn) { statusSubs.add(fn); return () => statusSubs.delete(fn); },
 };
 
-store.subscribe((u) => { if (u) socket.connect(); else socket.disconnect(); });
+const useSupabase = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
+if (!useSupabase) store.subscribe((u) => { if (u) nodeSocket.connect(); else nodeSocket.disconnect(); });
+export const socket = useSupabase ? (await import('./backend/supabase-socket.js')).socket : nodeSocket;
 export default socket;

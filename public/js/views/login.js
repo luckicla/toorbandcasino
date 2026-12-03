@@ -1,5 +1,5 @@
 // Entrada ritual: logo con rayos giratorios + formulario de acceso / registro.
-import { A } from '../api.js';
+import { A, BACKEND_NOTICE } from '../api.js';
 import { store } from '../store.js';
 import { navigate } from '../router.js';
 import { logoSVG } from '../assets.js';
@@ -75,6 +75,12 @@ export function mount(root) {
   });
 
   setMode('login');
+  if (BACKEND_NOTICE) {
+    // Publicado sin configurar Supabase: avisamos y no dejamos enviar el formulario.
+    errBox.replaceChildren(h('div.form-error', { role: 'alert' }, h('span', { html: icon('skull', 20) }), BACKEND_NOTICE));
+    submit.disabled = true;
+    tabReg.disabled = true;
+  }
 
   const el = h('div.login',
     h('div.login-rays', h('i'), h('i'), h('i.halo')),

@@ -73,8 +73,8 @@ export function loadArt() {
     artPromise = (async () => {
       const imp = async (p) => { try { return await import(p); } catch { return {}; } };
       const [a, b, c, d, data] = await Promise.all([
-        imp('/shared/art/cards.js'), imp('/shared/art/arcana.js'),
-        imp('/shared/art/logo.js'), imp('/shared/art/packs.js'), imp('/shared/arcana.js'),
+        imp('../../shared/art/cards.js'), imp('../../shared/art/arcana.js'),
+        imp('../../shared/art/logo.js'), imp('../../shared/art/packs.js'), imp('../../shared/arcana.js'),
       ]);
       const mods = [a, b, c, d];
       const pick = (n) => mods.map((m) => m && m[n]).find((f) => typeof f === 'function');

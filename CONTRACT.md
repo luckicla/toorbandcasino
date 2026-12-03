@@ -116,3 +116,11 @@ El navegador importa `/shared/engine/*.js` y juega contra bots en local (sin Ób
 
 ## Estilo visual (todos)
 Grabado antiguo / xilografía sobre pergamino, tinta negra con tramado, dorado viejo, carmesí y negro profundo; ojos que todo lo ven, rayos, calaveras, lunas, estrellas, velas. Místico, oscuro, elegante. Tipos: serif con versalitas (Cinzel/IM Fell vía Google Fonts con fallback `Georgia, serif`). **Arte 100% original** (no copiar barajas existentes).
+
+## Barajas (skins de las cartas de póker)
+- `shared/decks.js`: `export const DECKS = [{id, name, desc, price, theme}]` (20 + la gratuita `grabado` = estilo actual, que todos tienen). `export const DEFAULT_DECK = 'grabado'`. `export const EXOTIC_ODDS = {moon:0.003, star:0.008, sun:0.015, world:0.03}` (probabilidad por sobre de que salga una baraja exótica al azar).
+- Arte `shared/art/decks.js`: `deckCardSVG(deckId, card|null, {exotic})` (null = dorso), `deckBackSVG(deckId, {exotic})`, `deckPreviewSVG(deckId, {exotic})` (abanico de 3 cartas para la tienda). La versión exótica es una variante muy especial de la misma baraja (animada, materiales/paleta únicos).
+- Propiedad: `{id, exotic:boolean}`. Normal se compra en la tienda; exótica SOLO en sobres. Si ya la tienes exótica repetida → 500 de polvo.
+- Node: `GET /api/shop` añade `decks:[Deck & {owned, exoticOwned}]`; `POST /api/shop/deck {deckId}` → `{balance, decks}`; `GET /api/collection` añade `decks:[{id,exotic}]` y `equippedDeck:{id,exotic}`; `PUT /api/deck {id, exotic}` → `{equippedDeck}`; `User` añade `equippedDeck`. Item de sobre nuevo: `{kind:'deck', id, exotic:true, isNew, dust?}`.
+- Supabase: `buy_deck(p_deck)`, `set_deck(p_deck, p_exotic)`; `get_shop`, `get_collection`, `me` y `open_pack` con lo mismo.
+- La mesa pinta todas las cartas con la baraja equipada del jugador que mira.

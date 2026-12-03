@@ -11,7 +11,7 @@ export function makeStubSocket(mode) {
     send(m) {
       log.push(m);
       if (m.t === 'join') {
-        import(`/shared/engine/${mode}.js`).then((engine) => {
+        import(`../../shared/engine/${mode}.js`).then((engine) => {
           ctrl = createOfflineController({ mode, engine, botCount: 3, onView: (view) => emit({ t: 'state', view }), onEvents: (events) => emit({ t: 'events', events }) });
           ctrl.start();
         });

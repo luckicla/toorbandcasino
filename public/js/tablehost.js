@@ -4,7 +4,7 @@ import { A } from './api.js';
 import { store } from './store.js';
 import { h, loading, errorState, toast, fmt } from './ui.js';
 
-const CANDIDATES = ['/js/table/index.js', '/js/table/table.js', '/js/table/main.js', '/js/table/mount.js'];
+const CANDIDATES = ['./table/index.js', './table/table.js', './table/main.js', './table/mount.js'];
 
 async function loadMountTable() {
   let lastErr = null;

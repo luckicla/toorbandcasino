@@ -1,0 +1,59 @@
+# Publica el front estático (public/ + shared/) en GitHub Pages con Supabase como backend.
+# Requiere: Settings → Pages → Source: «GitHub Actions», y los secrets (o variables) SUPABASE_URL y SUPABASE_ANON_KEY.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Montar _site (public/ en la raíz + shared/)
+        run: |
+          mkdir -p _site
+          cp -r public/* _site/
+          cp -r shared _site/shared
+          touch _site/.nojekyll
+
+      - name: Generar _site/js/config.js desde SUPABASE_URL y SUPABASE_ANON_KEY
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const url = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+            const key = (process.env.SUPABASE_ANON_KEY || "").trim();
+            const ok = !!(url && key);
+            if (!ok) console.log("::warning::Faltan SUPABASE_URL y/o SUPABASE_ANON_KEY: la web mostrará «Falta configurar Supabase» en el login.");
+            fs.writeFileSync("_site/js/config.js",
+              "export const SUPABASE_URL = " + JSON.stringify(ok ? url : "") + ";\n" +
+              "export const SUPABASE_ANON_KEY = " + JSON.stringify(ok ? key : "") + ";\n" +
+              "export const REQUIRE_SUPABASE = true;\n");
+          '
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
