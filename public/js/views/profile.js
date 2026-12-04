@@ -3,7 +3,9 @@ import { A } from '../api.js';
 import { store } from '../store.js';
 import { navigate } from '../router.js';
 import { statsBlock } from '../statsview.js';
-import { h, avatar, toast, toastError, openModal, busy, loading, confirmDialog, fmt } from '../ui.js';
+import { h, toast, toastError, openModal, busy, loading, confirmDialog, fmt } from '../ui.js';
+import { avatarWithFrame, bannerEl, titleEl, normCos } from '../cosmeticsui.js';
+import { createCustomizer } from '../profilecustomizer.js';
 import { icon } from '../icons.js';
 import { icoEl } from '../explain/dom.js';
 import { ensureExplainCss } from '../tooltip.js';
@@ -22,12 +24,17 @@ export function mount(root) {
   /* ── Cabecera ── */
   const fileIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', hidden: true });
   fileIn.addEventListener('change', () => { const f = fileIn.files[0]; fileIn.value = ''; if (f) pickImage(f); });
+  const custom = createCustomizer({ onSaved: () => paintHead() });
+  const customBtn = h('button.btn.sm.pf-custom', { type: 'button', 'aria-expanded': 'false', onClick: () => { custom.toggle(); customBtn.setAttribute('aria-expanded', String(custom.opened)); } }, h('span', { html: icon('sparkle', 16) }), 'Personalizar');
   function paintHead() {
-    const u = me();
+    const u = me(), cos = normCos(u.cosmetics);
+    head.classList.toggle('has-banner', !!cos.banner);
     head.replaceChildren(
+      bannerEl(cos.banner),
+      customBtn,
       h('div.profile-id',
-        h('button.avatar-edit', { type: 'button', title: 'Cambiar foto', 'aria-label': 'Cambiar foto', onClick: () => fileIn.click() }, avatar(u, 120, 'xl'), h('span.avatar-cam', { html: icon('camera', 22) })),
-        h('div', h('h2', u.displayName || u.username), h('p.dim', { style: 'margin:0' }, '@' + u.username),
+        h('button.avatar-edit', { type: 'button', title: 'Cambiar foto', 'aria-label': 'Cambiar foto', onClick: () => fileIn.click() }, avatarWithFrame(u, 120, 'xl', { animate: true }), h('span.avatar-cam', { html: icon('camera', 22) })),
+        h('div.pf-name', h('h2', u.displayName || u.username), titleEl(cos.title, { height: 30 }), h('p.dim', { style: 'margin:0' }, '@' + u.username),
           h('div.row', { style: 'gap:.5rem;margin-top:.6rem' }, h('span.chip', 'Nivel ' + (u.level ?? 1)), h('span.chip', fmt(u.xp ?? 0) + ' XP'), u.createdAt && h('span.faint.small', 'Desde ' + new Date(u.createdAt).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })))),
         fileIn));
   }
@@ -142,7 +149,7 @@ export function mount(root) {
   });
 
   paintHead(); fillForm();
-  page.append(h('div.page-title', h('h1', 'Tu perfil')), head, statsBox, dataForm, pwForm, h('div.row.center', { style: 'margin-top:1rem' }, outBtn));
+  page.append(h('div.page-title', h('h1', 'Tu perfil')), head, custom.el, statsBox, dataForm, pwForm, h('div.row.center', { style: 'margin-top:1rem' }, outBtn));
   page.classList.add('stack');
 
   A.user(me().username).then((r) => { statsBox.replaceChildren(h('h3.panel-title', 'Tus gestas'), statsBlock(r.user?.stats)); })

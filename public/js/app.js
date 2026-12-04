@@ -4,8 +4,9 @@ import { store } from './store.js';
 import { startRouter, onRoute, navigate, currentRoute } from './router.js';
 import { socket } from './socket.js';
 import { loadArt, logoMarkSVG } from './assets.js';
-import { h, $, avatar, countTo, toast, reducedMotion } from './ui.js';
+import { h, $, countTo, toast, reducedMotion } from './ui.js';
 import { icon, coin } from './icons.js';
+import { avatarWithFrame } from './cosmeticsui.js';
 import { music, sceneForRoute } from './audio/music.js';
 import './contextmenu.js'; // menús contextuales (clic derecho / pulsación larga)
 
@@ -46,7 +47,7 @@ function buildHud() {
   const sync = (u) => {
     if (!u) return;
     countTo(balNum, u.balance ?? 0);
-    av.replaceChildren(avatar(u, 40));
+    av.replaceChildren(avatarWithFrame(u, u.cosmetics?.frame ? 32 : 40, '', { animate: false }));
   };
   store.subscribe(sync);
   sync(store.user);

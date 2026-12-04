@@ -341,6 +341,22 @@ test('motor incompleto o apuestas inválidas: createHostRoom lo rechaza', () => 
   assert.throws(() => createHostRoom({ room: { mode: 'holdem', stakes: 'nope', maxPlayers: 4 }, hostId: 'x', engine: ENGINES.holdem, send() {}, rpc() {} }), /Apuestas/);
 });
 
+for (const [mode, given, want] of [['blackjack', undefined, 'all'], ['holdem', undefined, 'none'], ['blackjack', 'none', 'none'], ['holdem', 'one', 'one'], ['holdem', 'rara', 'none']]) {
+  test(`host-room (${mode}, reveal ${given}): la regla llega al resumen, a la config del motor y a las vistas`, async () => {
+    const sent = [];
+    const room = createHostRoom({
+      room: { id: uuid(800), name: 'x', mode, private: false, maxPlayers: 4, stakes: 'low', bots: true, reveal: given },
+      hostId: HOST.id, engine: ENGINES[mode], arcana: [], timing: FAST, send: (m) => sent.push(m), rpc: async () => ({}),
+    });
+    room.addPlayer(HOST.id, { username: 'Hostia', displayName: 'Hostia', chips: 1000, arcana: [] });
+    await until(() => room.state && room.state.handNo >= 1, 4000, 'primera mano');
+    room.halt();
+    assert.equal(room.state.config.reveal, want);
+    assert.equal(sent.find((m) => m.t === 'room').room.reveal, want);
+    assert.equal(ENGINES[mode].view(room.state, HOST.id).config.reveal, want);
+  });
+}
+
 test('dataUrlToBlob (avatar): acepta png/jpeg/webp y rechaza el resto', async () => {
   if (!dataUrlToBlob) return; // supabase-api necesita ../api.js, que en Node carga igual; si no, se omite
   const b = dataUrlToBlob('data:image/webp;base64,UklGRg==');

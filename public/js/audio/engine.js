@@ -1,268 +1,261 @@
-// Motor de audio: grafo de mezcla (capas → buses → reverbs por convolución con impulsos generados → cadena maestra con
-// saturación suave, compresor, limitador y techo blando), ducking por sidechain programado y utilidades de síntesis.
-// Funciona igual con AudioContext (tiempo real) y OfflineAudioContext (render para medir).
-import { BEAT, mulberry32 } from './theory.js';
+// Grafo de Web Audio: buses por parte con filtro y nivel (para los fundidos entre escenas), reverbs de convolución
+// (sala y placa con respuestas generadas), cinta (wow/flutter + saturación suave), compresor de bus, limitador y techo
+// duro a -1,2 dBFS. Música y efectos van por buses separados con su volumen. También guarda los bancos de samples
+// sintéticos (dsp.js), que se generan por trozos en segundo plano para no congelar la interfaz.
+import { makeIR } from './dsp.js';
+import { BANKS } from './instruments.js';
+import { BAR } from './theory.js';
 
-const DLY_TIME = BEAT * 0.75; // corchea con puntillo
+const DB = (d) => Math.pow(10, d / 20);
 
-/** Impulso de reverberación estéreo generado por código (ruido con caída exponencial y oscurecimiento progresivo). */
-export function makeIR(ctx, { seconds = 2.8, pre = 0.02, bright = 0.62, dark = 0.07, seed = 11, early = [0.011, 0.019, 0.027, 0.041, 0.057] } = {}) {
-  const sr = ctx.sampleRate;
-  const n = Math.floor(seconds * sr);
-  const buf = ctx.createBuffer(2, n, sr);
-  const preN = Math.floor(pre * sr);
-  for (let ch = 0; ch < 2; ch++) {
-    const d = buf.getChannelData(ch);
-    const rng = mulberry32(seed + ch * 101);
-    let y = 0;
-    const k = Math.log(1000) / seconds; // −60 dB al final
-    for (let i = preN; i < n; i++) {
-      const t = (i - preN) / sr;
-      const a = dark + (bright - dark) * Math.exp(-t / 0.4);
-      y += a * ((rng() * 2 - 1) - y);
-      d[i] = y * Math.exp(-t * k) * Math.min(1, t / 0.006);
-    }
-    early.forEach((et, j) => {
-      const idx = Math.floor((et + ch * 0.0023 * (j + 1) + pre) * sr);
-      if (idx < n) d[idx] += (j % 2 ? -1 : 1) * (0.55 - j * 0.07);
-    });
-  }
-  return buf;
-}
-
-function curveTanh(drive, n = 2048, norm = true) {
+function shaperCurve(fn, n = 2048) {
   const c = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = (i / (n - 1)) * 2 - 1;
-    c[i] = norm ? Math.tanh(drive * x) / drive : Math.tanh(drive * x);
-  }
+  for (let i = 0; i < n; i++) c[i] = fn((i / (n - 1)) * 2 - 1);
   return c;
 }
-
-/** Curva de techo: |y| < ceil siempre (≈ −1,1 dBFS con 0,88). */
-function curveCeiling(ceil, n = 4096) {
-  const c = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = (i / (n - 1)) * 2 - 1;
-    c[i] = ceil * Math.tanh(x / ceil);
-  }
-  return c;
-}
+// Cinta: tanh con un pelín de asimetría (armónicos pares), ganancia unidad en señales pequeñas.
+const TAPE = shaperCurve((x) => { const d = 1.25, b = 0.06; return (Math.tanh(d * (x + b)) - Math.tanh(d * b)) / d; }, 4096);
+// Techo: lineal hasta 0,7 y rodilla suave que nunca pasa de 0,874 (-1,17 dBFS).
+const CEIL = shaperCurve((x) => { const a = Math.abs(x); return Math.sign(x) * (a <= 0.7 ? a : 0.7 + 0.19 * Math.tanh((a - 0.7) / 0.19)); }, 8192);
 
 export class Engine {
   constructor(ctx, { offline = false } = {}) {
     this.ctx = ctx;
     this.offline = offline;
-    this.layers = new Map();
-    this.state = { drownLP: 20000, drownG: 1, vol: 1 };
-    this.waves = new Map();
-    this._build();
+    this.sr = ctx.sampleRate;
+    this.banks = new Map();
+    this.queue = [];
+    this.buses = new Map();
+    this.strips = new Map();
+    this.lfos = new Map();
+    this.rr = new Map();
+    const c = ctx;
+    const G = (v = 1) => { const g = c.createGain(); g.gain.value = v; return g; };
+    const F = (type, f, q = 0.707, gain = 0) => { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = gain; return b; };
+    this.G = G; this.F = F;
+
+    /* ── salida ── */
+    this.master = G(1);
+    this.master.connect(c.destination);
+    this.ceil = c.createWaveShaper(); this.ceil.curve = CEIL; this.ceil.oversample = 'none';
+    this.ceil.connect(this.master);
+    this.limiter = c.createDynamicsCompressor();
+    this.limiter.threshold.value = -5; this.limiter.knee.value = 3; this.limiter.ratio.value = 16; this.limiter.attack.value = 0.002; this.limiter.release.value = 0.12;
+    this.limiter.connect(this.ceil);
+    this.makeup = G(DB(2));
+    this.makeup.connect(this.limiter);
+    this.comp = c.createDynamicsCompressor();
+    this.comp.threshold.value = -18; this.comp.knee.value = 9; this.comp.ratio.value = 2.2; this.comp.attack.value = 0.025; this.comp.release.value = 0.28;
+    this.comp.connect(this.makeup);
+    this.sum = G(1);
+    this.sum.connect(this.comp);
+
+    /* ── música: escena → ahogo → volumen → cinta → tono ── */
+    this.musicIn = G(1);
+    this.sceneTone = F('highshelf', 3200, 0.707, 0);
+    this.sceneGain = G(1);
+    this.drownLP = F('lowpass', 20000, 0.5);
+    this.drownGain = G(1);
+    this.musicVol = G(1);
+    this.wow = c.createDelay(0.05); this.wow.delayTime.value = 0.008;
+    this.tapeIn = G(0.9);
+    this.tape = c.createWaveShaper(); this.tape.curve = TAPE; this.tape.oversample = '2x';
+    this.tapeOut = G(1 / 0.9);
+    this.hp = F('highpass', 32, 0.6);
+    this.lowShelf = F('lowshelf', 95, 0.707, 1);
+    this.airShelf = F('highshelf', 11000, 0.707, -1.5);
+    this.musicIn.connect(this.sceneTone).connect(this.sceneGain).connect(this.drownLP).connect(this.drownGain).connect(this.musicVol)
+      .connect(this.wow).connect(this.tapeIn).connect(this.tape).connect(this.tapeOut).connect(this.hp).connect(this.lowShelf).connect(this.airShelf).connect(this.sum);
+    // wow (0,5 Hz) y flutter (6,3 Hz): ±3 y ±1 cents, el vaivén de una cinta buena
+    this._mod(this.wow.delayTime, 0.52, 0.00045);
+    this._mod(this.wow.delayTime, 6.3, 0.000018);
+
+    /* ── efectos ── */
+    this.sfxIn = G(1);
+    this.sfxVol = G(1);
+    this.sfxIn.connect(this.sfxVol).connect(this.sum);
+
+    /* ── reverbs ── */
+    this.hall = c.createConvolver();
+    this.plate = c.createConvolver();
+    this.room = c.createConvolver();
+    this.hallIn = G(1); this.plateIn = G(1); this.roomIn = G(1);
+    const pre = c.createDelay(0.1); pre.delayTime.value = 0.018;
+    this.hallIn.connect(pre).connect(this.hall);
+    this.plateIn.connect(this.plate);
+    this.roomIn.connect(this.room);
+    this.hallRet = G(DB(-3)); this.plateRet = G(DB(-4)); this.roomRet = G(DB(-5));
+    const retEq = F('lowshelf', 300, 0.707, -4);
+    this.hall.connect(retEq).connect(this.hallRet).connect(this.musicIn);
+    this.plate.connect(this.plateRet).connect(this.musicIn);
+    this.room.connect(this.roomRet).connect(this.sfxIn);
+    this.need('irs');
   }
 
   now() { return this.ctx.currentTime; }
 
-  /** (medición) salta la cadena maestra para medir las capas en crudo. */
-  bypassMaster() { this.premaster.disconnect(); this.premaster.connect(this.master); }
+  /** Oscilador de modulación (LFO) conectado a un parámetro. */
+  _mod(param, rate, depth, type = 'sine', phase = 0) {
+    const o = this.ctx.createOscillator(); o.type = type; o.frequency.value = rate;
+    const g = this.G(depth);
+    o.connect(g).connect(param);
+    o.start(Math.max(0, this.now() + phase));
+    return o;
+  }
+  /** LFO compartido (vibrato del órgano, trémolo…): devuelve un nodo de salida ±1. */
+  lfo(rate, type = 'sine') {
+    const k = rate + type;
+    if (!this.lfos.has(k)) { const o = this.ctx.createOscillator(); o.type = type; o.frequency.value = rate; const g = this.G(1); o.connect(g); o.start(this.now()); this.lfos.set(k, g); }
+    return this.lfos.get(k);
+  }
 
-  _g(v = 1) { const n = this.ctx.createGain(); n.gain.value = v; return n; }
-  _bq(type, f, q = 0.707, gain = 0) {
-    const b = this.ctx.createBiquadFilter();
-    b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = gain;
+  /* ── buses de parte: in → duck → lp → out(nivel) → música (+ envíos a reverbs) ── */
+  bus(name) {
+    let b = this.buses.get(name);
+    if (b) return b;
+    const fx = name.startsWith('fx');                    // buses de efectos: no se ahogan y van a su propia reverb
+    const inp = this.G(1), duck = this.G(1), lp = this.F('lowpass', 18000, 0.6), out = this.G(fx ? 1 : 0);
+    const hall = this.G(0), plate = this.G(fx ? (name === 'fxw' ? 0.55 : 0.14) : 0);
+    inp.connect(duck).connect(lp).connect(out);
+    if (fx) { out.connect(this.sfxIn); out.connect(plate).connect(this.roomIn); }
+    else { out.connect(this.musicIn); out.connect(hall).connect(this.hallIn); out.connect(plate).connect(this.plateIn); }
+    b = { name, in: inp, duck, lp, out, hall, plate, lv: 0, lpf: 18000 };
+    this.buses.set(name, b);
     return b;
   }
+  /** Lleva un bus a su mezcla de escena: nivel, filtro y envíos, con constante de tiempo tau (s). */
+  setBus(name, { lv = 0, lp = 18000, hall = 0, plate = 0 }, t, tau = BAR / 4) {
+    const b = this.bus(name);
+    const at = Math.max(0, t);
+    b.out.gain.setTargetAtTime(lv, at, tau);
+    b.lp.frequency.setTargetAtTime(lp, at, tau);
+    b.hall.gain.setTargetAtTime(hall, at, tau);
+    b.plate.gain.setTargetAtTime(plate, at, tau);
+    b.lv = lv; b.lpf = lp;
+  }
+  /** «Sidechain» suave: hunde un bus unos dB al ritmo del bombo. */
+  duck(name, t, depthDb = 2.5, rel = 0.18) {
+    const b = this.buses.get(name);
+    if (!b) return;
+    const g = b.duck.gain;
+    g.setTargetAtTime(DB(-depthDb), Math.max(0, t), 0.006);
+    g.setTargetAtTime(1, Math.max(0, t + 0.03), rel);
+  }
 
-  _build() {
+  /** Tira de canal por instrumento (EQ, panorama, trémolo) dentro de un bus. spec viene de INSTR[i].strip. */
+  strip(busName, inst, spec = {}) {
+    const k = busName + ':' + inst;
+    let s = this.strips.get(k);
+    if (s) return s.in;
     const c = this.ctx;
-    const sr = c.sampleRate;
-
-    /* ── Cadena maestra ── */
-    this.master = this._g(1);                       // volumen del usuario
-    this.premaster = this._g(1);
-    const hp = this._bq('highpass', 28, 0.6);
-    const mud = this._bq('peaking', 320, 0.9, -1.6);
-    const air = this._bq('highshelf', 6500, 0.7, -2.5);
-    const comp = c.createDynamicsCompressor();
-    comp.threshold.value = -19; comp.knee.value = 12; comp.ratio.value = 2.6; comp.attack.value = 0.02; comp.release.value = 0.22;
-    const sat = c.createWaveShaper(); sat.curve = curveTanh(1.25); sat.oversample = '2x';
-    const lim = c.createDynamicsCompressor();
-    lim.threshold.value = -5; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.003; lim.release.value = 0.12;
-    const ceil = c.createWaveShaper(); ceil.curve = curveCeiling(0.88); ceil.oversample = '4x';
-    this.premaster.connect(hp); hp.connect(mud); mud.connect(air); air.connect(comp); comp.connect(sat); sat.connect(lim); lim.connect(ceil); ceil.connect(this.master);
-    this._chainIn = hp;
-    this.master.connect(c.destination);
-    this.comp = comp; this.lim = lim;
-
-    /* ── Reverbs ── */
-    const mkConv = (buf) => { const v = c.createConvolver(); v.buffer = buf; return v; };
-    const hallBuf = makeIR(c, { seconds: 3.4, pre: 0.025, bright: 0.55, dark: 0.05, seed: 11 });
-    const roomBuf = makeIR(c, { seconds: 1.0, pre: 0.008, bright: 0.7, dark: 0.12, seed: 29, early: [0.006, 0.011, 0.017, 0.026] });
-    this.musicSum = this._g(1);
-    this.hall = mkConv(hallBuf); this.hallRet = this._g(0.9);
-    this.room = mkConv(roomBuf); this.roomRet = this._g(0.8);
-    this.hall.connect(this.hallRet); this.hallRet.connect(this.musicSum);
-    this.room.connect(this.roomRet); this.roomRet.connect(this.musicSum);
-    // reverb de los stingers (independiente del «ahogo» de la música)
-    this.hallS = mkConv(hallBuf); this.hallSRet = this._g(0.9);
-    this.hallS.connect(this.hallSRet); this.hallSRet.connect(this.premaster);
-
-    /* ── Delay ping-pong sincronizado (corchea con puntillo) ── */
-    this.dly = this._g(1);
-    const dL = c.createDelay(2), dR = c.createDelay(2);
-    dL.delayTime.value = DLY_TIME; dR.delayTime.value = DLY_TIME;
-    const fbF = this._bq('lowpass', 3200, 0.5), fbG = this._g(0.4);
-    const pL = c.createStereoPanner(), pR = c.createStereoPanner();
-    pL.pan.value = -0.65; pR.pan.value = 0.65;
-    this.dly.connect(dL); dL.connect(pL); pL.connect(this.musicSum);
-    dL.connect(fbF); fbF.connect(fbG); fbG.connect(dR); dR.connect(pR); pR.connect(this.musicSum); dR.connect(dL);
-    const dlyRev = this._g(0.3); pL.connect(dlyRev); pR.connect(dlyRev); dlyRev.connect(this.hall);
-
-    /* ── Buses de música: ducking por sidechain, filtros de transición y «ahogo» ── */
-    this.duckHard = this._g(1); this.duckSoft = this._g(1);
-    this.duckHard.connect(this.musicSum); this.duckSoft.connect(this.musicSum);
-    this.dipLP = this._bq('lowpass', 20000, 0.5);       // dip de transición
-    this.drownLP = this._bq('lowpass', 20000, 0.6);     // ahogo (apertura de sobres)
-    this.duckS = this._g(1);                            // ducking por stinger
-    this.drownG = this._g(1);
-    this.musicSum.connect(this.dipLP); this.dipLP.connect(this.drownLP); this.drownLP.connect(this.duckS); this.duckS.connect(this.drownG); this.drownG.connect(this.premaster);
-
-    /* ── Capas ── */
-    const L = (name, dest, hall = this.hall, room = this.room) => this._layer(name, dest, hall, room);
-    L('kick', this.musicSum); L('perc', this.musicSum); L('bass', this.musicSum);
-    L('pad', this.duckHard); L('fx', this.duckHard); L('bell', this.duckHard);
-    L('arp', this.duckSoft); L('lead', this.duckSoft);
-    this._layer('st', this.premaster, this.hallS, this.hallS);   // stingers
-
-    /* ── Fuentes comunes ── */
-    const nLen = Math.floor(sr * 2);
-    this.noise = c.createBuffer(1, nLen, sr);
-    const nd = this.noise.getChannelData(0), nr = mulberry32(99);
-    for (let i = 0; i < nLen; i++) nd[i] = nr() * 2 - 1;
-    this.satCurve = curveTanh(3.2, 1024, true);
-    this.rng = mulberry32(2024);
-  }
-
-  _layer(name, dest, hall, room) {
-    const c = this.ctx;
-    const inn = this._g(1);
-    const hp = this._bq('highpass', 20, 0.6), lp = this._bq('lowpass', 20000, 0.6);
-    const out = this._g(0);
-    const sH = this._g(0), sR = this._g(0), sD = this._g(0);
-    inn.connect(hp); hp.connect(lp); lp.connect(out);
-    out.connect(dest);
-    out.connect(sH); sH.connect(hall);
-    out.connect(sR); sR.connect(room);
-    if (name !== 'st') { out.connect(sD); sD.connect(this.dly); }
-    const L = { name, in: inn, hp, lp, out, sH, sR, sD };
-    this.layers.set(name, L);
-    return L;
-  }
-
-  layer(name) { return this.layers.get(name); }
-
-  /** Rampa (setTargetAtTime) de los parámetros de una capa. tau ≈ tiempo/3. */
-  setLayer(name, p, t = this.now(), tau = 0.2) {
-    const L = this.layers.get(name);
-    if (!L) return;
-    const set = (param, v) => { if (v !== undefined && Number.isFinite(v)) param.setTargetAtTime(v, t, tau); };
-    set(L.out.gain, p.lv); set(L.lp.frequency, p.lp); set(L.hp.frequency, p.hp);
-    set(L.sH.gain, p.rev); set(L.sR.gain, p.room); set(L.sD.gain, p.dly);
-  }
-  /** Valor inmediato (sin rampa) en el instante t. */
-  jumpLayer(name, p, t) {
-    const L = this.layers.get(name);
-    if (!L) return;
-    const set = (param, v) => { if (v !== undefined && Number.isFinite(v)) param.setValueAtTime(v, t); };
-    set(L.out.gain, p.lv); set(L.lp.frequency, p.lp); set(L.hp.frequency, p.hp);
-    set(L.sH.gain, p.rev); set(L.sR.gain, p.room); set(L.sD.gain, p.dly);
-  }
-
-  /** Sidechain programado: baja los buses «duck» en t y los devuelve en `rel` segundos. */
-  duck(t, depth = 0.4, rel = 0.2) {
-    const dip = (node, d) => {
-      const g = node.gain;
-      g.setTargetAtTime(1 - d, t, 0.004);
-      g.setTargetAtTime(1, t + 0.025, rel / 3);
-    };
-    dip(this.duckHard, depth); dip(this.duckSoft, depth * 0.55);
-  }
-
-  /** Baja la música entera para dejar sitio a un stinger. */
-  duckMusic(t, depth = 0.5, hold = 1, rel = 0.8) {
-    const g = this.duckS.gain;
-    g.setTargetAtTime(1 - depth, t, 0.03);
-    g.setTargetAtTime(1, t + hold, rel / 3);
-  }
-
-  /** Dip de transición: cierra un poco el filtro general y lo reabre (barrido). */
-  dip(t, { to = 5200, closeTime = 0.9, openAt = null, openTime = 1.2 } = {}) {
-    const f = this.dipLP.frequency;
-    f.setTargetAtTime(to, t, closeTime / 3);
-    if (openAt != null) f.setTargetAtTime(20000, openAt, openTime / 3);
-  }
-
-  /** «Ahogo» tipo bajo el agua: low-pass + bajada. on=true cierra; on=false abre en `time` s. */
-  drown(on, t = this.now(), time = on ? 0.7 : 1.6) {
-    const lpT = on ? 380 : 20000, gT = on ? 0.5 : 1;
-    const f = this.drownLP.frequency, g = this.drownG.gain;
-    f.cancelScheduledValues(t); g.cancelScheduledValues(t);
-    f.setValueAtTime(this.state.drownLP, t); g.setValueAtTime(this.state.drownG, t);
-    f.exponentialRampToValueAtTime(lpT, t + time);
-    g.linearRampToValueAtTime(gT, t + time);
-    this.state.drownLP = lpT; this.state.drownG = gT;
-  }
-
-  setVolume(v, t = this.now()) {
-    const x = Math.max(0, Math.min(1, v));
-    this.state.vol = x;
-    this.master.gain.setTargetAtTime(x * x, t, 0.04);
-  }
-
-  /* ───────── Utilidades de síntesis ───────── */
-  noiseSrc(t, dur, offset) {
-    const s = this.ctx.createBufferSource();
-    s.buffer = this.noise; s.loop = true;
-    s.start(t, (offset ?? this.rng() * 1.5) % 1.9);
-    s.stop(t + dur);
-    return s;
-  }
-
-  /** Onda periódica con armónicos dados (amp[0] = fundamental). Cacheada por clave. */
-  wave(key, harmonics) {
-    let w = this.waves.get(key);
-    if (!w) {
-      const real = new Float32Array(harmonics.length + 1), imag = new Float32Array(harmonics.length + 1);
-      harmonics.forEach((a, i) => { imag[i + 1] = a; });
-      w = this.ctx.createPeriodicWave(real, imag);
-      this.waves.set(key, w);
+    const inp = this.G(spec.gain ?? 1);
+    let node = inp;
+    for (const e of spec.eq || []) { const f = this.F(e[0], e[1], e[2] ?? 0.707, e[3] ?? 0); node.connect(f); node = f; }
+    if (spec.trem) {                                     // trémolo de amplitud (vibráfono)
+      const tg = this.G(1 - spec.trem.depth / 2);
+      const lg = this.G(spec.trem.depth / 2);
+      this.lfo(spec.trem.rate).connect(lg).connect(tg.gain);
+      node.connect(tg); node = tg;
     }
-    return w;
+    const pan = c.createStereoPanner ? c.createStereoPanner() : null;
+    if (pan) {
+      pan.pan.value = spec.pan ?? 0;
+      if (spec.autopan) { const lg = this.G(spec.autopan.depth); this.lfo(spec.autopan.rate).connect(lg).connect(pan.pan); }
+      node.connect(pan); node = pan;
+    }
+    node.connect(this.bus(busName).in);
+    s = { in: inp };
+    this.strips.set(k, s);
+    return inp;
+  }
+
+  /* ── bancos de samples ── */
+  /** Pide un banco: en offline se genera ya; en vivo se encola y se genera por trozos. */
+  need(name) {
+    if (this.banks.has(name)) return;
+    const def = name === 'irs' ? IRS : BANKS[name];
+    if (!def) return;
+    const bank = { ready: false, buf: new Map(), def };
+    this.banks.set(name, bank);
+    const items = def.items(this.sr);
+    const jobs = items.map((it) => () => {
+      const data = it.gen();
+      const sr = it.sr || def.sr || this.sr;
+      const chans = Array.isArray(data) ? data : [data];
+      const ab = this.ctx.createBuffer(chans.length, chans[0].length, sr);
+      chans.forEach((d, i) => { if (ab.copyToChannel) ab.copyToChannel(d, i); else ab.getChannelData(i).set(d); });
+      bank.buf.set(it.key, ab);
+      if (it.onReady) it.onReady(this, ab);
+    });
+    jobs.push(() => { bank.ready = true; });
+    if (this.offline || typeof setTimeout === 'undefined') { for (const j of jobs) j(); return; }
+    this.queue.push(...jobs);
+    this._pump();
+  }
+  _pump() {
+    if (this._pumping) return;
+    this._pumping = true;
+    const step = () => {
+      const t0 = Date.now();
+      while (this.queue.length && Date.now() - t0 < 12) { try { this.queue.shift()(); } catch (e) { console.warn('[audio] banco', e); } }
+      if (this.queue.length) setTimeout(step, 4); else this._pumping = false;
+    };
+    setTimeout(step, 0);
+  }
+  ready(name) { return !!this.banks.get(name)?.ready; }
+  buf(name, key) { return this.banks.get(name)?.buf.get(key) || null; }
+  /** Variante «round robin» que no repite la anterior. */
+  pick(name, keys, rng = Math.random) {
+    const last = this.rr.get(name);
+    let k = keys[Math.floor(rng() * keys.length)];
+    if (keys.length > 1 && k === last) k = keys[(keys.indexOf(k) + 1) % keys.length];
+    this.rr.set(name, k);
+    return k;
+  }
+  /** Dispara un sample. */
+  sample(buffer, dest, t, { rate = 1, gain = 1, pan = null, dur = null, rel = 0.05, offset = 0 } = {}) {
+    if (!buffer) return null;
+    const c = this.ctx;
+    const s = c.createBufferSource(); s.buffer = buffer; s.playbackRate.value = rate;
+    const g = this.G(gain);
+    s.connect(g);
+    let out = g;
+    if (pan !== null && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(p); out = p; }
+    out.connect(dest);
+    const at = Math.max(0, t);
+    s.start(at, offset);
+    const natural = (buffer.duration - offset) / rate;
+    if (dur != null && dur < natural) { g.gain.setValueAtTime(gain, at + dur); g.gain.setTargetAtTime(0, at + dur, rel); s.stop(at + dur + rel * 8); }
+    else s.stop(at + natural + 0.01);
+    return { src: s, gain: g };
+  }
+
+  /* ── controles globales ── */
+  setMusicVolume(v, t = this.now(), tau = 0.12) { this.musicVol.gain.setTargetAtTime(Math.max(0, v), Math.max(0, t), tau); }
+  setSfxVolume(v, t = this.now(), tau = 0.05) { this.sfxVol.gain.setTargetAtTime(Math.max(0, v), Math.max(0, t), tau); }
+  setMaster(v, t = this.now(), tau = 0.08) { this.master.gain.setTargetAtTime(Math.max(0, v), Math.max(0, t), tau); }
+  /** Ahoga la música (paso bajo + -10 dB) para los rituales de apertura; on=false la devuelve. */
+  drown(on, t = this.now(), tau = on ? 0.35 : 0.8) {
+    const at = Math.max(0, t);
+    this.drownLP.frequency.setTargetAtTime(on ? 650 : 20000, at, tau);
+    this.drownGain.gain.setTargetAtTime(on ? DB(-11) : 1, at, tau);
+  }
+  /** Color global de la escena: brillo (dB en agudos) y ganancia de compensación. */
+  setScene({ bright = 0, gain = 1 }, t, tau = BAR / 4) {
+    this.sceneTone.gain.setTargetAtTime(bright, Math.max(0, t), tau);
+    this.sceneGain.gain.setTargetAtTime(gain, Math.max(0, t), tau);
+  }
+  /** Para el render sin cadena de cinta/compresión (calibración por capas). */
+  bypassMaster() {
+    try { this.sum.disconnect(); this.sum.connect(this.master); } catch { /* ignore */ }
   }
 }
 
-/* ───────── Envolventes ───────── */
-const FLOOR = 0.0001;
-
-/** ADSR con rampas explícitas (compatible con todos los navegadores: sin cancelAndHold). */
-export function adsr(param, t, { a = 0.01, d = 0.1, s = 0.7, r = 0.2, peak = 1 }, dur) {
-  const hold = Math.max(dur, a + d + 0.001);
-  const sus = Math.max(FLOOR, peak * s);
-  param.setValueAtTime(FLOOR, t);
-  param.linearRampToValueAtTime(peak, t + a);
-  param.exponentialRampToValueAtTime(sus, t + a + d);
-  param.setValueAtTime(sus, t + hold);
-  param.exponentialRampToValueAtTime(FLOOR, t + hold + r);
-  return t + hold + r;
-}
-
-/** Ataque rápido y caída exponencial (pulsado/percusivo). */
-export function pluckEnv(param, t, { a = 0.002, d = 0.3, peak = 1 }) {
-  param.setValueAtTime(FLOOR, t);
-  param.linearRampToValueAtTime(peak, t + a);
-  param.exponentialRampToValueAtTime(FLOOR, t + a + d);
-  return t + a + d;
-}
-
-/** Desconecta nodos cuando termina la fuente (limpieza de grafo). */
-export function tidy(src, ...nodes) {
-  src.onended = () => { for (const n of nodes) { try { n.disconnect(); } catch { /* ya desconectado */ } } };
-}
+/* Respuestas al impulso: sala (cola larga y oscura), placa (densa y brillante) y una sala corta para los efectos. */
+const IRS = {
+  items: (sr) => [
+    { key: 'hall', gen: () => makeIR({ sr, dur: 3.4, t60: 2.9, pre: 0.012, lp0: 8000, lp1: 1700, hp: 170, early: 12, build: 0.06, width: 0.92, seed: 11 }), onReady: (E, ab) => { E.hall.buffer = ab; } },
+    { key: 'plate', gen: () => makeIR({ sr, dur: 2.2, t60: 1.8, pre: 0.003, lp0: 11000, lp1: 4200, hp: 220, early: 0, build: 0.012, width: 0.96, seed: 23 }), onReady: (E, ab) => { E.plate.buffer = ab; } },
+    { key: 'room', gen: () => makeIR({ sr, dur: 2.6, t60: 2.1, pre: 0.008, lp0: 10000, lp1: 2800, hp: 220, early: 8, build: 0.015, width: 0.92, seed: 37 }), onReady: (E, ab) => { E.room.buffer = ab; } },
+  ],
+};

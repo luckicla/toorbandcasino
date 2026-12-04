@@ -3,8 +3,9 @@ import { A } from '../api.js';
 import { store } from '../store.js';
 import { socket } from '../socket.js';
 import { logoSVG, arcanaSVG, arcanaOf } from '../assets.js';
-import { h, fromHTML, avatar, countTo, toast, toastError, fmt, sleep, reducedMotion } from '../ui.js';
+import { h, fromHTML, countTo, toast, toastError, fmt, sleep, reducedMotion } from '../ui.js';
 import { icon, coin } from '../icons.js';
+import { avatarWithFrame, titleEl } from '../cosmeticsui.js';
 import { tiradaLegend } from '../explain/legend.js';
 import { ensureExplainCss } from '../tooltip.js';
 
@@ -30,8 +31,8 @@ export async function mount(root, { navigate }) {
     dailyBtn.classList.toggle('ready', !claimed);
     dailyBtn.replaceChildren(h('span', { html: icon('candle', 20) }), claimed ? 'Ofrenda recibida hoy' : 'Ofrenda diaria · +250');
     player.replaceChildren(
-      h('div.player-id', avatar(me, 84, 'xl'),
-        h('div.player-name', h('small.caps.dim', greeting()), h('h2', me.displayName || me.username), h('div.row', { style: 'gap:.5rem' }, h('span.chip', 'Nivel ' + (me.level ?? 1)), h('span.faint.small', '@' + me.username)))),
+      h('div.player-id', avatarWithFrame(me, 84, 'xl', { animate: true }),
+        h('div.player-name', h('small.caps.dim', greeting()), h('h2', me.displayName || me.username), me.cosmetics?.title ? titleEl(me.cosmetics.title, { height: 24 }) : null, h('div.row', { style: 'gap:.5rem' }, h('span.chip', 'Nivel ' + (me.level ?? 1)), h('span.faint.small', '@' + me.username)))),
       h('div.player-bal', h('span.caps.small.dim', 'Tus Óbolos'), h('div.big-bal', h('span.coin-ico', { html: coin(34) }), balNum)),
       dailyBtn);
     countTo(balNum, me.balance ?? 0, 900);
@@ -89,7 +90,7 @@ export async function mount(root, { navigate }) {
     friendsBox.replaceChildren(...[
       !merged.length ? h('p.dim.center.small', 'Aún no tienes amigos. ', h('a', { href: '#/friends' }, 'Busca compañeros.'))
         : !on.length ? h('p.dim.center.small', 'Ningún amigo en vela ahora mismo.')
-          : on.slice(0, 5).map((f) => h('a.fm-row', { href: '#/u/' + encodeURIComponent(f.username) }, avatar(f, 36), h('span.grow', h('b', f.displayName || f.username), h('small.dim', f.roomId ? 'En una mesa' : 'En el menú')), h('span.dot.on'))),
+          : on.slice(0, 5).map((f) => h('a.fm-row', { href: '#/u/' + encodeURIComponent(f.username) }, avatarWithFrame(f, 36, '', { animate: false }), h('span.grow', h('b', f.displayName || f.username), h('small.dim', f.roomId ? 'En una mesa' : 'En el menú')), h('span.dot.on'))),
     ].flat());
   };
   disposers.push(socket.onPresence(paintFriends));

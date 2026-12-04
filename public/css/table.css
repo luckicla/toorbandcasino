@@ -582,8 +582,20 @@
 @keyframes cm-say { 0% { opacity: 0; transform: translateY(6px) scale(.88); } 10% { opacity: 1; transform: translateY(0) scale(1.03); } 16% { transform: scale(1); } 86% { opacity: 1; } 100% { opacity: 0; transform: translateY(-3px); } }
 @keyframes tb-tot-glow { from { opacity: .25; transform: scale(.9); } to { opacity: 1; transform: scale(1.08); } }
 
+/* ------------------------------------------------------------ resaltado de la jugada (solo opacity/translate) */
+.tbl .pc-in { transition: opacity .3s ease; }
+.tbl .pc.hl-dim .pc-in { opacity: .65; }
+.tbl .pc.hl-core { translate: 0 calc(var(--u) * -.35); transition: translate .35s ease; }
+.tbl .pc.hl-core .pc-sheen::after, .tbl .pc.hl-hi .pc-sheen::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.tbl .pc.hl-core .pc-sheen::after { box-shadow: inset 0 0 0 calc(var(--u) * .2) rgba(236, 200, 110, .95), inset 0 0 calc(var(--u) * .9) rgba(236, 200, 110, .5); animation: hl-pulse 2.6s ease-in-out infinite alternate; }
+.tbl .pc.hl-core .pc-sh::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 calc(var(--u) * 1.1) calc(var(--u) * .25) rgba(236, 200, 110, .55); animation: hl-pulse 2.6s ease-in-out infinite alternate; }
+.tbl .pc.hl-hi .pc-sheen::after { box-shadow: inset 0 0 0 calc(var(--u) * .12) rgba(236, 200, 110, .4); }
+@keyframes hl-pulse { from { opacity: .6; } to { opacity: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
   .tbl .cm-say.on { animation: none !important; opacity: 1; }
+  .tbl .pc.hl-core .pc-sheen::after, .tbl .pc.hl-core .pc-sh::after { animation: none; }
+  .tbl .pc.hl-core, .tbl .pc-in { transition: none; }
   .tbl *, .tbl *::before, .tbl *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }
 }
 

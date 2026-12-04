@@ -89,13 +89,26 @@ function miniOpening(items) {
   });
 }
 async function openPack() {
+  // El resumen final de opening.js ofrece «Abrir otro» (con precio) y «Ver colección» (navega): en una demostración
+  // sobran, así que se sustituyen por un único «Continuar».
+  const obs = new MutationObserver(() => {
+    const sum = document.querySelector('.opening .pk-summary.on');
+    if (!sum || sum.dataset.tuto) return;
+    sum.dataset.tuto = '1';
+    const box = sum.querySelector('.pk-sum-actions');
+    box?.querySelectorAll('.btn').forEach((b) => { b.hidden = true; });
+    box?.append(h('button.btn.gold.lg.tuto-continue', { type: 'button', onClick: () => closeOpenings() }, 'Continuar'));
+    const t = sum.querySelector('.pk-sum-title');
+    if (t) t.textContent = 'Cartas de demostración';
+  });
+  obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   try {
     const m = await import('../opening.js');
     await m.playOpening(DEMO_PACK, DEMO_ITEMS.map((i) => ({ ...i })));
   } catch (e) {
     console.warn('[tutorial] animación de sobre no disponible, uso la sencilla', e);
     await miniOpening(DEMO_ITEMS);
-  }
+  } finally { obs.disconnect(); }
 }
 async function closeOpenings() {
   document.querySelectorAll('.tuto-mini').forEach((n) => n.remove());

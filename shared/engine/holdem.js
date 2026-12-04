@@ -1,7 +1,7 @@
 // Motor de Texas Hold'em No-Limit (2-8 jugadores) con éter, presagios y los 22 arcanos.
 // Estado 100% serializable (JSON). Sin dependencias de Node. Sin Date.now(): el servidor pone state.deadline.
 import { ARCANA, BY_ID, MAX_ETHER, arcanaParam, arcanaCost, omenText } from '../arcana.js';
-import { newDeck, evaluate, preflopScore, cardStr, RANK_VALUE, rankOfValue, SUITS } from './cards.js';
+import { newDeck, evaluate, preflopScore, bestCards, cardStr, RANK_VALUE, rankOfValue, SUITS, normReveal } from './cards.js';
 import { mulberry32, shuffle } from './rng.js';
 import { equity, personality } from './bots.js';
 
@@ -758,7 +758,7 @@ function invoke(S, p, action, rng, E) {
 export function createGame({ players = [], config = {}, seed = 1 } = {}) {
   const S = {
     mode: MODE,
-    config: { smallBlind: 5, bigBlind: 10, ...config },
+    config: { smallBlind: 5, bigBlind: 10, ...config, reveal: normReveal('holdem', config && config.reveal) },
     seed: (Number(seed) >>> 0) || 1,
     ctr: 0,
     handNo: 0,
@@ -1110,10 +1110,13 @@ function awardUncontested(S, E) {
   const pot = potOf(S);
   if (winner) payout[winner.id] = pot;
   S.revealed = false;
-  S.winners = winner ? [{ id: winner.id, amount: pot, handName: null }] : [];
+  S.winners = winner ? [{ id: winner.id, amount: pot, handName: null, best: null }] : [];
   if (winner) E('win', `${nm(winner)} gana ${pot} sin llegar al showdown.`, { playerId: winner.id, amount: pot });
   finishPayouts(S, E, payout, false);
 }
+
+/** { used, core } de la mejor mano (sin `cat`). */
+const bestOf = (cards, ev) => { const b = bestCards(cards, ev); return { used: b.used, core: b.core }; };
 
 function showdown(S, rng, E) {
   S.phase = 'showdown';
@@ -1160,7 +1163,7 @@ function showdown(S, rng, E) {
   });
   S.winners = Object.keys(payout)
     .filter((id) => payout[id] > 0)
-    .map((id) => ({ id, amount: payout[id], handName: evals[0][id] ? evals[0][id].name : null }));
+    .map((id) => ({ id, amount: payout[id], handName: evals[0][id] ? evals[0][id].name : null, best: evals[0][id] ? bestOf(byId(S, id).cards.concat(boards[0]), evals[0][id]) : null }));
   for (const w of S.winners) {
     const p = byId(S, w.id);
     E('win', `${nm(p)} gana ${w.amount}${w.handName ? ' con ' + w.handName : ''}.`, { playerId: w.id, amount: w.amount, handName: w.handName });
@@ -1425,6 +1428,7 @@ export function view(state, playerId) {
   const S = state;
   const me = byId(S, playerId);
   const showdownOpen = S.phase === 'showdown' && S.revealed;
+  const rule = normReveal('holdem', S.config.reveal);
   const board = S.mods.flopHidden && S.phase === 'flop' ? S.board.map((c, i) => (i === 2 ? null : c)) : S.board.slice();
   const players = S.players
     .filter((p) => !p.left)
@@ -1434,7 +1438,9 @@ export function view(state, playerId) {
       const reveal = showdownOpen && !p.folded && !p.out;
       let cards = [];
       if (p.cards.length) {
-        cards = p.cards.map((c, i) => (mine || reveal || known.has(i) ? c : null));
+        // config.reveal: 'one' enseña la primera carta repartida a cada rival, 'all' las dos (solo a quien sigue en la mano).
+        const open = (i) => !p.folded && !p.out && (rule === 'all' || (rule === 'one' && i === 0));
+        cards = p.cards.map((c, i) => (mine || reveal || known.has(i) || open(i) ? c : null));
         if (p.folded && !mine && !reveal) cards = p.cards.map((c, i) => (known.has(i) ? c : null));
       }
       let handName = null;
@@ -1465,7 +1471,12 @@ export function view(state, playerId) {
   let youView = null;
   if (me) {
     let handName = null;
-    if (me.cards.length === 2 && S.board.length >= 3 && !me.folded) handName = evaluate(me.cards.concat(S.board)).name;
+    let best = null;
+    if (me.cards.length === 2 && S.board.length >= 3 && !me.folded) {
+      const ev = evaluate(me.cards.concat(S.board));
+      handName = ev.name;
+      best = bestOf(me.cards.concat(S.board), ev);
+    }
     const until = S.fx.foresight[me.id] || 0;
     const foresight = until > S.board.length ? S.runout.slice(0, until - S.board.length) : [];
     youView = {
@@ -1473,6 +1484,7 @@ export function view(state, playerId) {
       ether: me.ether,
       cards: me.cards.slice(),
       handName,
+      best,
       arcana: me.arcana.map((a) => ({ id: a.id, level: a.level, usedThisHand: me.used.includes(a.id), cost: costOf(S, a) })),
       legal: legal(S, me.id),
       foresight,
@@ -1497,6 +1509,7 @@ export function view(state, playerId) {
     winners: S.phase === 'showdown' ? S.winners : null,
     you: youView,
     blinds: { small: S.sb, big: S.bb },
+    config: { smallBlind: S.config.smallBlind, bigBlind: S.config.bigBlind, reveal: rule },
     peekCard: S.mods.flopPeek && S.phase === 'preflop' && S.runout.length ? S.runout[0] : null,
   };
 }

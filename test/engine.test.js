@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ARCANA, BY_ID, RARITY, arcanaText, omenText, arcanaParam, arcanaCost } from '../shared/arcana.js';
-import { evaluate, compareHands, newDeck, bjTotal, preflopScore, cardKey } from '../shared/engine/cards.js';
+import { evaluate, bestCards, compareHands, newDeck, bjTotal, preflopScore, cardKey } from '../shared/engine/cards.js';
 import { mulberry32, shuffle } from '../shared/engine/rng.js';
 import * as BJ from '../shared/engine/blackjack.js';
 import * as HE from '../shared/engine/holdem.js';
@@ -735,4 +735,155 @@ test('motores: addPlayer / removePlayer a mitad de mano no rompen nada', () => {
     assert.ok(s.handNo >= 30);
     void total0;
   }
+});
+
+// ───────────────────────── regla de visibilidad config.reveal ─────────────────────────
+
+const keysOf = (cards) => cards.map((c) => (c ? cardKey(c) : null));
+const SYM = { S: '♠', H: '♥', D: '♦', C: '♣' };
+/** ¿Aparece la carta (p. ej. '4H') en un texto/JSON, como objeto {r,s} o como «4♥»? */
+const mentions = (txt, key) => txt.includes(`"r":"${key.slice(0, -1)}","s":"${key.slice(-1)}"`) || txt.includes(key.slice(0, -1) + SYM[key.slice(-1)]);
+
+test('reveal: valores por defecto (blackjack «all», hold\'em «none») y valores no válidos se normalizan', () => {
+  const pl = [{ id: 'a', name: 'a', chips: 1000, arcana: [] }, { id: 'b', name: 'b', chips: 1000, arcana: [] }];
+  assert.equal(BJ.view(BJ.createGame({ players: pl, config: {}, seed: 1 }), 'a').config.reveal, 'all');
+  assert.equal(HE.view(HE.createGame({ players: pl, config: {}, seed: 1 }), 'a').config.reveal, 'none');
+  assert.equal(BJ.view(BJ.createGame({ players: pl, config: { reveal: 'rara' }, seed: 1 }), 'a').config.reveal, 'all');
+  assert.equal(HE.view(HE.createGame({ players: pl, config: { reveal: null }, seed: 1 }), 'a').config.reveal, 'none');
+  assert.equal(HE.view(HE.createGame({ players: pl, config: { reveal: 'one' }, seed: 1 }), 'a').config.reveal, 'one');
+});
+
+for (const [reveal, wantFirst, wantSecond, wantTotal] of [['none', false, false, false], ['one', true, false, false], ['all', true, true, true]]) {
+  test(`reveal blackjack «${reveal}»: cartas de rivales, totales, eventos y log`, () => {
+    // Reparto: p0 10S, p1 4H, banca 7D, p0 9C, p1 2S, banca 8D; luego p1 recibe 3C.
+    let s = plainBj(2, '10S 4H 7D 9C 2S 8D 3C');
+    s.config.reveal = reveal;
+    s = bet(s, 'p0', 10);
+    const r = BJ.applyAction(s, 'p1', { type: 'bet', amount: 10 }, mulberry32(8));
+    assert.ok(!r.error, r.error);
+    s = r.state;
+    const text = JSON.stringify(r.events) + JSON.stringify(BJ.view(s, 'p0').log);
+    const v = BJ.view(s, 'p0');
+    const p1 = v.players.find((p) => p.id === 'p1');
+    assert.deepEqual(keysOf(v.players.find((p) => p.id === 'p0').hand.cards), ['10S', '9C'], 'las propias siempre se ven');
+    assert.equal(v.players.find((p) => p.id === 'p0').hand.total, 19);
+    assert.deepEqual(keysOf(p1.hand.cards), [wantFirst ? '4H' : null, wantSecond ? '2S' : null]);
+    assert.equal(p1.hand.total, wantTotal ? 6 : null);
+    assert.equal(mentions(text, '4H'), wantFirst, 'primera carta en eventos/log solo si es visible');
+    assert.equal(mentions(text, '2S'), wantSecond, 'segunda carta en eventos/log solo si es visible');
+    // la banca sigue sus reglas: carta tapada aunque la regla sea «all»
+    assert.equal(v.dealer.cards[1], null);
+    // vista del propio p1: ve las suyas
+    assert.deepEqual(keysOf(BJ.view(s, 'p1').players.find((p) => p.id === 'p1').hand.cards), ['4H', '2S']);
+    // cartas pedidas después: solo con «all»
+    s = act(BJ, s, 'p0', { type: 'stand' });
+    const h = BJ.applyAction(s, 'p1', { type: 'hit' }, mulberry32(9));
+    assert.ok(!h.error, h.error);
+    const p1b = BJ.view(h.state, 'p0').players.find((p) => p.id === 'p1');
+    assert.equal(p1b.hand.cards.length, 3);
+    assert.equal(p1b.hand.cards[2] !== null, reveal === 'all');
+    assert.equal(mentions(JSON.stringify(h.events), '3C'), reveal === 'all');
+    // al liquidar la mano se ven todas
+    let t = h.state, guard = 0;
+    while (BJ.pending(t).playerId && guard++ < 20) t = act(BJ, t, BJ.pending(t).playerId, { type: 'stand' });
+    assert.equal(t.phase, 'settle');
+    assert.ok(BJ.view(t, 'p0').players.every((p) => p.hand.cards.every((c) => c)));
+  });
+}
+
+test('reveal blackjack «none»: La Sacerdotisa sigue viendo la carta tapada de la banca', () => {
+  let s = bjWith('high_priestess', 1, '10S 6D 5H 9C 8D 3C', 1);
+  s.config.reveal = 'none';
+  s = bet(s, 'p0', 10);
+  const t = act(BJ, s, 'p0', { type: 'arcana', id: 'high_priestess', orientation: 'upright' });
+  assert.equal(cardKey(BJ.view(t, 'p0').you.peek.dealerHole), '9C');
+});
+
+for (const [reveal, want] of [['none', [null, null]], ['one', ['QD', null]], ['all', ['QD', 'QC']]]) {
+  test(`reveal hold'em «${reveal}»: cartas de rivales, retirados y showdown`, () => {
+    const s = holdemRig('fool', 1);
+    s.config.reveal = reveal;
+    for (const viewer of ['p0', 'p2']) {
+      const v = HE.view(s, viewer);
+      assert.deepEqual(keysOf(v.players.find((p) => p.id === 'p1').cards), want);
+      assert.equal(v.players.find((p) => p.id === viewer).cards.every((c) => c), true, 'las propias siempre se ven');
+    }
+    assert.deepEqual(keysOf(HE.view(s, 'p0').players.find((p) => p.id === 'p2').cards), reveal === 'none' ? [null, null] : reveal === 'one' ? ['7H', null] : ['7H', '2C']);
+    // un rival retirado deja de enseñar sus cartas
+    const f = JSON.parse(JSON.stringify(s));
+    f.players[1].folded = true;
+    assert.deepEqual(HE.view(f, 'p0').players.find((p) => p.id === 'p1').cards, [null, null]);
+    // la propia no se oculta nunca y el JSON de la vista de p0 no filtra la 2.ª carta de p1 salvo «all»
+    assert.equal(mentions(JSON.stringify(HE.view(s, 'p0')), 'QC'), reveal === 'all');
+    // showdown: se ven las que tocan
+    let t = s, guard = 0;
+    while (!HE.pending(t).handOver && guard++ < 100) {
+      const pid = HE.pending(t).playerId;
+      const lg = HE.legal(t, pid);
+      t = HE.applyAction(t, pid, lg.check ? { type: 'check' } : { type: 'call' }, mulberry32(7)).state;
+    }
+    assert.equal(t.phase, 'showdown');
+    assert.ok(HE.view(t, 'p0').players.every((p) => p.cards.every((c) => c)));
+  });
+}
+
+test('reveal hold\'em «none»: arcanos de ver/exponer cartas siguen revelando y se suman a la regla', () => {
+  const s = holdemRig('high_priestess', 1);
+  s.config.reveal = 'none';
+  const t = act(HE, s, 'p0', { type: 'arcana', id: 'high_priestess', orientation: 'upright', target: 'p1' });
+  assert.equal(HE.view(t, 'p0').players.find((p) => p.id === 'p1').cards.filter(Boolean).length, 1, 'la Sacerdotisa ve una carta');
+  assert.deepEqual(HE.view(t, 'p2').players.find((p) => p.id === 'p1').cards, [null, null]);
+  const u = act(HE, s, 'p0', { type: 'arcana', id: 'high_priestess', orientation: 'reversed', target: 'p1' });
+  assert.equal(HE.view(u, 'p2').players.find((p) => p.id === 'p1').cards.filter(Boolean).length, 1, 'invertida la expone a todos');
+  // con «one» las dos fuentes se suman (nunca más de 2 cartas)
+  const o = holdemRig('high_priestess', 2);
+  o.config.reveal = 'one';
+  const x = act(HE, o, 'p0', { type: 'arcana', id: 'high_priestess', orientation: 'upright', target: 'p1' });
+  assert.deepEqual(keysOf(HE.view(x, 'p0').players.find((p) => p.id === 'p1').cards), ['QD', 'QC']);
+});
+
+test('bestCards: pareja, doble pareja, rueda A-5, color y full', () => {
+  const k = (cs) => cs.map(cardKey).sort().join(' ');
+  const go = (h) => { const c = C(h); return bestCards(c, evaluate(c)); };
+  let b = go('KS KH 2D 5C 7S 9D 4C');
+  assert.equal(k(b.core), 'KH KS');
+  assert.equal(b.used.length, 5);
+  assert.equal(k(b.used), '5C 9D KH KS 7S'.split(' ').sort().join(' '));
+  b = go('AS AH KD KC 3S 3D QC'); // tres pares: AA KK + kicker Q
+  assert.equal(k(b.core), 'AH AS KC KD');
+  assert.equal(k(b.used.filter((c) => !b.core.map(cardKey).includes(cardKey(c)))), 'QC');
+  b = go('AS 2D 3C 4H 5S KD 9C'); // rueda
+  assert.equal(b.cat, 4);
+  assert.equal(k(b.core), '2D 3C 4H 5S AS'.split(' ').sort().join(' '));
+  assert.equal(b.used.length, 5);
+  b = go('AS KS 9S 7S 3S 2S 2D'); // 6 picas: las 5 mayores
+  assert.equal(k(b.core), 'AS KS 9S 7S 3S'.split(' ').sort().join(' '));
+  b = go('KS KH KD 9C 9S 9D 2C'); // dos tríos: full KKK + 99
+  assert.equal(b.core.length, 5);
+  assert.equal(b.core.filter((c) => c.r === 'K').length, 3);
+  assert.equal(b.core.filter((c) => c.r === '9').length, 2);
+  b = go('AS 3D 9C JH 5S KD 7C'); // carta alta
+  assert.deepEqual(b.core.map(cardKey), ['AS']);
+  assert.equal(b.used.length, 5);
+});
+
+test('holdem view: you.best y winners[i].best', () => {
+  let s = setupHoldemAllIn(['AS AH', 'KS KH'], '2C 7D 9H 4S JC', [1000, 1000]);
+  assert.equal(HE.view(s, 'p0').you.best, null); // sin flop
+  let guard = 0;
+  while (!HE.pending(s).handOver && guard++ < 30) {
+    const pid = HE.pending(s).playerId;
+    const lg = HE.legal(s, pid);
+    s = HE.applyAction(s, pid, lg.check ? { type: 'check' } : { type: 'call' }, mulberry32(2)).state;
+    const v = HE.view(s, 'p0');
+    if (s.board.length === 3 && s.phase === 'flop') {
+      assert.equal(v.you.best.used.length, 5);
+      assert.deepEqual(v.you.best.core.map(cardKey).sort(), ['AH', 'AS']);
+    }
+  }
+  const v = HE.view(s, 'p0');
+  assert.equal(v.phase, 'showdown');
+  assert.equal(v.winners[0].id, 'p0');
+  assert.deepEqual(v.winners[0].best.core.map(cardKey).sort(), ['AH', 'AS']);
+  assert.equal(v.winners[0].best.used.length, 5);
 });

@@ -19,6 +19,11 @@ export const cardKey = (c) => c.r + c.s;
 export const sameCard = (a, b) => !!a && !!b && a.r === b.r && a.s === b.s;
 export const cardStr = (c) => (c ? c.r + SUIT_SYMBOL[c.s] : '??');
 
+/** Regla de visibilidad de las cartas de los rivales: 'none' (tapadas), 'one' (la primera repartida) o 'all'. */
+export const REVEALS = ['none', 'one', 'all'];
+export const DEFAULT_REVEAL = { blackjack: 'all', holdem: 'none' };
+export const normReveal = (mode, v) => (REVEALS.includes(v) ? v : DEFAULT_REVEAL[mode] || 'none');
+
 export function newDeck(decks = 1) {
   const out = [];
   for (let d = 0; d < decks; d++) for (const s of SUITS) for (const r of RANKS) out.push({ r, s });
@@ -142,6 +147,48 @@ export function evaluate(cards) {
   if (pairs.length >= 2) return mk(2, [pairs[0], pairs[1], ...kickers([pairs[0], pairs[1]], 1)]);
   if (pairs.length === 1) return mk(1, [pairs[0], ...kickers([pairs[0]], 3)]);
   return mk(0, kickers([], 5));
+}
+
+/**
+ * Cartas de la mejor mano de `evaluate(cards)` (ev = su resultado). Devuelve
+ * { cat, used: [{r,s}] (las 5 de la mano, o menos si hay menos cartas), core: [{r,s}] (las de la combinación; kickers aparte) }.
+ * Con carta alta, core es solo la carta más alta. Función aparte para no encarecer evaluate().
+ */
+export function bestCards(cards, ev) {
+  const e = ev || evaluate(cards);
+  const val = (c) => RANK_VALUE[c.r];
+  const byRank = (v, suit) => cards.filter((c) => val(c) === v && (!suit || c.s === suit));
+  const take = (v, n, suit) => byRank(v, suit).slice(0, n);
+  const kick = (exclude, n) => {
+    const out = [];
+    const ord = cards.slice().sort((a, b) => val(b) - val(a));
+    const seen = new Set(exclude);
+    for (const c of ord) { if (out.length >= n) break; if (!seen.has(val(c))) { out.push(c); seen.add(val(c)); } }
+    return out;
+  };
+  const rk = e.ranks;
+  let core = [];
+  let rest = [];
+  switch (e.cat) {
+    case 8: case 4: {
+      let suit = null;
+      if (e.cat === 8) for (const s of SUITS) if (cards.filter((c) => c.s === s).length >= 5) suit = s;
+      for (let v = rk[0]; v > rk[0] - 5; v--) core.push(...take(v === 1 ? 14 : v, 1, suit));
+      break;
+    }
+    case 7: core = take(rk[0], 4); rest = kick([rk[0]], 1); break;
+    case 6: core = [...take(rk[0], 3), ...take(rk[1], 2)]; break;
+    case 5: {
+      const suit = SUITS.find((s) => cards.filter((c) => c.s === s).length >= 5);
+      core = cards.filter((c) => c.s === suit).sort((a, b) => val(b) - val(a)).slice(0, 5);
+      break;
+    }
+    case 3: core = take(rk[0], 3); rest = kick([rk[0]], 2); break;
+    case 2: core = [...take(rk[0], 2), ...take(rk[1], 2)]; rest = kick([rk[0], rk[1]], 1); break;
+    case 1: core = take(rk[0], 2); rest = kick([rk[0]], 3); break;
+    default: core = kick([], 1); rest = kick([val(core[0] || { r: '2' })], 4);
+  }
+  return { cat: e.cat, used: core.concat(rest).map((c) => ({ r: c.r, s: c.s })), core: core.map((c) => ({ r: c.r, s: c.s })) };
 }
 
 export const compareHands = (a, b) => a.score - b.score;

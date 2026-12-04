@@ -1,505 +1,329 @@
-// Las «bandas»: un arreglo distinto del mismo tema (mismo tempo 96 BPM, misma tonalidad Re, misma rejilla armónica).
-// Una escena = qué capas suenan en cada mitad de ciclo (arr), qué toca cada capa en cada compás (layers) y cómo se mezcla (mix).
-// Cada función de capa recibe el contexto de compás `c` y devuelve eventos: { i: instrumento, s: paso(0..16), d: pasos, n|notes, v, ... }.
-import { STEP, mulberry32, rootMidi, voicing, toneNear } from './theory.js';
-import { hookBar, transpose, scaleVel, skeleton, toEighths, anticipate, graceNotes } from './hooks.js';
+// Las seis escenas son ARREGLOS DISTINTOS DE LA MISMA PIEZA (como hace Balatro: sus 5 temas duran lo mismo, 4:01, porque
+// suenan sincronizados y el juego cruza capas). Comparten tempo, forma AABA, armonía y melodía; cambian instrumentos,
+// figuras, filtros y mezcla. Por eso una transición nunca corta: en el siguiente compás cada bus cambia de arreglo y su
+// nivel/filtro se funden; las capas comunes (contrabajo, piano eléctrico, pad…) siguen tocando.
+//
+// Generadores: (pos, st, rng) → eventos { i: instrumento, n | notes, s: corchea 0-8, d: corcheas, v: 0-1, o? }.
+import { chordAt, rootless, spread, nearestPc, chordTones, scaleNotes, clamp } from './theory.js';
+import { melodyFor, isResponse, gapAt, fillLick, skeleton, themeBar } from './score.js';
 
-/* ───────── Utilidades de composición ───────── */
-const half = (c, s) => c.ch[s >= 8 ? 1 : 0];
-const changes = (c) => c.ch[0] !== c.ch[1];
+const same = (a, b) => a.sym === b.sym;
 
-/** Nota de bajo por código: r fundamental · R octava · 5 quinta · 3 tercera · 7 séptima por debajo. */
-function bt(ch, code) {
-  const r = rootMidi(ch, 33);
-  switch (code) {
-    case 'r': return r;
-    case 'R': return r + 12;
-    case '5': return r + ch.iv[2];
-    case '3': return r + ch.iv[1];
-    case '7': return r + ch.iv[3] - 12;
-    default: return r;
-  }
+/* ───────────────────────── contrabajo ───────────────────────── */
+function bassNote(pc, prev, lo = 28, hi = 50) {
+  let n = nearestPc(pc, prev, lo, hi);
+  if (n > 45 && n - 12 >= lo && Math.abs(n - 12 - prev) <= 7) n -= 12;   // tirar hacia el registro grave
+  if (n < 31 && n + 12 <= hi && prev > 36) n += 12;
+  return n;
+}
+function bass(feel = 'walk', { skip = 0.15 } = {}) {
+  return (pos, st, rng) => {
+    const ev = [];
+    let prev = st.bass ?? 38;
+    const [c1, c2] = pos.chords, split = !same(c1, c2);
+    if (feel === 'far') {
+      const n = bassNote(c1.bass, prev, 28, 45);
+      ev.push({ i: 'bass', n, s: 0, d: split ? 3.6 : 7.5, v: 0.5 + rng() * 0.08, o: { bend: 6, rel: 0.25 } });
+      if (split) ev.push({ i: 'bass', n: bassNote(c2.bass, n, 28, 45), s: 4, d: 3.6, v: 0.45, o: { bend: 6, rel: 0.25 } });
+      st.bass = n; return ev;
+    }
+    if (feel === 'pedal') {
+      const pedal = pos.sec !== 'B' && pos.sb < 4;
+      const n = pedal ? 38 : bassNote(c1.bass, prev, 28, 45);
+      ev.push({ i: 'bass', n, s: 0, d: 3.4, v: 0.78 });
+      if (rng() < 0.5) ev.push({ i: 'bass', n: n + (pedal ? 12 : 7), s: 3, d: 0.6, v: 0.36 });
+      const n2 = pedal ? (rng() < 0.6 ? 38 : 45) : split ? bassNote(c2.bass, n) : n + (rng() < 0.5 ? 7 : -5);
+      ev.push({ i: 'bass', n: clamp(n2, 28, 50), s: 4, d: 2.8, v: 0.62 });
+      if (pos.phraseEnd) ev.push({ i: 'bass', n: bassNote(pos.next.bass, n2) + 1, s: 7, d: 0.9, v: 0.5 });
+      st.bass = n; return ev;
+    }
+    const beats = feel === 'two' ? [0, 2] : [0, 1, 2, 3];
+    for (const b of beats) {
+      const s = b * 2;
+      const ch = chordAt(pos, s);
+      const starts = b === 0 || (b === 2 && split);
+      const lastBeforeNext = feel === 'two' ? b === 2 && !split : b === 3;
+      const beforeHalf = feel !== 'two' && b === 1 && split;
+      let n;
+      if (starts) n = bassNote(ch.bass, prev);
+      else if (lastBeforeNext || beforeHalf) {
+        const tgtCh = beforeHalf ? c2 : pos.next;
+        const tgt = bassNote(tgtCh.bass, prev);
+        const r = rng();
+        if (r < 0.5) n = tgt + (prev > tgt ? 1 : -1);                       // aproximación cromática
+        else if (r < 0.78) n = tgt + (tgt + 7 <= 50 && rng() < 0.5 ? 7 : -5); // dominante
+        else { const sc = scaleNotes(ch, 28, 50); n = sc.reduce((a, m) => (m !== tgt && Math.abs(m - tgt) < Math.abs(a - tgt) ? m : a), sc[0]); }
+      } else {
+        const tones = chordTones(ch).map((pc) => nearestPc(pc, prev, 28, 50)).filter((m) => m !== prev);
+        const sc = scaleNotes(ch, 28, 50).filter((m) => Math.abs(m - prev) <= 2 && m !== prev);
+        const pool = rng() < 0.6 ? tones : sc.length ? sc : tones;
+        n = pool.sort((a, b2) => Math.abs(a - prev) - Math.abs(b2 - prev))[Math.floor(rng() * Math.min(2, pool.length))];
+      }
+      n = clamp(n, 28, 50);
+      const len = feel === 'two' ? 3.3 : 1.75;
+      ev.push({ i: 'bass', n, s, d: len, v: (b === 0 ? 0.84 : b === 2 ? 0.74 : 0.66) + rng() * 0.08 });
+      if (rng() < (feel === 'two' ? skip * 1.6 : skip) && b < 3) ev.push({ i: 'bass', n: rng() < 0.5 ? n : n + (rng() < 0.5 ? 12 : -1), s: s + (feel === 'two' ? 3 : 1), d: 0.55, v: 0.34 });
+      prev = n;
+    }
+    st.bass = prev;
+    return ev;
+  };
 }
 
-/** Reparte una melodía (eventos del hook) en eventos de instrumento con encadenado de glissando. */
-function melody(c, ev, inst, extra = {}) {
-  let prev = null;
-  return ev.map((e) => {
-    const o = { i: inst, s: e.s, d: e.d, n: e.n, v: e.v, ...extra };
-    if (prev && e.s - (prev.s + prev.d) <= 0.5 && prev.s + prev.d > 0) o.glide = prev.n;
-    prev = e;
-    return o;
-  });
+/* ───────────────────────── piano eléctrico ───────────────────────── */
+const PATTERNS = {
+  charleston: [[[0, 1.6], [3, 1]], [[0, 1.6], [3, 1]], [[1, 1], [4, 1.5]], [[0, 0.9], [3, 0.9], [5, 1]], [[2, 1], [5, 1], [7, 1]], [[0, 2.5], [7, 1]], [[3, 1.2], [6, 1.5]]],
+  sparse: [[[0, 1.2]], [[0, 1.2], [5, 0.9]], [[1, 1], [6, 1.6]], [[0, 3]]],
+};
+function comp(style = 'charleston', { lo = 50, hi = 72, vel = 0.55, inst = 'rhodes' } = {}) {
+  return (pos, st, rng) => {
+    const ev = [];
+    const voice = (ch) => (st.voicing = rootless(ch, st.voicing, lo, hi));
+    if (style === 'lounge') {
+      const [c1, c2] = pos.chords;
+      const hits = same(c1, c2) ? [[0, 7.6, c1]] : [[0, 3.7, c1], [4, 3.7, c2]];
+      if (pos.cyc >= 1 && same(c1, c2) && rng() < 0.35) { hits[0][1] = 4.5; hits.push([5, 2.5, c1]); }
+      for (const [s, d, ch] of hits) {
+        const v = voice(ch);
+        v.forEach((n, k) => ev.push({ i: inst, n, s: s + k * 0.045, d: d - k * 0.045, v: vel * (0.82 + (k === v.length - 1 ? 0.14 : 0)) + rng() * 0.05, o: { pedal: true } }));
+      }
+      return ev;
+    }
+    const list = PATTERNS[style] || PATTERNS.charleston;
+    let pat = list[Math.floor(rng() * list.length)];
+    if (st.anticipated) pat = pat.filter(([s]) => s !== 0);
+    st.anticipated = false;
+    for (const [s, d] of pat) {
+      const ch = s >= 7 ? pos.next : chordAt(pos, s);
+      if (s >= 7) st.anticipated = true;
+      const v = voice(ch);
+      const acc = s % 2 === 1 ? 1.06 : 1;
+      v.forEach((n, k) => ev.push({ i: inst, n, s: s + k * 0.02, d, v: clamp(vel * acc * (0.85 + (k === v.length - 1 ? 0.12 : 0)) + (rng() - 0.5) * 0.08, 0.1, 1) }));
+    }
+    return ev;
+  };
 }
 
-/** Mitades del compás como segmentos {ch, s, n} (1 evento por acorde). */
-function segs(c) {
-  return changes(c) ? [{ ch: c.ch[0], s: 0, n: 8 }, { ch: c.ch[1], s: 8, n: 8 }] : [{ ch: c.ch[0], s: 0, n: 16 }];
+/* ───────────────────────── pads ───────────────────────── */
+function pad(inst = 'pad', { lo = 50, hi = 77, vel = 0.7, att, wave } = {}) {
+  return (pos, st) => {
+    const [c1, c2] = pos.chords;
+    const hits = same(c1, c2) ? [[0, 8, c1]] : [[0, 4, c1], [4, 4, c2]];
+    return hits.map(([s, d, ch]) => {
+      st.pad = inst === 'organ' ? rootless(ch, st.pad, lo, hi) : spread(ch, st.pad, lo, hi);
+      return { i: inst, notes: st.pad, s, d: d + 0.2, v: vel, o: { att: att ?? (inst === 'organ' ? 0.25 : 0.9), rel: 1.4, wave } };
+    });
+  };
 }
 
-const pat = (list, fn) => list.map(fn);
-
-/* ───────── MENÚ / HUB (tema principal) ───────── */
-const menuArr = [
-  ['bass pad arp perc lead fx', 'kick bass pad arp perc lead bell fx'],
-  ['kick bass pad arp perc lead bell fx', 'kick bass pad arp perc lead bell fx'],
-  ['bass pad arp perc lead bell fx', 'kick bass pad arp perc lead bell fx'],
-  ['kick bass pad arp perc lead bell fx', 'kick bass pad arp perc lead bell fx'],
-];
-
-const BASS_M0 = [[0, 'r', 6, 1], [8, 'r', 4, 0.8], [12, '5', 3, 0.7]];
-const BASS_M1 = [[0, 'r', 3, 1], [3, 'R', 1, 0.5], [6, '5', 2, 0.85], [8, 'r', 3, 0.95], [11, 'R', 1, 0.5], [12, '5', 2, 0.75], [14, '7', 2, 0.7]];
-const BASS_M2 = [[0, 'r', 2, 1], [2, 'r', 1, 0.6], [4, '5', 2, 0.85], [6, 'r', 1, 0.6], [8, 'R', 2, 0.95], [10, '5', 1, 0.6], [11, '7', 1, 0.6], [12, 'r', 2, 0.9], [14, 'R', 1, 0.55], [15, '5', 1, 0.5]];
-
-const menu = {
-  name: 'menu', trim: 0.63, swing16: 0.1, swing8: 0,
-  mix: {
-    kick: { lv: 0.389, lp: 20000, hp: 20, rev: 0, room: 0.02, dly: 0 },
-    perc: { lv: 0.804, lp: 10500, hp: 160, rev: 0.02, room: 0.2, dly: 0 },
-    bass: { lv: 0.245, lp: 9000, hp: 28, rev: 0, room: 0, dly: 0 },
-    pad: { lv: 0.279, lp: 7000, hp: 120, rev: 0.4, room: 0, dly: 0 },
-    arp: { lv: 1.489, lp: 10000, hp: 200, rev: 0.12, room: 0, dly: 0.28 },
-    bell: { lv: 0.381, lp: 12000, hp: 300, rev: 0.4, room: 0, dly: 0.35 },
-    lead: { lv: 0.191, lp: 12000, hp: 200, rev: 0.32, room: 0, dly: 0.22 },
-    fx: { lv: 0.321, lp: 8000, hp: 80, rev: 0.3, room: 0.1, dly: 0 },
-  },
-  arr: (c) => menuArr[c.cyc][c.sec],
-  auto: (c) => (c.cyc === 0 && c.sec === 0 ? { arp: { lp: 1500 + c.sb * 1100 }, pad: { lp: 1800 + c.sb * 650 } } : null),
-  layers: {
-    kick(c) {
-      const K1 = [[0, 1], [6, 0.65], [10, 0.85]];
-      const K2 = [[0, 1], [4, 0.8], [8, 0.95], [10, 0.5], [12, 0.8]];
-      let p = (c.sec === 1 && c.cyc >= 1) || c.cyc === 3 ? K2 : K1;
-      const ev = pat(p, ([s, v]) => ({ i: 'kick', s, d: 2, v }));
-      if (c.sb === 7) ev.push({ i: 'kick', s: 14, d: 1, v: 0.6 }, { i: 'kick', s: 15, d: 1, v: 0.45 });
-      return ev;
-    },
-    perc(c) {
-      const ev = [];
-      const full = c.cyc >= 1 || c.sec === 1;
-      for (let s = 0; s < 16; s++) {
-        const acc = [0.6, 0.2, 0.36, 0.22][s % 4] * (c.cyc === 0 && c.sec === 0 ? 0.8 : 1);
-        ev.push({ i: 'shaker', s, d: 1, v: acc, pan: s % 2 ? 0.3 : -0.3 });
-      }
-      if (full) {
-        for (const s of [2, 6, 10, 14]) ev.push({ i: 'hat', s, d: 1, v: 0.5, pan: 0.2, open: s === 14 && c.sb % 2 === 1 });
-        if (!(c.cyc === 2 && c.sec === 0)) for (const s of [4, 12]) ev.push({ i: 'clap', s, d: 1, v: 0.72 });
-        if (c.sb % 2 === 0) ev.push({ i: 'rim', s: 15, d: 1, v: 0.25, f: 2100, pan: -0.3 });
-      }
-      if (c.sb === 7 && full) {
-        for (let k = 0; k < 4; k++) ev.push({ i: 'hat', s: 12 + k, d: 1, v: 0.3 + k * 0.14, pan: k % 2 ? 0.3 : -0.3 });
-        ev.push({ i: 'clap', s: 14, d: 1, v: 0.6 }, { i: 'clap', s: 15, d: 1, v: 0.7 });
-      }
-      return ev;
-    },
-    bass(c) {
-      let p;
-      if (c.cyc === 0) p = c.sec === 0 ? (c.sb < 4 ? BASS_M0 : BASS_M1) : (c.sb < 4 ? BASS_M1 : BASS_M2);
-      else if (c.cyc === 2) p = c.sec === 0 ? BASS_M0 : (c.sb < 4 ? BASS_M1 : BASS_M2);
-      else if (c.cyc === 3) p = BASS_M2;
-      else p = c.sec === 0 || c.sb < 4 ? BASS_M1 : BASS_M2;
-      return p.map(([s, code, d, v]) => ({ i: 'bass', s, d, n: bt(half(c, s), code), v, style: 'saw' }));
-    },
-    pad(c) {
-      const ev = [];
-      for (const sg of segs(c)) {
-        const notes = voicing(sg.ch, 50, 72, { skip: [0] });
-        const dur = sg.n * STEP + 0.25;
-        ev.push({ i: 'pad', s: sg.s, d: sg.n, notes, v: c.cyc === 0 && c.sec === 0 ? 0.6 : 0.75, a: 0.4, r: 1.2, cut: c.cyc >= 1 ? 2200 : 1500, dur });
-        if (c.sec === 1 || c.cyc === 2) ev.push({ i: 'choir', s: sg.s, d: sg.n, notes: voicing(sg.ch, 57, 76, { skip: [0] }).slice(-3), v: 0.55, a: 0.8, r: 1.5, vowel: 'o', dur });
-      }
-      return ev;
-    },
-    arp(c) {
-      const ev = [];
-      const rhythm = [0, 3, 6, 8, 11, 14];
-      const acc = [1, 0.6, 0.75, 0.9, 0.6, 0.7];
-      const seqA = [0, 2, 4, 3, 1, 2], seqB = [0, 1, 2, 3, 4, 3];
-      const seq = c.sec === 0 ? seqA : seqB;
-      rhythm.forEach((s, k) => {
-        if (c.sb === 7 && s >= 11 && c.cyc !== 0) return;
-        const t = voicing(half(c, s), 57, 84);
-        const n = t[seq[k] % t.length];
-        ev.push({ i: 'pluck', s, d: 2, n, v: 0.8 * acc[k], dec: 0.26, pan: k % 2 ? 0.35 : -0.35 });
-      });
-      return ev;
-    },
-    bell(c) {
-      const ev = [];
-      const hk = hookBar(c.cyc, c.sec, c.sb);
-      if (c.cyc === 0 && c.sec === 1) {
-        ev.push({ i: 'celesta', s: 0, d: 4, n: voicing(c.ch[0], 76, 91).pop(), v: 0.55, ring: 2.6, pan: 0.3 });
-        if (changes(c)) ev.push({ i: 'celesta', s: 8, d: 4, n: voicing(c.ch[1], 76, 91).pop(), v: 0.5, ring: 2.2, pan: -0.3 });
-      } else if (c.cyc === 1 || c.cyc === 3) {
-        for (const e of transpose(hk.filter((x) => x.d >= 3), 12)) ev.push({ i: 'celesta', s: e.s, d: e.d, n: e.n, v: 0.6 * e.v, ring: 1.4, pan: 0.25 });
-      } else if (c.cyc === 2) {
-        for (const e of transpose(hk.filter((x) => x.d >= 4), 12)) ev.push({ i: 'bell', s: e.s, d: e.d, n: e.n, v: 0.5 * e.v, ring: 3.2, index: 1.1, pan: -0.25 });
-      }
-      if (c.sb % 4 === 3) {
-        const t = voicing(half(c, 12), 72, 95);
-        [0, 1, 2, 3].forEach((k) => ev.push({ i: 'celesta', s: 12 + k * 0.75, d: 1, n: t[k % t.length], v: 0.4 + k * 0.08, ring: 1.2, pan: -0.2 + k * 0.13 }));
-      }
-      return ev;
-    },
-    lead(c) {
-      if (c.cyc === 0 && c.sec === 0 && c.sb < 2) return [];
-      const rng = mulberry32(c.bar * 31 + 7);
-      let hk = hookBar(c.cyc, c.sec, c.sb);
-      let v = 1;
-      if (c.cyc === 0) v = c.sec === 0 ? 0.78 : 0.88;
-      if (c.cyc === 1 || c.cyc === 3) { hk = graceNotes(anticipate(hk, rng, 0.35), rng, 0.4); v = c.cyc === 3 ? 1 : 0.95; }
-      if (c.cyc === 2) v = c.sec === 0 ? 0.8 : 0.95;
-      return melody(c, scaleVel(hk, v), 'lead', { timbre: 'oboe' });
-    },
-    fx(c) {
-      const ev = [];
-      if (c.sb === 7 && (c.sec === 1 || c.cyc >= 1)) ev.push({ i: 'swell', s: 4, d: 12, dur: 12 * STEP, from: 400, to: 7000, v: c.cyc === 2 ? 0.7 : 0.5 });
-      if (c.bb === 0 && c.cyc >= 1) ev.push({ i: 'crash', s: 0, d: 8, v: 0.5, len: 2 });
-      if (c.bb === 8) ev.push({ i: 'crash', s: 0, d: 4, v: 0.3, len: 1.2 });
-      if (c.bb === 0 && c.cyc === 0 && c.bar < 4) ev.push({ i: 'swell', s: 0, d: 16, dur: 16 * STEP, from: 1800, to: 300, v: 0.35, down: true });
-      return ev;
-    },
-  },
-};
-
-/* ───────── LOGIN (íntima y lenta) ───────── */
-const login = {
-  name: 'login', trim: 0.8, swing16: 0, swing8: 0,
-  mix: {
-    kick: { lv: 0, lp: 20000, hp: 20, rev: 0, room: 0, dly: 0 },
-    perc: { lv: 0, lp: 20000, hp: 160, rev: 0, room: 0, dly: 0 },
-    bass: { lv: 0.131, lp: 600, hp: 28, rev: 0.05, room: 0, dly: 0 },
-    pad: { lv: 0.520, lp: 3800, hp: 90, rev: 0.55, room: 0, dly: 0 },
-    arp: { lv: 0, lp: 12000, hp: 200, rev: 0, room: 0, dly: 0 },
-    bell: { lv: 0.556, lp: 12000, hp: 250, rev: 0.6, room: 0, dly: 0.3 },
-    lead: { lv: 0.218, lp: 4200, hp: 220, rev: 0.7, room: 0, dly: 0.25 },
-    fx: { lv: 0.361, lp: 9000, hp: 100, rev: 0.6, room: 0, dly: 0 },
-  },
-  arr: (c) => (c.cyc === 0 && c.sec === 0 ? 'pad bell fx' : c.cyc === 0 ? 'pad bell lead fx' : 'pad bass bell lead fx'),
-  layers: {
-    pad(c) {
-      const ev = [];
-      for (const sg of segs(c)) {
-        const dur = sg.n * STEP + 0.6;
-        ev.push({ i: 'choir', s: sg.s, d: sg.n, notes: voicing(sg.ch, 52, 74, { skip: [0] }), v: 0.7, a: 1.1, r: 2, vowel: c.sec === 0 ? 'o' : 'u', dur });
-        ev.push({ i: 'organ', s: sg.s, d: sg.n, notes: [rootMidi(sg.ch, 40), rootMidi(sg.ch, 40) + 7], v: 0.5, a: 0.5, r: 1.2, cut: 1600, dur });
-      }
-      return ev;
-    },
-    bass(c) {
-      return segs(c).map((sg) => ({ i: 'bass', s: sg.s, d: sg.n - 1, n: bt(sg.ch, 'r'), v: 0.75, style: 'sub' }));
-    },
-    bell(c) {
-      const ev = [];
-      const seq = [[0, 2, 1, 3], [0, 1, 2, 1], [1, 2, 3, 2], [0, 2, 3, 1]][c.bar % 4];
-      [0, 4, 8, 12].forEach((s, k) => {
-        const t = voicing(half(c, s), 62, 86, { skip: [0] });
-        ev.push({ i: 'celesta', s, d: 4, n: t[seq[k] % t.length], v: k === 0 ? 0.62 : 0.42, ring: 2.2, pan: k % 2 ? 0.35 : -0.35 });
-      });
-      return ev;
-    },
-    lead(c) {
-      let hk = skeleton(hookBar(c.cyc, c.sec, c.sb), 4, 1.3);
-      if (c.cyc === 2) hk = hk.filter((e, k) => k % 2 === 0);
-      return melody(c, scaleVel(hk, 0.62), 'lead', { timbre: 'theremin' });
-    },
-    fx(c) {
-      const ev = [];
-      if (c.sb === 7) ev.push({ i: 'swell', s: 6, d: 10, dur: 10 * STEP, from: 300, to: 3200, v: 0.3, q: 0.9 });
-      if (c.sb === 0 && c.cyc >= 1) ev.push({ i: 'bell', s: 0, d: 8, n: 74, v: 0.35, ring: 4.5, index: 0.8, pan: 0.4 });
-      if (c.bb === 0) ev.push({ i: 'swell', s: 0, d: 16, dur: 16 * STEP, from: 1200, to: 250, v: 0.25, down: true });
-      return ev;
-    },
-  },
-};
-
-/* ───────── TIENDA (ligera y juguetona) ───────── */
-const tienda = {
-  name: 'tienda', trim: 0.83, swing16: 0.2, swing8: 0.06,
-  mix: {
-    kick: { lv: 0.292, lp: 20000, hp: 20, rev: 0, room: 0.03, dly: 0 },
-    perc: { lv: 1.225, lp: 10500, hp: 200, rev: 0.02, room: 0.2, dly: 0 },
-    bass: { lv: 0.453, lp: 5200, hp: 30, rev: 0, room: 0, dly: 0 },
-    pad: { lv: 0.23, lp: 4200, hp: 300, rev: 0.4, room: 0, dly: 0 },
-    arp: { lv: 0.862, lp: 11000, hp: 220, rev: 0.2, room: 0, dly: 0.3 },
-    bell: { lv: 0.441, lp: 12000, hp: 400, rev: 0.45, room: 0, dly: 0.4 },
-    lead: { lv: 0.387, lp: 14000, hp: 240, rev: 0.25, room: 0, dly: 0.2 },
-    fx: { lv: 0.395, lp: 16000, hp: 80, rev: 0.3, room: 0.1, dly: 0 },
-  },
-  arr: (c) => {
-    if (c.cyc === 0) return c.sec === 0 ? 'kick perc bass arp pad fx' : 'kick perc bass arp pad bell fx';
-    if (c.cyc === 2) return c.sec === 0 ? 'perc bass arp pad bell fx' : 'kick perc bass arp pad bell lead fx';
-    return 'kick perc bass arp pad bell lead fx';
-  },
-  layers: {
-    kick(c) {
-      const ev = [{ i: 'kick', s: 0, d: 2, v: 0.8, duck: 0.28 }, { i: 'kick', s: 8, d: 2, v: 0.65, duck: 0.28 }];
-      if (c.sec === 1) ev.push({ i: 'kick', s: 11, d: 1, v: 0.45, duck: 0.2 });
-      return ev;
-    },
-    perc(c) {
-      const ev = [];
-      for (let s = 0; s < 16; s += 2) ev.push({ i: 'shaker', s, d: 1, v: s % 4 ? 0.55 : 0.32, f: 7200, dec: 0.05, pan: s % 4 ? 0.3 : -0.3 });
-      for (const s of [4, 12]) ev.push({ i: 'snap', s, d: 1, v: 0.7 });
-      if (c.cyc >= 1 || c.sec === 1) for (const s of [3, 7, 11, 15]) ev.push({ i: 'hat', s, d: 1, v: 0.32, pan: -0.25 });
-      if (c.sb % 2 === 1) ev.push({ i: 'rim', s: 14, d: 1, v: 0.3, f: 2600, pan: 0.3 });
-      if (c.sb === 7) for (let k = 0; k < 4; k++) ev.push({ i: 'snap', s: 12 + k, d: 1, v: 0.3 + k * 0.15 });
-      return ev;
-    },
-    bass(c) {
-      const P = [[0, 'r', 2, 1], [3, '5', 1, 0.6], [6, 'R', 2, 0.8], [8, 'r', 2, 0.9], [11, '5', 1, 0.6], [14, '3', 2, 0.7]];
-      return P.map(([s, code, d, v]) => ({ i: 'bass', s, d, n: bt(half(c, s), code), v, style: 'pluck' }));
-    },
-    arp(c) {
-      const ev = [];
-      const seq = [0, 2, 1, 3, 2, 4, 3, 1];
-      for (let k = 0; k < 8; k++) {
-        const s = k * 2;
-        const t = voicing(half(c, s), 62, 88);
-        const n = t[seq[k] % t.length];
-        ev.push({ i: 'marimba', s, d: 1, n, v: [0.9, 0.5, 0.65, 0.5][k % 4], dec: 0.2, pan: k % 2 ? 0.3 : -0.3 });
-      }
-      return ev;
-    },
-    pad(c) {
-      const ev = [];
-      for (const sg of segs(c)) {
-        ev.push({ i: 'organ', s: sg.s, d: sg.n, notes: voicing(sg.ch, 60, 79, { skip: [0] }), v: 0.5, a: 0.04, r: 0.4, cut: 2400, dur: sg.n * STEP * 0.96 });
-        if (c.sec === 1 || c.cyc >= 1) for (const s of [6, 14]) {
-          if (s < sg.s || s >= sg.s + sg.n) continue;
-          ev.push({ i: 'ep', s, d: 2, notes: voicing(sg.ch, 55, 72, { skip: [0] }), v: 0.5, dur: 0.22 });
-        }
-      }
-      return ev;
-    },
-    bell(c) {
-      const hk = hookBar(c.cyc, c.sec, c.sb).filter((e) => e.d >= 2);
-      return transpose(hk, 12).map((e) => ({ i: 'celesta', s: e.s, d: 1, n: e.n, v: 0.55 * e.v, ring: 0.85, bright: 1.8, pan: 0.35 }));
-    },
-    lead(c) {
-      return melody(c, scaleVel(hookBar(c.cyc, c.sec, c.sb), 0.7), 'marimba', { dec: 0.4 }).map((e) => ({ ...e, glide: undefined }));
-    },
-    fx(c) {
-      const ev = [];
-      if (c.sb === 7) ev.push({ i: 'swell', s: 8, d: 8, dur: 8 * STEP, from: 800, to: 9000, v: 0.4, q: 1 });
-      if (c.bb === 0 && c.cyc >= 1) ev.push({ i: 'crash', s: 0, d: 4, v: 0.4, len: 1.4 });
-      return ev;
-    },
-  },
-};
-
-/* ───────── COLECCIÓN (ambiental) ───────── */
-const coleccion = {
-  name: 'coleccion', trim: 0.84, swing16: 0, swing8: 0,
-  mix: {
-    kick: { lv: 0, lp: 20000, hp: 20, rev: 0, room: 0, dly: 0 },
-    perc: { lv: 0, lp: 20000, hp: 160, rev: 0, room: 0, dly: 0 },
-    bass: { lv: 0.156, lp: 520, hp: 28, rev: 0.05, room: 0, dly: 0 },
-    pad: { lv: 0.260, lp: 3000, hp: 80, rev: 0.7, room: 0, dly: 0 },
-    arp: { lv: 0, lp: 12000, hp: 200, rev: 0, room: 0, dly: 0 },
-    bell: { lv: 0.424, lp: 11000, hp: 300, rev: 0.75, room: 0, dly: 0.5 },
-    lead: { lv: 0.214, lp: 3600, hp: 250, rev: 0.8, room: 0, dly: 0.35 },
-    fx: { lv: 0.959, lp: 9000, hp: 100, rev: 0.7, room: 0, dly: 0 },
-  },
-  arr: (c) => (c.cyc === 1 || c.cyc === 2 ? 'pad bass bell lead fx' : 'pad bass bell fx'),
-  layers: {
-    pad(c) {
-      const ev = [];
-      for (const sg of segs(c)) {
-        const dur = sg.n * STEP + 1;
-        ev.push({ i: 'pad', s: sg.s, d: sg.n, notes: voicing(sg.ch, 48, 79, { skip: [0] }), v: 0.62, a: 1.5, r: 2.8, cut: 1500 + (c.sb % 4) * 160, rate: 0.05, dur });
-        ev.push({ i: 'choir', s: sg.s, d: sg.n, notes: voicing(sg.ch, 62, 81, { skip: [0, 2] }).slice(0, 3), v: 0.55, a: 1.6, r: 2.6, vowel: 'u', dur });
-      }
-      if (c.sb % 2 === 0) ev.push({ i: 'organ', s: 0, d: 32, notes: [38, 45], v: 0.45, a: 1.2, r: 2, cut: 900, dur: 2 * 2.5 + 0.2 });
-      return ev;
-    },
-    bass(c) {
-      return segs(c).map((sg) => ({ i: 'bass', s: sg.s, d: sg.n - 1, n: bt(sg.ch, 'r'), v: 0.6, style: 'sub' }));
-    },
-    bell(c) {
-      const ev = [];
-      const rng = mulberry32(c.bar * 977 + 13);
-      for (let s = 0; s < 16; s += 2) {
-        const p = c.sec === 1 ? 0.3 : 0.2;
-        if (rng() > p) continue;
-        const t = voicing(half(c, s), 67, 93);
-        const n = t[Math.floor(rng() * t.length)];
-        ev.push({ i: rng() < 0.5 ? 'bell' : 'celesta', s, d: 2, n, v: 0.38 + rng() * 0.3, ring: 3.4, index: 0.9, pan: (rng() - 0.5) * 1.2 });
-      }
-      if (c.bb % 4 === 0) ev.push({ i: 'bell', s: 0, d: 8, n: 50, v: 0.42, ring: 6, index: 0.6, ratio: 2.76 });
-      return ev;
-    },
-    lead(c) {
-      if (c.sb % 2 === 1) return [];
-      return melody(c, scaleVel(skeleton(hookBar(c.cyc, c.sec, c.sb), 4, 1.5), 0.5), 'lead', { timbre: 'theremin' });
-    },
-    fx(c) {
-      const ev = [];
-      if (c.sb % 2 === 0) ev.push({ i: 'swell', s: 0, d: 32, dur: 5, from: 380 + (c.sb % 4) * 90, to: 1150, v: 0.2, q: 0.8 });
-      if (c.bb === 0 && c.cyc >= 1) ev.push({ i: 'gong', s: 0, d: 16, n: 38, v: 0.32, ring: 7 });
-      return ev;
-    },
-  },
-};
-
-/* ───────── BLACKJACK (swing y bajo caminante) ───────── */
-function walking(c) {
-  const rng = mulberry32(c.bar * 131 + 5);
-  const ev = [];
-  for (let b = 0; b < 4; b++) {
-    const s = b * 4;
-    const ch = half(c, s);
-    const appr = b === 3 ? bt(c.nextCh, 'r') : (b === 1 && changes(c) ? bt(c.ch[1], 'r') : null);
-    let n;
-    if (b === 0) n = bt(ch, 'r');
-    else if (appr !== null) n = appr + (rng() < 0.5 ? -1 : 1);
-    else if (b === 1) n = rng() < 0.5 ? bt(ch, '3') : bt(ch, '5');
-    else n = rng() < 0.5 ? bt(ch, '5') : bt(ch, 'R');
-    while (n > 49) n -= 12;
-    while (n < 31) n += 12;
-    ev.push({ i: 'bass', s, d: 3.6, n, v: b === 0 ? 1 : 0.8, style: 'pluck' });
-  }
-  return ev;
+/* ───────────────────────── melodía ───────────────────────── */
+function lead(inst, { form = 'full', oct = 0, vel = 0.8, role = 'lead', lo, hi } = {}) {
+  return (pos, st, rng) => {
+    const resp = isResponse(pos);
+    if (role === 'lead' && resp && st.hasLead2) return [];
+    if (role === 'lead2' && !resp) return [];
+    let ev;
+    if (form === 'frag') {                                   // Hold'em: solo las cabezas de frase, ligadas y graves
+      if (pos.sb % 2 === 1 && !(pos.sec === 'B' && pos.sb === 7)) return [];
+      ev = skeleton(themeBar(pos), 2);
+    } else ev = melodyFor(pos, rng, { form });
+    return ev.map((e) => {
+      const n = e.n + oct;
+      const hiN = Math.max(...ev.map((x) => x.n + oct));
+      return { i: inst, n: lo ? Math.max(lo, n) : n, s: e.s, d: Math.max(0.3, e.d * (form === 'skeleton' ? 1 : 0.94)), v: clamp(vel * (e.v / 0.8) * (n === hiN ? 1.05 : 0.95) * (e.s % 2 === 0 ? 1 : 0.92) + (rng() - 0.5) * 0.06, 0.1, 1) };
+    });
+  };
+}
+/** Doblaje de la melodía a la octava (celesta en la tienda). */
+function doubling(inst, oct = 12, vel = 0.4) {
+  return (pos, st, rng) => melodyFor(pos, rng, { form: 'play' }).filter((e) => e.d <= 2.5 || e.s % 4 === 0).map((e) => ({ i: inst, n: e.n + oct, s: e.s, d: Math.min(e.d, 1), v: vel }));
+}
+/** Respuestas del acompañamiento en los huecos de la melodía. */
+function fills(inst, { p = 0.6, lo = 62, hi = 81, vel = 0.5 } = {}) {
+  return (pos, st, rng) => {
+    if (pos.cyc === 0 && pos.sec !== 'B') return [];
+    const g = gapAt(pos);
+    if (g === null || rng() > p) return [];
+    return fillLick(pos, rng, g, lo, hi).map((e) => ({ ...e, i: inst, v: e.v * vel / 0.5 }));
+  };
 }
 
-const blackjack = {
-  name: 'blackjack', trim: 0.72, swing16: 0, swing8: 0.28,
-  mix: {
-    kick: { lv: 0.536, lp: 20000, hp: 20, rev: 0, room: 0.03, dly: 0 },
-    perc: { lv: 0.699, lp: 10500, hp: 200, rev: 0.02, room: 0.18, dly: 0 },
-    bass: { lv: 0.520, lp: 3800, hp: 30, rev: 0, room: 0, dly: 0 },
-    pad: { lv: 0.426, lp: 3200, hp: 120, rev: 0.4, room: 0, dly: 0 },
-    arp: { lv: 0.695, lp: 9000, hp: 180, rev: 0.25, room: 0, dly: 0.12 },
-    bell: { lv: 0.434, lp: 15000, hp: 320, rev: 0.4, room: 0, dly: 0.3 },
-    lead: { lv: 0.201, lp: 9000, hp: 220, rev: 0.3, room: 0, dly: 0.2 },
-    fx: { lv: 0.395, lp: 16000, hp: 80, rev: 0.3, room: 0.1, dly: 0 },
-  },
-  arr: (c) => {
-    if (c.cyc === 0) return c.sec === 0 ? 'kick perc bass arp pad fx' : 'kick perc bass arp pad bell lead fx';
-    if (c.cyc === 2) return c.sec === 0 ? 'perc bass arp pad bell fx' : 'kick perc bass arp pad bell lead fx';
-    return 'kick perc bass arp pad bell lead fx';
-  },
-  layers: {
-    kick() {
-      return [{ i: 'kick', s: 0, d: 2, v: 0.8, duck: 0.3 }, { i: 'kick', s: 8, d: 2, v: 0.62, duck: 0.3 },
-        { i: 'kick', s: 4, d: 1, v: 0.2, duck: 0.1 }, { i: 'kick', s: 12, d: 1, v: 0.22, duck: 0.1 }];
-    },
-    perc(c) {
-      const ev = [];
-      [[0, 0.6], [4, 0.46], [6, 0.38], [8, 0.6], [12, 0.46], [14, 0.38]].forEach(([s, v]) => ev.push({ i: 'hat', s, d: 1, v, dec: 0.09, pan: s % 8 ? 0.2 : -0.2 }));
-      for (const s of [4, 12]) ev.push({ i: 'brush', s, d: 2, v: 0.7, len: 0.2 });
-      if (c.sec === 1 || c.cyc >= 1) for (let s = 0; s < 16; s += 2) ev.push({ i: 'shaker', s, d: 1, v: s % 4 ? 0.34 : 0.2, f: 7000, pan: -0.2 });
-      if (c.sb % 2 === 1) ev.push({ i: 'rim', s: 14, d: 1, v: 0.26, f: 1500, pan: 0.3 });
-      if (c.sb === 7) ev.push({ i: 'brush', s: 13, d: 1, v: 0.5, len: 0.12 }, { i: 'brush', s: 14, d: 1, v: 0.6, len: 0.12 }, { i: 'brush', s: 15, d: 1, v: 0.7, len: 0.12 });
-      return ev;
-    },
-    bass(c) {
-      if (c.cyc === 2 && c.sec === 0) return segs(c).map((sg) => ({ i: 'bass', s: sg.s, d: sg.n - 1, n: bt(sg.ch, 'r'), v: 0.85, style: 'pluck' }));
-      return walking(c);
-    },
-    arp(c) {
-      const ev = [];
-      const rng = mulberry32(c.bar * 59 + 3);
-      const steps = c.sec === 1 || c.cyc >= 1 ? [0, 6, 10] : [0, 6];
-      steps.forEach((s, k) => {
-        const ch = half(c, s);
-        ev.push({ i: 'ep', s, d: k === 0 ? 4 : 2, notes: voicing(ch, 52, 71, { skip: [0] }), v: k === 0 ? 0.62 : 0.5, dur: k === 0 ? 0.45 : 0.25 });
-      });
-      if (rng() < 0.3) ev.push({ i: 'ep', s: 14, d: 2, notes: voicing(half(c, 14), 52, 71, { skip: [0] }), v: 0.4, dur: 0.22 });
-      return ev;
-    },
-    pad(c) {
-      return segs(c).map((sg) => ({ i: 'organ', s: sg.s, d: sg.n, notes: voicing(sg.ch, 48, 67, { skip: [0] }), v: 0.5, a: 0.05, r: 0.3, cut: 1800, dur: sg.n * STEP * 0.98 }));
-    },
-    bell(c) {
-      const ev = [];
-      if (c.sb % 4 === 3) {
-        const t = voicing(half(c, 12), 76, 96);
-        [0, 1, 2].forEach((k) => ev.push({ i: 'celesta', s: 12 + k * 1.33, d: 1, n: t[(k * 2) % t.length], v: 0.5, ring: 1.1, pan: k * 0.3 - 0.3 }));
+/* ───────────────────────── arpa / celesta / campanas ───────────────────────── */
+function harpArp({ vel = 0.45, every = 1, lo = 50 } = {}) {
+  return (pos, st, rng) => {
+    if (pos.bar % every) return [];
+    const ev = [];
+    const [c1, c2] = pos.chords;
+    const halves = same(c1, c2) ? [[0, 8, c1]] : [[0, 4, c1], [4, 4, c2]];
+    for (const [s0, len, ch] of halves) {
+      const tones = [...new Set([0, 7, ...ch.iv.slice(1)].map((i) => (ch.root + i) % 12))];
+      const notes = [];
+      for (let m = lo; m <= lo + 26 && notes.length < 9; m++) if (tones.includes(m % 12)) notes.push(m);
+      const up = (pos.bar + s0) % 2 === 0;
+      const seq = up ? notes : [...notes].reverse();
+      for (let k = 0; k < len; k++) ev.push({ i: 'harp', n: seq[k % seq.length], s: s0 + k, d: 6, v: vel * (k === 0 ? 1.1 : 0.85) + rng() * 0.08 });
+    }
+    return ev;
+  };
+}
+function harpRoll({ vel = 0.4 } = {}) {
+  return (pos, st, rng) => {
+    if (pos.sb % 4 !== 0) return [];
+    const ch = pos.chords[0];
+    const v = spread(ch, null, 45, 79);
+    return [...v, v[v.length - 1] + 12].map((n, k) => ({ i: 'harp', n, s: k * 0.18, d: 8, v: vel + rng() * 0.08 }));
+  };
+}
+function sparkle({ vel = 0.32, every = [3, 7] } = {}) {
+  return (pos, st, rng) => {
+    if (!every.includes(pos.sb) || rng() < 0.25) return [];
+    const ch = chordAt(pos, 5);
+    const tens = [2, 9, 14].map((i) => (ch.root + i) % 12).filter((pc) => scaleNotes(ch, 0, 11).includes(pc) || true);
+    const ev = [];
+    let n = nearestPc(tens[0], 88);
+    for (let k = 0; k < 4; k++) { ev.push({ i: 'celesta', n, s: 4 + k * 0.67, d: 2, v: vel * (1 - k * 0.12), o: { ring: true } }); n = nearestPc(tens[(k + 1) % tens.length], n + 4, 84, 96); }
+    return ev;
+  };
+}
+function bellLow({ vel = 0.4 } = {}) {
+  return (pos) => (pos.sb === 0 && (pos.sec === 'A1' || pos.sec === 'B') ? [{ i: 'bell', n: nearestPc(pos.chords[0].root, 62, 57, 68), s: 0, d: 8, v: vel }] : []);
+}
+
+/* ───────────────────────── batería ───────────────────────── */
+function drums(style) {
+  return (pos, st, rng) => {
+    const ev = [];
+    const add = (i, s, v, o) => ev.push({ i, s, d: 1, v: clamp(v + (rng() - 0.5) * 0.07, 0.05, 1), o });
+    const fill = pos.sb === 7;
+    const bigFill = fill && (pos.sec === 'A2' || pos.sec === 'A3');
+    const ridePat = (skipP = 0.85) => {
+      for (const [s, v] of [[0, 0.6], [2, 0.72], [4, 0.6], [6, 0.74]]) add('ride', s, v);
+      for (const s of [3, 7]) if (rng() < skipP) add('ride', s, 0.48);
+      if (rng() < 0.12) add('ride', 5, 0.42);
+    };
+    if (style === 'brush') {
+      for (let b = 0; b < 4; b++) add('swish', b * 2, 0.5, { len: 0.6, pan: b % 2 ? 0.2 : -0.2 });
+      ridePat();
+      add('hat', 2, 0.55); add('hat', 6, 0.58);
+      for (let b = 0; b < 4; b++) add('kick', b * 2, 0.28);
+      if (!fill) { add('tap', 2, 0.6); add('tap', 6, 0.64); if (rng() < 0.5) add('tap', 1 + 2 * Math.floor(rng() * 3) + 0.33, 0.3); }
+      else {
+        add('tap', 2, 0.6);
+        const tr = bigFill ? [4, 4.67, 5.33, 6, 6.67, 7.33] : [5.33, 6, 6.67, 7.33];
+        tr.forEach((s, k) => add('tap', s, 0.4 + k * 0.06));
+        add('kick', 7.33, 0.55);
       }
-      if (c.sb === 0) ev.push({ i: 'bell', s: 0, d: 4, n: voicing(c.ch[0], 84, 100).pop(), v: 0.4, ring: 2.2, pan: 0.3 });
-      return ev;
+      if (pos.sb === 0 && pos.sec !== 'A2') add('bell', 0, 0.5);
+    } else if (style === 'lounge') {
+      add('swish', 0, 0.42, { len: 1 }); add('swish', 4, 0.42, { len: 1 });
+      for (const s of [0, 2, 4, 6]) add('ride', s, s % 4 ? 0.62 : 0.55);
+      if (rng() < 0.7) add('ride', 7, 0.42);
+      add('hat', 2, 0.5); add('hat', 6, 0.5);
+      add('kick', 0, 0.48); add('kick', 3, 0.3);
+      if (!fill) add('rim', 6, 0.5);
+      else { add('rim', 5, 0.42); add('tap', 6, 0.5); add('tap', 6.67, 0.45); add('tap', 7.33, 0.55); }
+    } else if (style === 'snap') {
+      ridePat(0.95);
+      add('snap', 2, 0.6, { pan: 0.42 }); add('snap', 6, 0.64, { pan: -0.38 });
+      for (let s = 0; s < 8; s++) add('shaker', s, s % 2 ? 0.48 : 0.3);
+      add('hat', 2, 0.48); add('hat', 6, 0.48);
+      add('kick', 0, 0.42); add('kick', 4, 0.36);
+      if (fill) { add('tap', 5.33, 0.45); add('tap', 6, 0.5); add('tap', 6.67, 0.55); add('tap', 7.33, 0.62); }
+    } else if (style === 'half') {
+      for (const s of [0, 2, 4, 6]) add('ride', s, 0.48);
+      if (rng() < 0.4) add('ride', 7, 0.35);
+      if (pos.bar % 2 === 0) add('bell', 0, 0.42);
+      add('swish', 0, 0.3, { len: 1 }); add('swish', 4, 0.3, { len: 1 });
+      add('kick', 0, 0.55); if (rng() < 0.6) add('kick', 5, 0.3);
+      add('hat', 2, 0.38); add('hat', 6, 0.38);
+      if (!fill) add('rim', 4, 0.55);
+      else { add('rim', 4, 0.5); add('tom', 6, 0.4); add('tom', 7, 0.5); }
+    } else if (style === 'air') {
+      if (pos.bar % 2 === 0) add('swish', 0, 0.28, { len: 1 });
+      if (pos.sb === 0) add('bell', 0, 0.3);
+    }
+    if (ev.some((e) => e.i === 'kick')) st.kicks = ev.filter((e) => e.i === 'kick').map((e) => e.s);
+    return ev;
+  };
+}
+
+/* ───────────────────────── escenas ─────────────────────────
+   part: { gen, lv (nivel del bus), lp (filtro del bus, Hz), hall, plate (envíos), human: { jit s, lay s } } */
+const P = (gen, lv, lp = 18000, hall = 0.15, plate = 0.08, human = {}) => ({ gen, lv, lp, hall, plate, human });
+
+export const SCENES = {
+  login: {
+    swing: { ride: 0.5, mel: 0.5 }, bright: -2.5, gain: 1.0, label: 'íntimo',
+    parts: {
+      pad: P(pad('pad', { vel: 0.75, lo: 50, hi: 74, att: 1.8 }), 0.85, 950, 0.5, 0.05),
+      bass: P(bass('far'), 0.55, 900, 0.25, 0, { jit: 0.012 }),
+      lead: P(lead('celesta', { form: 'skeleton', vel: 0.62 }), 0.8, 9000, 0.55, 0.15, { jit: 0.018, lay: 0.02 }),
+      keys: P(harpRoll({ vel: 0.32 }), 0.55, 5200, 0.55, 0.1, { jit: 0.01 }),
+      color: P(bellLow({ vel: 0.3 }), 0.4, 6000, 0.7, 0),
     },
-    lead(c) {
-      if (c.cyc === 2 && c.sec === 0) return [];
-      const hk = toEighths(hookBar(c.cyc, c.sec, c.sb));
-      return melody(c, scaleVel(hk, c.cyc === 0 ? 0.7 : 0.82), 'lead', { timbre: 'oboe' });
+  },
+  menu: {
+    swing: { ride: 0.62, mel: 0.58 }, bright: 0, gain: 1.0, label: 'lounge místico',
+    parts: {
+      pad: P(pad('pad', { vel: 0.6 }), 0.45, 1700, 0.4, 0.05),
+      bass: P((pos, st, rng) => (pos.sec === 'B' ? bass('walk', { skip: 0.12 }) : bass('two', { skip: 0.2 }))(pos, st, rng), 1, 18000, 0.08, 0, { lay: -0.004 }),
+      comp: P(comp('lounge', { vel: 0.5 }), 0.75, 9000, 0.15, 0.22, { jit: 0.006 }),
+      lead: P(lead('vibes', { vel: 0.8 }), 1, 18000, 0.28, 0.14, { lay: 0.012 }),
+      lead2: P(lead('celesta', { role: 'lead2', vel: 0.7 }), 0.75, 18000, 0.3, 0.15),
+      drums: P(drums('lounge'), 0.8, 18000, 0.1, 0.08),
+      color: P(sparkle({ vel: 0.3 }), 0.5, 18000, 0.45, 0.2),
     },
-    fx(c) {
-      const ev = [];
-      if (c.sb === 7) ev.push({ i: 'swell', s: 8, d: 8, dur: 8 * STEP, from: 500, to: 8000, v: 0.4 });
-      if (c.bb === 0 && c.cyc >= 1) ev.push({ i: 'crash', s: 0, d: 4, v: 0.4, len: 1.4 });
-      return ev;
+  },
+  tienda: {
+    swing: { ride: 0.64, mel: 0.62 }, bright: 2.5, gain: 1.0, label: 'juguetón',
+    parts: {
+      bass: P(bass('walk', { skip: 0.3 }), 1, 18000, 0.06, 0, { lay: -0.005 }),
+      comp: P(comp('charleston', { lo: 55, hi: 77, vel: 0.52 }), 0.7, 12000, 0.08, 0.2, { jit: 0.005 }),
+      lead: P(lead('vibes', { form: 'play', vel: 0.86 }), 1, 18000, 0.18, 0.18, { lay: 0.006 }),
+      lead2: P(lead('rhodes', { role: 'lead2', vel: 0.75 }), 0.8, 18000, 0.15, 0.15),
+      keys: P(doubling('celesta', 12, 0.42), 0.6, 18000, 0.2, 0.2),
+      drums: P(drums('snap'), 0.85, 18000, 0.06, 0.08),
+    },
+  },
+  coleccion: {
+    swing: { ride: 0.5, mel: 0.5 }, bright: 0.5, gain: 1.0, label: 'ambiental',
+    parts: {
+      pad: P(pad('pad', { vel: 0.75, lo: 50, hi: 79, att: 1.6 }), 0.8, 2300, 0.6, 0.08),
+      bass: P(bass('far'), 0.5, 1000, 0.25, 0, { jit: 0.01 }),
+      keys: P(harpArp({ vel: 0.42 }), 0.85, 18000, 0.5, 0.1, { jit: 0.008 }),
+      lead: P(lead('celesta', { form: 'skeleton', vel: 0.6 }), 0.7, 18000, 0.55, 0.15, { jit: 0.015, lay: 0.015 }),
+      color: P(bellLow({ vel: 0.35 }), 0.45, 8000, 0.7, 0),
+      drums: P(drums('air'), 0.5, 18000, 0.4, 0.05),
+    },
+  },
+  blackjack: {
+    swing: { ride: 0.66, mel: 0.62 }, bright: 0.5, gain: 1.0, label: 'jazz noir',
+    parts: {
+      pad: P(pad('pad', { vel: 0.5 }), 0.3, 1100, 0.35, 0.05),
+      bass: P(bass('walk', { skip: 0.18 }), 1, 18000, 0.06, 0, { lay: -0.004 }),
+      comp: P(comp('charleston', { vel: 0.55 }), 0.75, 9000, 0.1, 0.2, { jit: 0.006 }),
+      lead: P(lead('horn', { vel: 0.78, oct: 0 }), 1, 18000, 0.22, 0.18, { lay: 0.016, jit: 0.007 }),
+      lead2: P(lead('vibes', { role: 'lead2', vel: 0.78 }), 0.85, 18000, 0.25, 0.15),
+      color: P(fills('vibes', { p: 0.55, vel: 0.45 }), 0.7, 18000, 0.25, 0.15),
+      drums: P(drums('brush'), 0.9, 18000, 0.08, 0.1),
+    },
+  },
+  holdem: {
+    swing: { ride: 0.62, mel: 0.6 }, bright: -1.5, gain: 1.0, label: 'cool jazz sigiloso',
+    parts: {
+      pad: P(pad('organ', { vel: 0.55, lo: 50, hi: 70 }), 0.5, 2400, 0.35, 0.05),
+      bass: P(bass('pedal'), 1, 18000, 0.08, 0, { lay: -0.002 }),
+      comp: P(comp('sparse', { vel: 0.46, lo: 52, hi: 72 }), 0.7, 7000, 0.15, 0.2, { jit: 0.008 }),
+      lead: P(lead('clar', { form: 'frag', oct: -12, vel: 0.72 }), 0.95, 18000, 0.3, 0.12, { lay: 0.02, jit: 0.01 }),
+      lead2: P(lead('vibes', { role: 'lead2', vel: 0.62 }), 0.75, 18000, 0.35, 0.15),
+      color: P((pos, st, rng) => [...bellLow({ vel: 0.33 })(pos, st, rng), ...sparkle({ vel: 0.22, every: [7] })(pos, st, rng)], 0.5, 18000, 0.6, 0.1),
+      drums: P(drums('half'), 0.8, 18000, 0.1, 0.08),
     },
   },
 };
-
-/* ───────── HOLD'EM (tenso, lento, sigiloso: medio tiempo) ───────── */
-const holdem = {
-  name: 'holdem', trim: 0.8, swing16: 0, swing8: 0,
-  mix: {
-    kick: { lv: 0.367, lp: 400, hp: 20, rev: 0, room: 0.05, dly: 0 },
-    perc: { lv: 1.103, lp: 9000, hp: 400, rev: 0.12, room: 0.25, dly: 0 },
-    bass: { lv: 0.197, lp: 700, hp: 28, rev: 0.05, room: 0, dly: 0 },
-    pad: { lv: 0.264, lp: 2400, hp: 100, rev: 0.6, room: 0, dly: 0 },
-    arp: { lv: 0.455, lp: 9000, hp: 400, rev: 0.6, room: 0, dly: 0.4 },
-    bell: { lv: 0, lp: 12000, hp: 300, rev: 0.5, room: 0, dly: 0.3 },
-    lead: { lv: 0.171, lp: 3600, hp: 200, rev: 0.7, room: 0, dly: 0.3 },
-    fx: { lv: 0.269, lp: 9000, hp: 60, rev: 0.5, room: 0.1, dly: 0 },
-  },
-  arr: (c) => (c.cyc === 0 && c.sec === 0 ? 'kick perc bass pad fx' : c.cyc === 2 ? 'kick perc bass pad arp lead fx' : 'kick perc bass pad arp lead fx'),
-  layers: {
-    kick(c) {
-      const ev = [{ i: 'kick', s: 0, d: 2, v: 0.95, style: 'heart', duck: 0.35 }, { i: 'kick', s: 3, d: 2, v: 0.6, style: 'heart', duck: 0.2 }];
-      if (c.cyc >= 1 || c.sec === 1) ev.push({ i: 'kick', s: 8, d: 2, v: 0.6, style: 'heart', duck: 0.2 }, { i: 'kick', s: 11, d: 2, v: 0.4, style: 'heart', duck: 0.12 });
-      return ev;
-    },
-    perc(c) {
-      const ev = [];
-      [0, 4, 8, 12].forEach((s, k) => ev.push({ i: 'rim', s, d: 1, v: k % 2 ? 0.2 : 0.3, f: k % 2 ? 1450 : 1900, dec: 0.03, pan: k % 2 ? 0.45 : -0.45 }));
-      if (c.sb % 4 === 3) ev.push({ i: 'brush', s: 13, d: 2, v: 0.5, len: 0.4 });
-      if (c.sb === 7) ev.push({ i: 'timp', s: 12, d: 4, n: 38, v: 0.7, ring: 1.4 }, { i: 'timp', s: 14, d: 2, n: 38, v: 0.5, ring: 1.2 });
-      else if (c.sb === 3) ev.push({ i: 'timp', s: 8, d: 4, n: 45, v: 0.5, ring: 1.2 });
-      return ev;
-    },
-    bass(c) {
-      return segs(c).map((sg) => ({ i: 'bass', s: sg.s, d: sg.n - 1.5, n: bt(sg.ch, 'r'), v: 0.85, style: 'sub' }));
-    },
-    pad(c) {
-      const ev = [];
-      for (const sg of segs(c)) {
-        const dur = sg.n * STEP + 0.4;
-        ev.push({ i: 'pad', s: sg.s, d: sg.n, notes: voicing(sg.ch, 45, 67, { skip: [] }), v: 0.62, a: 1.1, r: 2, cut: 1000 + c.sb * 80, rate: 0.03, dur });
-        if (c.sb < 2 || c.sb === 7) ev.push({ i: 'choir', s: sg.s, d: sg.n, notes: [rootMidi(sg.ch, 57) + 1, rootMidi(sg.ch, 57) + 7], v: 0.3, a: 1.4, r: 2, vowel: 'o', dur });
-      }
-      return ev;
-    },
-    arp(c) {
-      const ev = [];
-      if (c.sb % 2 === 0) {
-        const t = voicing(half(c, 0), 69, 93);
-        ev.push({ i: 'bell', s: 0, d: 8, n: t[t.length - 1], v: 0.42, ring: 3.6, index: 1.2, ratio: 3.5, pan: 0.4 });
-        ev.push({ i: 'bell', s: 11, d: 4, n: t[Math.max(0, t.length - 3)], v: 0.3, ring: 3, index: 1.1, pan: -0.4 });
-      }
-      return ev;
-    },
-    lead(c) {
-      if (c.sb % 4 < 2) return [];
-      return melody(c, scaleVel(transpose(skeleton(hookBar(c.cyc, c.sec, c.sb), 4, 1.5), -12), 0.7), 'lead', { timbre: 'theremin' });
-    },
-    fx(c) {
-      const ev = [];
-      if (c.sb === 7) ev.push({ i: 'swell', s: 4, d: 12, dur: 12 * STEP, from: 180, to: 2600, v: 0.55, q: 1.1 });
-      if (c.bb === 0 && c.cyc >= 1) ev.push({ i: 'boom', s: 0, d: 16, v: 0.55, ring: 2 });
-      if (c.sb === 0) ev.push({ i: 'swell', s: 0, d: 16, dur: 16 * STEP, from: 900, to: 220, v: 0.3, down: true });
-      return ev;
-    },
-  },
-};
-
-export const SCENES = { menu, login, tienda, coleccion, blackjack, holdem };
 export const SCENE_NAMES = Object.keys(SCENES);
-export const LAYER_NAMES = ['kick', 'perc', 'bass', 'pad', 'arp', 'bell', 'lead', 'fx'];
+export const PART_NAMES = ['pad', 'bass', 'comp', 'keys', 'lead', 'lead2', 'color', 'drums'];
+export const LAYER_NAMES = PART_NAMES;
 
 /** Ruta del router → escena. */
 export function sceneForRoute(info) {
@@ -508,7 +332,7 @@ export function sceneForRoute(info) {
     case 'login': return 'login';
     case 'shop': return 'tienda';
     case 'collection': return 'coleccion';
-    case 'table': return 'blackjack';
+    case 'table': return info?.params?.mode === 'holdem' ? 'holdem' : 'blackjack';
     case 'offline': return info?.params?.mode === 'holdem' ? 'holdem' : 'blackjack';
     default: return 'menu';
   }

@@ -6,6 +6,7 @@ import { q, tx, addXp } from './db.js';
 import { HttpError } from './http.js';
 import * as ws from './ws.js';
 import { ARCANA } from '../shared/arcana.js';
+import { REVEALS, normReveal } from '../shared/engine/cards.js';
 import { loadoutWithLevels } from './shop.js';
 import { toPublic, userById, cleanText } from './users.js';
 
@@ -76,7 +77,7 @@ const seatCount = (room) => room.seats.size + room.botIds.size;
 export function summary(room, { withCode = false } = {}) {
   const s = {
     id: room.id, name: room.name, mode: room.mode, private: room.private,
-    players: seatCount(room), maxPlayers: room.maxPlayers, stakes: room.stakes,
+    players: seatCount(room), maxPlayers: room.maxPlayers, stakes: room.stakes, reveal: room.reveal,
   };
   if (withCode) s.code = room.code;
   return s;
@@ -106,6 +107,8 @@ export async function createRoom(user, opts) {
   if (!Number.isInteger(maxPlayers) || maxPlayers < lo || maxPlayers > hi) throw new HttpError(400, `Jugadores: entre ${lo} y ${hi}`);
   if (o.private !== undefined && typeof o.private !== 'boolean') throw new HttpError(400, 'Dato "private" no válido');
   if (o.bots !== undefined && typeof o.bots !== 'boolean') throw new HttpError(400, 'Dato "bots" no válido');
+  if (o.reveal != null && !REVEALS.includes(o.reveal)) throw new HttpError(400, 'Cartas visibles no válidas (none, one o all)');
+  const reveal = normReveal(mode, o.reveal);
   const code = genCode();
   const name = typeof o.name === 'string' ? cleanText(o.name).slice(0, 32) : '';
   if (rooms.size >= MAX_ROOMS) throw new HttpError(503, 'Demasiadas salas abiertas. Inténtalo más tarde.');
@@ -114,8 +117,8 @@ export async function createRoom(user, opts) {
   if (mine >= MAX_ROOMS_PER_USER) throw new HttpError(429, 'Ya tienes demasiadas salas abiertas');
   const room = {
     id: randomBytes(6).toString('hex'), code, name: name || `Mesa ${code}`, mode, private: !!o.private,
-    maxPlayers, stakes: o.stakes, bots: o.bots === true,
-    creatorId: user.id, createdAt: Date.now(), config: { ...STAKES[mode][o.stakes] },
+    maxPlayers, stakes: o.stakes, bots: o.bots === true, reveal,
+    creatorId: user.id, createdAt: Date.now(), config: { ...STAKES[mode][o.stakes], reveal },
     engine: await getEngine(mode), state: null,
     seats: new Map(), botIds: new Map(), botSeq: 0,
     inHand: false, handEnded: false, waiting: false, timer: null, turn: null, handHumans: new Set(), stuck: 0, closed: false,

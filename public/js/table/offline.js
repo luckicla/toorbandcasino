@@ -10,6 +10,7 @@ export const MYSTIC_NAMES = [
 export const ARCANA_IDS = ['fool', 'magician', 'high_priestess', 'empress', 'emperor', 'hierophant', 'lovers', 'chariot', 'strength', 'hermit', 'wheel', 'justice', 'hanged_man', 'death', 'temperance', 'devil', 'tower', 'star', 'moon', 'sun', 'judgement', 'world'];
 export const DEFAULT_LOADOUT = ['fool', 'magician', 'star'];
 export const YOU = 'you';
+export const DEFAULT_REVEAL = { blackjack: 'all', holdem: 'none' };
 export const PRACTICE_CHIPS = 1000;
 
 export const CONFIG = {
@@ -80,7 +81,7 @@ export function createOfflineController(o) {
     players.push(b); roster.set(b.id, b);
   }
 
-  let st = engine.createGame({ players: players.map((p) => ({ ...p })), config: { ...CONFIG[mode] }, seed: Math.floor(rng() * 2 ** 31) });
+  let st = engine.createGame({ players: players.map((p) => ({ ...p })), config: { ...CONFIG[mode], reveal: ['none', 'one', 'all'].includes(o.reveal) ? o.reveal : DEFAULT_REVEAL[mode] }, seed: Math.floor(rng() * 2 ** 31) });
   let dead = false, timer = null, deadline = null, turnKey = null, idle = 0, errs = 0, handNo = 0, started = false;
   const clear = () => { if (timer != null) T.clearTimeout(timer); timer = null; };
 

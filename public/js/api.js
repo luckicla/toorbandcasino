@@ -76,6 +76,10 @@ export const A = {
   open: (packId) => post('api/shop/open', { packId }),
   buyDeck: (deckId) => post('api/shop/deck', { deckId }),
   setDeck: (id, exotic = false) => put('api/deck', { id, exotic: !!exotic }),
+  buyCosmetic: (id) => post('api/shop/cosmetic', { id }),
+  openMirror: () => post('api/shop/open', { packId: 'mirror' }),
+  /** c = {frame,portrait,banner,title} (ids o null). Devuelve {profileCosmetics}. */
+  setCosmetics: (c) => put('api/profile/cosmetics', { frame: c?.frame ?? null, portrait: c?.portrait ?? null, banner: c?.banner ?? null, title: c?.title ?? null }),
   collection: () => get('api/collection'),
   upgrade: (id) => post('api/collection/upgrade', { id }),
   craft: (id) => post('api/collection/craft', { id }),

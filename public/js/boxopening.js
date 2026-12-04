@@ -5,6 +5,7 @@ import { h, sleep, clamp, reducedMotion } from './ui.js';
 import { deckBox3D } from './deckui.js';
 import { loadDecks, deckName, DECK_BOX_EXOTIC_ODDS, pct } from './decks.js';
 import { music } from './audio/music.js';
+import { rayTexture } from './openfx.js';
 
 const SHARD_COLORS = ['#ffe9a8', '#ffffff', '#e8c56d', '#ff8a5a', '#fff3c4'];
 
@@ -42,7 +43,10 @@ function scene({ deckId, exotic, fromPack, isNew, dust, onEquip }) {
     const P = bx.parts;
     const pose = h('div.bxo-pose', bx.el);
     const stage = h('div.bxo-stage', pose);
-    const glow = h('div.bxo-glow'), rays = h('div.bxo-rays'), rays2 = h('div.bxo-rays.b'), beam = h('div.bxo-beam');
+    // rayos: texturas pre-renderizadas (sin repeating-conic-gradient + mask sobre una capa de 170vmax)
+    const texA = rayTexture({ color: '#ffd678', alpha: 0.55, wedge: 2, period: 10, hold: 0.09, end: 0.9, size: 640 });
+    const texB = rayTexture({ color: '#ff7846', alpha: 0.45, from: 5, wedge: 1, period: 15, hold: 0.09, end: 0.9, size: 640 });
+    const glow = h('div.bxo-glow'), rays = h('div.bxo-rays', { style: { '--tex': texA } }), rays2 = h('div.bxo-rays.b', { style: { '--tex': texB } }), beam = h('div.bxo-beam');
     const fxBox = h('div.bxo-fx');
     const embers = h('div.ep-embers', { hidden: true });
     if (!reduce) {
@@ -115,7 +119,6 @@ function scene({ deckId, exotic, fromPack, isNew, dust, onEquip }) {
 
       // anticipación: el precinto brilla y la caja vibra
       kicker.textContent = morph ? 'El precinto vibra de un modo extraño…' : 'El precinto se resiste…';
-      if (startExo) music.stinger('exotica', { delay: 0.28 });
       P.seal?.classList.add('glow');
       A(glow, [{ opacity: glow.style.opacity || 0, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.2)' }], { duration: 1300, easing: 'ease-in' });
       if (morph) { A(rays, [{ opacity: 0 }, { opacity: 0.75 }], { duration: 1300 }); }
@@ -140,7 +143,7 @@ function scene({ deckId, exotic, fromPack, isNew, dust, onEquip }) {
       // giro dramático + transformación en exótica
       if (morph) {
         kicker.textContent = '¡Esa caja no es normal!';
-        music.stinger('exotica');
+        music.stinger('cajaexotica'); // el golpe cae con el destello (≈1,2 s)
         const spinEl = bx.el.querySelector('.bx3d-spin');
         A(pose, [{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-5vh) scale(1.16)' }], { duration: 2300, easing: 'ease-in-out' });
         A(rays, [{ opacity: 0.75 }, { opacity: 1 }], { duration: 2000 });
@@ -157,14 +160,14 @@ function scene({ deckId, exotic, fromPack, isNew, dust, onEquip }) {
         spinEl.getAnimations().forEach((a) => a.cancel()); spinEl.style.transform = '';
         kicker.textContent = '';
         title.textContent = 'Baraja exótica';
-        A(exoBanner, [{ opacity: 0, transform: 'scale(3.2)', filter: 'blur(12px)' }, { opacity: 1, transform: 'scale(1)', filter: 'blur(0)' }], { duration: 650, easing: 'cubic-bezier(.2,1.3,.4,1)' });
+        A(exoBanner, [{ opacity: 0, transform: 'scale(3.2)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 650, easing: 'cubic-bezier(.2,1.3,.4,1)' });
         shake(overlay, 5, 420);
         await wait(1100);
         A(pose, [{ transform: 'translateY(-5vh) scale(1.16)' }, { transform: 'translateY(0) scale(1)' }], { duration: 600, easing: 'ease-in-out' });
       } else if (startExo) {
         flashOn(0.85, 1100); embers.hidden = false;
         shards(innerWidth / 2, innerHeight * 0.5, 30, 1.3);
-        A(exoBanner, [{ opacity: 0, transform: 'scale(3)', filter: 'blur(12px)' }, { opacity: 1, transform: 'scale(1)', filter: 'blur(0)' }], { duration: 650, easing: 'cubic-bezier(.2,1.3,.4,1)' });
+        A(exoBanner, [{ opacity: 0, transform: 'scale(3)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 650, easing: 'cubic-bezier(.2,1.3,.4,1)' });
         await wait(900);
       }
 

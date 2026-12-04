@@ -1,5 +1,8 @@
 // Tooltip rico de arcanos por delegación global (se instala solo al importarse; ui.js lo importa).
-//   · Ratón: pasar 250 ms → aparece; salir → se va; clic (en un elemento no interactivo) o Mayús+clic → se fija.
+//   · Ratón: pasar ~200 ms por una carta → aparece; pasar a otra carta la cambia al instante; salir de la carta
+//     (sin entrar en la ficha) → se va; clic (en un elemento no interactivo) o Mayús+clic → se fija; otro clic o Esc → se quita.
+//     Sin fichas «huérfanas»: se cancela la apertura pendiente al salir, y un vigilante cierra la ficha si la carta
+//     se elimina/re-renderiza bajo el puntero, si el ratón ya no está encima, al hacer scroll o al perder el foco.
 //   · Teclado: foco en la carta → aparece; «?» la fija; Esc cierra.
 //   · Táctil: pulsación larga de 350 ms (el menú contextual usa 500 ms) o toque en una insignia «?» (.tbc-q).
 // Detecta cartas por [data-arcana] o, si no existe, por un <svg role="img" aria-label="Nombre del arcano"> (arcanaSVG),
@@ -8,16 +11,20 @@
 // Modo: clase tbl-blackjack / tbl-holdem del ancestro, o [data-mode].
 import { ARCANA } from '../shared/arcana.js';
 
-const DELAY = 250, HIDE_DELAY = 160, LONG_PRESS = 350, MOVE_TOL = 10;
+const DELAY = 200, HIDE_DELAY = 120, WATCH_MS = 160, LONG_PRESS = 350, MOVE_TOL = 10;
 const CSS_HREF = new URL('../css/explain.css', import.meta.url).href;
 const NAME2ID = new Map(ARCANA.map((a) => [a.name, a.id]));
 const IDS = new Set(ARCANA.map((a) => a.id));
 const ROMAN2N = { I: 1, II: 2, III: 3 };
 
 let tipEl = null, cur = null, showT = 0, hideT = 0, lib = null, cssP = null;
+let gen = 0, pendingEl = null, watchT = 0; // gen: invalida aperturas asíncronas; pendingEl: carta con apertura en espera
 let swallowNext = false, lpTimer = 0, lpStart = null, lastLP = 0;
 let levels = null, levelsAt = 0, levelsBusy = false;
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+// Móvil táctil: la ficha fijada es una hoja inferior (CSS .xtip.sheet) con las acciones del menú contextual (mismo MQ que css/mobile-shop.css)
+const SHEET_MQ = '(pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px)';
+const sheetMode = () => !!window.matchMedia?.(SHEET_MQ).matches;
 
 /* ── carga perezosa ── */
 function ensureCss() {
@@ -134,17 +141,23 @@ function place(a) {
   tip.dataset.side = side;
 }
 
-async function open(a, { pinned = false, force = false } = {}) {
-  clearTimeout(showT); clearTimeout(hideT);
+async function open(a, { pinned = false, force = false, src = 'mouse' } = {}) {
+  clearTimeout(showT); clearTimeout(hideT); pendingEl = null;
   if (!force && cur && cur.el === a.el && cur.pinned === pinned && tipEl?.classList.contains('on')) return;
+  const my = ++gen;
   const lb = await ensureLib();
-  if (cur?.el && cur.el !== a.el) cur.el.removeAttribute?.('aria-describedby');
+  // Mientras se cargaba el módulo el ratón pudo salir, o la carta desaparecer: no abrir fichas huérfanas.
+  if (my !== gen || !a.el.isConnected) return;
+  if (!pinned && src === 'mouse' && !hoverOk(a.el)) return;
+  if (cur?.el && cur.el !== a.el) { cur.el.removeAttribute?.('aria-describedby'); cur.el.removeAttribute?.('data-tip-open'); }
   const mode = modeOf(a.el);
   const level = levelOf(a.el, a.id);
   const omen = !!a.el.closest('.omen');
   const tip = build();
-  cur = { ...a, pinned };
-  tip.className = 'xtip' + (pinned ? ' pinned' : '');
+  cur = { ...a, pinned, src };
+  const sheet = pinned && sheetMode();
+  tip.className = 'xtip' + (pinned ? ' pinned' : '') + (sheet ? ' sheet' : '');
+  tip.style.transform = '';
   tip.setAttribute('role', pinned ? 'dialog' : 'tooltip');
   tip.replaceChildren();
   const body = document.createElement('div');
@@ -156,6 +169,7 @@ async function open(a, { pinned = false, force = false } = {}) {
     x.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     x.addEventListener('click', (e) => { e.stopPropagation(); hide(true); });
     tip.append(x);
+    if (sheet) { tip.prepend(sheetGrip(tip)); addActions(tip, body, a); }
   } else {
     const pin = document.createElement('button');
     pin.type = 'button'; pin.className = 'xtip-pin'; pin.title = 'Fijar (clic · Mayús+clic · tecla «?»)'; pin.setAttribute('aria-label', 'Fijar explicación');
@@ -170,12 +184,67 @@ async function open(a, { pinned = false, force = false } = {}) {
   tip.style.left = '0px'; tip.style.top = '0px';
   place(cur);
   tip.style.visibility = '';
-  if (!levelOf(a.el, a.id)) loadLevels().then(() => { if (cur && cur.el === a.el && levels?.[a.id]) open({ el: a.el, id: a.id, rectEl: a.rectEl }, { pinned: cur.pinned, force: true }); });
+  watch();
+  if (!levelOf(a.el, a.id)) loadLevels().then(() => { if (cur && cur.el === a.el && levels?.[a.id]) open({ el: a.el, id: a.id, rectEl: a.rectEl }, { pinned: cur.pinned, force: true, src: cur.src }); });
   if (pinned) tip.focus?.({ preventScroll: true });
 }
 
+/* ── vigilante anti-huérfanas ── */
+const tipHot = () => !!tipEl && tipEl.matches(':hover');
+function hoverOk(el) { try { return el.isConnected && (el.matches(':hover') || tipHot()); } catch { return true; } }
+function watch() {
+  if (watchT) return;
+  watchT = setInterval(() => {
+    if (!cur || !tipEl?.classList.contains('on')) { clearInterval(watchT); watchT = 0; return; }
+    if (!cur.el.isConnected) { hide(true); return; } // la carta se eliminó o se volvió a pintar bajo el ratón
+    if (!cur.pinned && cur.src === 'mouse' && !hoverOk(cur.el)) hide(); // el ratón ya no está sobre la carta ni sobre la ficha
+  }, WATCH_MS);
+}
+
+/** Asa de la hoja: arrastrar hacia abajo la cierra. */
+function sheetGrip(tip) {
+  const g = document.createElement('div');
+  g.className = 'xtip-grip'; g.setAttribute('aria-hidden', 'true'); g.innerHTML = '<i></i>';
+  let y0 = null, dy = 0, t0 = 0;
+  g.addEventListener('pointerdown', (e) => { y0 = e.clientY; dy = 0; t0 = performance.now(); tip.style.transition = 'none'; try { g.setPointerCapture(e.pointerId); } catch { /* sin captura */ } });
+  g.addEventListener('pointermove', (e) => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); tip.style.transform = `translateY(${dy}px)`; });
+  const end = () => {
+    if (y0 == null) return;
+    const fast = dy / Math.max(1, performance.now() - t0) > 0.6;
+    y0 = null; tip.style.transition = '';
+    if (dy > 90 || fast) hide(true); else tip.style.transform = '';
+  };
+  g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+  return g;
+}
+
+/** Acciones del menú contextual de esa carta dentro de la ficha táctil (la pulsación larga ya no abre el menú aparte). */
+async function addActions(tip, body, a) {
+  try {
+    const { contextSpecFor } = await import('./contextmenu.js');
+    const spec = await contextSpecFor(a.el);
+    if (!spec || !tip.isConnected || cur?.el !== a.el) return;
+    const items = spec.items.filter((it) => it && !it.separator && !it.heading && !it.submenu);
+    if (!items.length) return;
+    const box = document.createElement('div');
+    box.className = 'xtip-acts';
+    const h = document.createElement('div');
+    h.className = 'xtip-acts-h'; h.textContent = 'Acciones'; if (spec.subtitle) { const s = document.createElement('small'); s.textContent = spec.subtitle; h.append(s); }
+    box.append(h);
+    for (const it of items) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'xtip-act' + (it.danger ? ' danger' : ''); b.disabled = !!it.disabled;
+      const lab = document.createElement('span'); lab.textContent = it.label; b.append(lab);
+      if (it.hint) { const sm = document.createElement('small'); sm.textContent = it.hint; b.append(sm); }
+      b.addEventListener('click', async (e) => { e.stopPropagation(); hide(true); try { await it.onSelect?.(); } catch (err) { console.error('[tooltip acción]', err); } });
+      box.append(b);
+    }
+    body.after(box);
+  } catch (e) { /* sin menú: solo la ficha */ }
+}
+
 export function hide(force = false) {
-  clearTimeout(showT); clearTimeout(hideT);
+  clearTimeout(showT); clearTimeout(hideT); pendingEl = null; gen++;
   if (!cur || !tipEl) return;
   if (cur.pinned && !force) return;
   cur.el?.removeAttribute?.('aria-describedby');
@@ -183,10 +252,12 @@ export function hide(force = false) {
   const was = cur;
   cur = null;
   tipEl.classList.remove('on', 'pinned');
+  clearInterval(watchT); watchT = 0;
   if (was.pinned && was.el?.isConnected && document.activeElement && tipEl.contains(document.activeElement)) { try { was.el.focus?.({ preventScroll: true }); } catch { /* nada */ } }
 }
 const scheduleHide = () => { clearTimeout(hideT); hideT = setTimeout(() => hide(), HIDE_DELAY); };
-const scheduleShow = (a, ms = DELAY) => { clearTimeout(showT); clearTimeout(hideT); showT = setTimeout(() => open(a), ms); };
+const cancelShow = () => { clearTimeout(showT); pendingEl = null; gen++; };
+const scheduleShow = (a, ms = DELAY) => { clearTimeout(showT); clearTimeout(hideT); pendingEl = a.el; showT = setTimeout(() => open(a), ms); };
 
 /** API pública para código que quiera abrir el tooltip a mano (p. ej. insignias «?»). */
 export function showArcanaTip(el, id, opts = {}) {
@@ -215,13 +286,25 @@ export function installTooltips() {
     const t = e.target;
     if (t instanceof Element && t.closest('.xtip')) { clearTimeout(hideT); return; }
     const a = findAnchor(t);
-    if (!a) { clearTimeout(showT); if (cur && !cur.pinned) scheduleHide(); return; }
+    if (!a) { cancelShow(); if (cur && !cur.pinned) scheduleHide(); return; }
     if (cur && cur.el === a.el) { clearTimeout(hideT); return; }
-    if (cur?.pinned) return;
-    scheduleShow(a, cur ? 80 : DELAY);
+    if (cur?.pinned) { cancelShow(); return; }
+    if (cur) { cancelShow(); open(a); return; } // de una carta a otra: cambio al instante
+    scheduleShow(a);
   }, true);
 
-  document.addEventListener('pointerleave', (e) => { if (e.target === document.documentElement) { clearTimeout(showT); if (cur && !cur.pinned) scheduleHide(); } }, true);
+  // Salir de la carta: cancela la apertura pendiente y programa el cierre (salvo que el puntero pase a la ficha o a otra parte de la carta).
+  document.addEventListener('pointerout', (e) => {
+    if (!fine(e)) return;
+    const from = e.target, to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+    if (!(from instanceof Element)) return;
+    if (pendingEl && pendingEl.contains(from) && !(to && pendingEl.contains(to))) cancelShow();
+    if (cur && !cur.pinned && cur.el.contains(from) && !(to && (cur.el.contains(to) || to.closest('.xtip')))) scheduleHide();
+  }, true);
+
+  document.addEventListener('pointerleave', (e) => { if (e.target === document.documentElement) { cancelShow(); if (cur && !cur.pinned) scheduleHide(); } }, true);
+  window.addEventListener('blur', () => { cancelShow(); if (cur && !cur.pinned && cur.src === 'mouse') hide(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelShow(); if (cur && !cur.pinned) hide(); } });
 
   // Teclado (los oyentes de captura van en window: corren antes que los de document, p. ej. contextmenu.js)
   document.addEventListener('focusin', (e) => {
@@ -229,12 +312,12 @@ export function installTooltips() {
     if (!(t instanceof Element) || t.closest('.xtip')) return;
     if (!t.matches(':focus-visible')) return;
     const a = findAnchor(t);
-    if (a) scheduleShow(a, 150); else if (cur && !cur.pinned) scheduleHide();
+    if (a) { clearTimeout(showT); clearTimeout(hideT); pendingEl = a.el; showT = setTimeout(() => open(a, { src: 'kb' }), 150); } else if (cur && !cur.pinned) scheduleHide();
   });
   document.addEventListener('focusout', (e) => { if (cur && !cur.pinned && cur.el.contains(e.target)) { clearTimeout(showT); scheduleHide(); } });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && cur) { hide(true); return; }
-    if ((e.key === '?' || (e.key === '/' && e.shiftKey)) && cur && !cur.pinned && !e.ctrlKey && !e.metaKey) { e.preventDefault(); open({ ...cur }, { pinned: true }); }
+    if ((e.key === '?' || (e.key === '/' && e.shiftKey)) && cur && !cur.pinned && !e.ctrlKey && !e.metaKey) { e.preventDefault(); open({ ...cur }, { pinned: true, src: cur.src }); }
   }, true);
 
   // Clic: insignias, Mayús+clic y fijado; clic fuera cierra lo fijado
@@ -254,7 +337,11 @@ export function installTooltips() {
     const a = findAnchor(t);
     if (a && e.shiftKey) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); open(a, { pinned: true }); return; }
     if (a && !interactive(t) && cur && cur.el === a.el && !cur.pinned) { open(a, { pinned: true }); return; }
-    if (cur?.pinned) hide(true);
+    if (cur?.pinned) {
+      const was = cur;
+      hide(true);
+      if (a && a.el === was.el && !interactive(t) && fine(e) && e.pointerType !== '') open(a); // desfijar: sigue visible mientras el ratón esté encima
+    }
   }, true);
 
   // Táctil: pulsación larga
@@ -293,7 +380,10 @@ export function installTooltips() {
   }, true);
 
   window.addEventListener('resize', () => { if (cur) place(cur); });
-  window.addEventListener('scroll', (e) => { if (!cur || (e.target instanceof Element && e.target.closest('.xtip'))) return; if (!cur.el.isConnected) hide(true); else place(cur); }, true);
+  window.addEventListener('scroll', (e) => {
+    if (!cur || (e.target instanceof Element && e.target.closest('.xtip'))) return;
+    if (!cur.el.isConnected || !cur.pinned) hide(true); else place(cur); // al desplazar, la ficha de ratón se va; la fijada se recoloca
+  }, true);
   window.addEventListener('hashchange', () => hide(true));
 }
 

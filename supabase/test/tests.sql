@@ -113,7 +113,7 @@ select set_config('app.test_deck_exotic', '0', false);
 select tt.eq(tt.q($$select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity$$),
   '0', 'RLS activado en todas las tablas de public');
 select tt.eq(tt.q($$select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'$$),
-  '9', 'existen las 9 tablas (8 del contrato + user_decks)');
+  '10', 'existen las 10 tablas (8 del contrato + user_decks + user_cosmetics)');
 select tt.eq(tt.q($$select count(*) from information_schema.role_table_grants
   where table_schema = 'public' and grantee in ('anon','authenticated')
     and privilege_type in ('INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER')$$),
@@ -133,19 +133,19 @@ select tt.eq(tt.q($$select count(*) from information_schema.column_privileges
 select tt.eq(tt.q($$select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace
   and p.proname in ('me','update_profile','set_avatar','claim_daily','get_profile','search_users','get_friends',
   'friend_request','friend_accept','friend_decline','friend_remove','get_shop','open_pack','get_collection',
-  'buy_deck','set_deck','upgrade_card','craft_card','set_loadout','list_rooms','create_room','room_by_code','room_join','room_sync',
-  'room_heartbeat','room_close','room_leave','room_settle')$$), '28', 'las 28 RPC (25 del contrato + buy_deck/set_deck + room_settle) existen');
+  'buy_deck','set_deck','buy_cosmetic','set_profile_cosmetics','upgrade_card','craft_card','set_loadout','list_rooms','create_room','room_by_code','room_join','room_sync',
+  'room_heartbeat','room_close','room_leave','room_settle')$$), '30', 'las 30 RPC (25 del contrato + buy_deck/set_deck + buy_cosmetic/set_profile_cosmetics + room_settle) existen');
 select tt.eq(tt.q($$select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace
   and p.proname in ('me','update_profile','set_avatar','claim_daily','get_profile','search_users','get_friends',
   'friend_request','friend_accept','friend_decline','friend_remove','get_shop','open_pack','get_collection',
-  'buy_deck','set_deck','upgrade_card','craft_card','set_loadout','list_rooms','create_room','room_by_code','room_join','room_sync',
+  'buy_deck','set_deck','buy_cosmetic','set_profile_cosmetics','upgrade_card','craft_card','set_loadout','list_rooms','create_room','room_by_code','room_join','room_sync',
   'room_heartbeat','room_close','room_leave','room_settle')
   and p.prosecdef and p.prorettype = 'jsonb'::regtype
   and exists (select 1 from unnest(p.proconfig) c where c like 'search_path=public%')
   and has_function_privilege('authenticated', p.oid, 'execute')
   and not has_function_privilege('anon', p.oid, 'execute')
   and not has_function_privilege('public', p.oid, 'execute')$$),
-  '28', 'RPC: security definer, search_path fijo, jsonb, solo authenticated');
+  '30', 'RPC: security definer, search_path fijo, jsonb, solo authenticated');
 select tt.eq(tt.q($$select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace
   and (p.proname like '\_tbc\_%' or p.proname = 'handle_new_user')
   and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))$$),
@@ -198,7 +198,7 @@ select tt.eq(public.me() ->> 'balance', '1000', 'me().balance = 1000');
 select tt.eq((public.me() -> 'avatarUrl')::text, 'null', 'me().avatarUrl null');
 select tt.eq(public.me() ->> 'id', tt.q($$select {Alice}::text$$), 'me().id = auth.uid()');
 select tt.eq((select string_agg(k, ',' order by k) from jsonb_object_keys(public.me()) k),
-  'avatarUrl,balance,bio,createdAt,displayName,equippedDeck,id,level,username,xp', 'me() tiene exactamente la forma User');
+  'avatarUrl,balance,bio,cosmetics,createdAt,displayName,equippedDeck,id,level,username,xp', 'me() tiene exactamente la forma User');
 select tt.ok(jsonb_typeof(public.me() -> 'createdAt') = 'number' and (public.me() ->> 'createdAt')::bigint > 1600000000000, 'createdAt en ms');
 
 -- sin sesión
@@ -717,7 +717,7 @@ select tt.eq((public.set_avatar(null) -> 'avatarUrl')::text, 'null', 'set_avatar
 select tt.eq((public.set_avatar('') -> 'avatarUrl')::text, 'null', 'set_avatar('''') quita el avatar');
 
 select tt.eq((select string_agg(k, ',' order by k) from jsonb_object_keys(public.get_profile('bob') -> 'user') k),
-  'avatarUrl,bio,displayName,friendship,level,stats,username', 'get_profile: forma PublicUser & {stats, friendship}');
+  'avatarUrl,bio,cosmetics,displayName,friendship,level,stats,username', 'get_profile: forma PublicUser & {stats, friendship}');
 select tt.eq(public.get_profile('bob') -> 'user' ->> 'username', 'Bob', 'get_profile sin distinguir mayúsculas');
 select tt.eq((public.get_profile('Bob') -> 'user' -> 'stats')::text, '{"wins": 0, "hands": 0, "biggestPot": 0}', 'get_profile: stats iniciales');
 select tt.eq(public.get_profile('Bob') -> 'user' ->> 'friendship', 'none', 'get_profile: friendship none');
@@ -734,7 +734,7 @@ select tt.eq(jsonb_array_length(public.search_users('\') -> 'users')::text, '0',
 select tt.eq(jsonb_array_length(public.search_users('') -> 'users')::text, '0', 'search_users vacío');
 select tt.eq(jsonb_array_length(public.search_users(null) -> 'users')::text, '0', 'search_users null');
 select tt.eq((select string_agg(k, ',' order by k) from jsonb_object_keys(public.search_users('bo') -> 'users' -> 0) k),
-  'avatarUrl,bio,displayName,level,username', 'search_users: forma PublicUser (sin saldo)');
+  'avatarUrl,bio,cosmetics,displayName,level,username', 'search_users: forma PublicUser (sin saldo)');
 select tt.eq(jsonb_array_length(public.search_users('a') -> 'users')::text, '3', 'search_users: Alice, Carol y Dave contienen "a"');
 select tt.eq(public.search_users('aly') -> 'users' -> 0 ->> 'username', 'Alice', 'search_users encuentra por displayName');
 
@@ -820,7 +820,7 @@ select tt.eq(tt.suq($$select count(*) from public.rooms$$), '0', 'los intentos i
 
 create temp table tt_ra as select public.create_room('Mesa A', 'holdem', false, 4, 'low', true) -> 'room' as j;
 select tt.eq((select string_agg(k, ',' order by k) from jsonb_object_keys((select j from tt_ra)) k),
-  'code,hostId,id,maxPlayers,mode,name,players,private,stakes', 'create_room: forma RoomSummary con code (+hostId)');
+  'code,hostId,id,maxPlayers,mode,name,players,private,reveal,stakes', 'create_room: forma RoomSummary con code (+hostId, reveal)');
 select tt.ok((select j ->> 'code' ~ '^[A-HJ-NP-Z2-9]{6}$' from tt_ra), 'create_room: código de 6 caracteres sin I/O/0/1');
 select tt.eq((select j ->> 'hostId' from tt_ra), tt.suq($$select {Alice}::text$$), 'create_room: host = creador');
 select tt.eq((select j ->> 'players' from tt_ra), '0', 'create_room: 0 jugadores');
@@ -846,13 +846,24 @@ select tt.eq(public.room_close(tt.rid('roomC'))::text, '{"ok": true}', 'room_clo
 select tt.eq(tt.suq($$select closed::text from public.rooms where id = [roomC]::uuid$$), 'true', 'sala cerrada');
 select tt.ok((public.create_room('D', 'holdem', false, 4, 'low', false) -> 'room') ? 'code', 'tras cerrar una, se puede crear otra');
 select tt.su($$delete from public.rooms where name = 'D'$$);
+-- reveal (cartas de los rivales): por defecto según modo, explícito, inválido y compatible con llamadas antiguas
+select tt.eq(tt.suq($$select reveal from public.rooms where id = [roomA]::uuid$$), 'none', 'create_room: reveal por defecto de hold''em = none');
+select tt.eq(tt.suq($$select reveal from public.rooms where id = [roomB]::uuid$$), 'all', 'create_room: reveal por defecto de blackjack = all');
+select tt.throws($$select public.create_room('E', 'holdem', false, 4, 'low', false, 'casi')$$, 'Cartas visibles', 'create_room: reveal inválido');
+select tt.eq((public.create_room('E', 'blackjack', false, 4, 'low', false, 'one') -> 'room') ->> 'reveal', 'one', 'create_room: reveal explícito one');
+select tt.eq(tt.suq($$select reveal from public.rooms where name = 'E'$$), 'one', 'create_room: reveal guardado en la tabla');
+select tt.su($$delete from public.rooms where name = 'E'$$);
+select tt.eq((public.create_room('E', 'holdem', false, 4, 'low', false, 'all') -> 'room') ->> 'reveal', 'all', 'create_room: reveal explícito all en hold''em');
+select tt.su($$delete from public.rooms where name = 'E'$$);
+select tt.su($$update public.rooms set reveal = null where id = [roomA]::uuid$$);
+select tt.eq(public.room_by_code(tt.suq($$select [codeA]$$)) -> 'room' ->> 'reveal', 'none', 'RoomSummary: reveal NULL (sala antigua) se resuelve por modo');
 
 -- visibilidad
 select tt.login('Bob');
 select tt.eq(jsonb_array_length(public.list_rooms() -> 'rooms')::text, '1', 'list_rooms: solo públicas y abiertas');
 select tt.eq(public.list_rooms() -> 'rooms' -> 0 ->> 'id', tt.suq($$select [roomA]$$), 'list_rooms: es la sala A');
 select tt.eq((select string_agg(k, ',' order by k) from jsonb_object_keys(public.list_rooms() -> 'rooms' -> 0) k),
-  'hostId,id,maxPlayers,mode,name,players,private,stakes', 'list_rooms: sin code');
+  'hostId,id,maxPlayers,mode,name,players,private,reveal,stakes', 'list_rooms: sin code');
 select tt.eq(tt.q($$select count(*) from public.rooms$$), '1', 'RLS rooms: Bob solo ve la pública abierta');
 select tt.eq(tt.q($$select count(*) from public.rooms where id = [roomB]::uuid$$), '0', 'RLS rooms: la privada no se ve');
 select tt.login('Alice');
@@ -1096,6 +1107,160 @@ select tt.throws($$update storage.objects set name = {Bob}::text || '/a.png' whe
 select tt.eq(tt.affected($$update storage.objects set metadata = '{"size": 5, "mimetype": "image/jpeg"}' where name = {Alice}::text || '/a.png'$$)::text, '1', 'storage: actualizar el mío');
 select tt.eq(tt.affected($$delete from storage.objects where name = {Alice}::text || '/a.png'$$)::text, '1', 'storage: borrar el mío');
 select tt.eq(tt.suq($$select count(*) from storage.objects where name = {Bob}::text || '/bob.png'$$), '1', 'el de Bob sigue ahí');
+
+-- ---------------------------------------------------------------------------
+-- 9b. Cosméticos de perfil: catálogo, compra, equipar, Sobre del Espejo
+-- ---------------------------------------------------------------------------
+reset role;
+select tt.su($$update public.profiles set balance = 5000 where id = {Alice}$$);
+select tt.su($$update public.profiles set balance = 1000 where id = {Bob}$$);
+select tt.su($$insert into public.friendships (requester_id, addressee_id, status) values ({Alice}, {Bob}, 'accepted') on conflict do nothing$$);
+select tt.eq(tt.suq($$select count(*) from jsonb_array_elements(public._tbc_cosmetics())$$), '55', 'catálogo: 55 cosméticos');
+select tt.eq(tt.suq($$select string_agg(k || ':' || n, ',' order by k) from (select e ->> 'kind' k, count(*) n from jsonb_array_elements(public._tbc_cosmetics()) e group by 1) x$$),
+  'banner:12,frame:15,portrait:16,title:12', 'catálogo: marcos, retratos, fondos y títulos');
+select tt.eq(tt.suq($$select count(*) from jsonb_array_elements(public._tbc_cosmetics()) e where (e ->> 'price')::int = 0$$), '11', 'catálogo: 11 con price 0 (solo sobre)');
+select tt.eq(tt.suq($$select count(*) from jsonb_array_elements(public._tbc_cosmetics()) e where e ->> 'rarity' = 'mitico' and (e ->> 'price')::int <> 0$$), '0', 'catálogo: los míticos son price 0');
+select tt.eq(tt.suq($$select count(*) from jsonb_array_elements(public._tbc_cosmetics()) e where (e ->> 'id') not like (e ->> 'kind') || '\_%'$$), '0', 'catálogo: id con prefijo de su tipo');
+select tt.eq(tt.suq($$select (public._tbc_cosmetic_pack() ->> 'price') || '/' || (public._tbc_cosmetic_pack() ->> 'slots') || '/' || (public._tbc_cosmetic_pack() -> 'odds')::text$$),
+  '600/3/{"raro": 0.29, "comun": 0.6, "epico": 0.09, "mitico": 0.02}', 'Sobre del Espejo: precio, huecos y odds');
+select tt.eq(tt.suq($$select public._tbc_cosmetic_dust('comun') || ',' || public._tbc_cosmetic_dust('raro') || ',' || public._tbc_cosmetic_dust('epico') || ',' || public._tbc_cosmetic_dust('mitico')$$), '20,50,120,300', 'polvo por duplicado de cosmético');
+select tt.eq(tt.suq($$select count(*) from pg_class where oid = 'public.user_cosmetics'::regclass and relrowsecurity$$), '1', 'user_cosmetics con RLS');
+select tt.eq(tt.suq($$select count(*) from information_schema.role_table_grants where table_schema = 'public' and table_name = 'user_cosmetics' and grantee in ('anon','authenticated') and privilege_type <> 'SELECT'$$), '0', 'user_cosmetics: solo select para clientes');
+select tt.throws($$insert into public.user_cosmetics (user_id, cosmetic_id) values ({Alice}, 'frame_nope')$$, 'check', 'CHECK: cosmetic_id inexistente');
+select tt.throws($$update public.profiles set cosmetic_frame = 'title_vidente' where id = {Alice}$$, 'check', 'CHECK: marco con un id de otro tipo');
+select tt.throws($$update public.profiles set cosmetic_title = 'nope' where id = {Alice}$$, 'check', 'CHECK: título inexistente');
+set role authenticated;
+select tt.throws($$select public._tbc_grant_cosmetic({Alice}, 'frame_filo')$$, 'permission denied', '_tbc_grant_cosmetic no ejecutable');
+select tt.throws($$select public._tbc_roll_cosmetic()$$, 'permission denied', '_tbc_roll_cosmetic no ejecutable');
+select tt.logout();
+select tt.throws($$select public.buy_cosmetic('frame_filo')$$, 'iniciar sesión', 'buy_cosmetic sin sesión falla');
+select tt.throws($$select public.set_profile_cosmetics(null, null, null, null)$$, 'iniciar sesión', 'set_profile_cosmetics sin sesión falla');
+
+select tt.login('Alice');
+select tt.eq(jsonb_array_length(public.get_shop() -> 'cosmetics')::text, '55', 'get_shop: 55 cosméticos');
+select tt.eq((select string_agg(k, ',' order by k) from jsonb_object_keys(public.get_shop() -> 'cosmetics' -> 0) k),
+  'animated,desc,id,kind,name,owned,price,rarity', 'cosmético de la tienda con forma Cosmetic+owned');
+select tt.eq(tt.q($$select count(*) from jsonb_array_elements(public.get_shop() -> 'cosmetics') e where (e ->> 'owned')::boolean$$), '0', 'ningún cosmético poseído al inicio');
+select tt.eq((public.get_shop() -> 'cosmeticPack' ->> 'id') || ':' || (public.get_shop() -> 'cosmeticPack' ->> 'price'), 'mirror:600', 'get_shop: cosmeticPack');
+select tt.eq(tt.q($$select count(*) from jsonb_array_elements(public.get_shop() -> 'packs') e where e ->> 'id' = 'mirror'$$), '0', 'el Espejo no está entre los sobres de arcanos');
+select tt.eq((public.me() -> 'cosmetics')::text, '{"frame": null, "title": null, "banner": null, "portrait": null}', 'me(): cosmetics vacíos');
+select tt.eq((public.get_collection() -> 'cosmetics')::text, '[]', 'get_collection: cosmetics vacío');
+select tt.eq((public.get_collection() -> 'profileCosmetics')::text, '{"frame": null, "title": null, "banner": null, "portrait": null}', 'get_collection: profileCosmetics vacío');
+
+-- compra
+select tt.throws($$select public.buy_cosmetic('nope')$$, 'Cosmético desconocido', 'buy_cosmetic: desconocido');
+select tt.throws($$select public.buy_cosmetic(null)$$, 'Cosmético desconocido', 'buy_cosmetic: null');
+select tt.throws($$select public.buy_cosmetic('frame_ojo')$$, 'solo sale del Sobre del Espejo', 'buy_cosmetic: price 0 no se compra');
+select tt.throws($$select public.buy_cosmetic('portrait_polilla')$$, 'solo sale del Sobre del Espejo', 'buy_cosmetic: mítico no se compra');
+select tt.login('Bob');
+select tt.throws($$select public.buy_cosmetic('banner_aurora')$$, 'No tienes suficientes', 'buy_cosmetic: saldo insuficiente (2800 > 1000)');
+select tt.eq(public.me() ->> 'balance', '1000', 'buy_cosmetic fallido no cobra');
+select tt.login('Alice');
+select tt.eq(public.buy_cosmetic('frame_filo') ->> 'balance', '4800', 'buy_cosmetic(frame_filo) descuenta 200');
+select tt.ok(public.buy_cosmetic('title_aprendiz') -> 'item' = '{"kind": "cosmetic", "id": "title_aprendiz", "isNew": true}'::jsonb, 'buy_cosmetic devuelve item {kind,id,isNew}');
+select tt.eq(public.me() ->> 'balance', '4600', 'saldo tras dos compras');
+select tt.throws($$select public.buy_cosmetic('frame_filo')$$, 'Ya tienes', 'buy_cosmetic: no se compra dos veces');
+select tt.eq(public.me() ->> 'balance', '4600', 'la compra repetida no cobra');
+select tt.eq(jsonb_array_length(public.buy_cosmetic('portrait_gato') -> 'cosmetics')::text, '55', 'buy_cosmetic devuelve el catálogo');
+select tt.eq((select (e ->> 'owned') from jsonb_array_elements(public.get_shop() -> 'cosmetics') e where e ->> 'id' = 'portrait_gato'), 'true', 'get_shop: owned tras comprar');
+select tt.eq((public.get_collection() -> 'cosmetics')::text, '["frame_filo", "portrait_gato", "title_aprendiz"]', 'get_collection: cosmetics poseídos');
+select tt.login('Bob');
+select tt.eq((select (e ->> 'owned') from jsonb_array_elements(public.get_shop() -> 'cosmetics') e where e ->> 'id' = 'frame_filo'), 'false', 'la compra de Alice no afecta a Bob');
+select tt.eq(tt.q($$select count(*) from public.user_cosmetics$$), '0', 'RLS: user_cosmetics no muestra las de otros');
+select tt.login('Alice');
+select tt.eq(tt.q($$select count(*) from public.user_cosmetics$$), '3', 'RLS: veo mis user_cosmetics');
+select tt.throws($$insert into public.user_cosmetics (user_id, cosmetic_id) values ({Alice}, 'banner_tapiz')$$, 'permission denied', 'insert directo en user_cosmetics denegado');
+select tt.throws($$update public.profiles set cosmetic_frame = 'frame_filo' where id = {Alice}$$, 'permission denied', 'update directo de cosmetic_frame denegado');
+
+-- equipar
+select tt.ok(public.set_profile_cosmetics(p_frame => 'frame_filo', p_title => 'title_aprendiz')
+  = '{"profileCosmetics": {"frame": "frame_filo", "portrait": null, "banner": null, "title": "title_aprendiz"}}'::jsonb, 'set_profile_cosmetics: propios');
+select tt.ok(public.me() -> 'cosmetics' = '{"frame": "frame_filo", "portrait": null, "banner": null, "title": "title_aprendiz"}'::jsonb, 'me(): cosmetics equipados');
+select tt.ok(public.get_collection() -> 'profileCosmetics' = '{"frame": "frame_filo", "portrait": null, "banner": null, "title": "title_aprendiz"}'::jsonb, 'get_collection: profileCosmetics equipados');
+select tt.throws($$select public.set_profile_cosmetics(p_portrait => 'portrait_buho')$$, 'No posees', 'set_profile_cosmetics: no lo tengo');
+select tt.throws($$select public.set_profile_cosmetics(p_frame => 'frame_filo', p_banner => 'banner_tapiz')$$, 'No posees', 'set_profile_cosmetics: uno ajeno aborta todo');
+select tt.throws($$select public.set_profile_cosmetics(p_portrait => 'frame_filo')$$, 'no es de tipo portrait', 'set_profile_cosmetics: tipo equivocado');
+select tt.throws($$select public.set_profile_cosmetics(p_title => 'frame_filo')$$, 'no es de tipo title', 'set_profile_cosmetics: tipo equivocado (título)');
+select tt.throws($$select public.set_profile_cosmetics(p_frame => 'nope')$$, 'Cosmético desconocido', 'set_profile_cosmetics: desconocido');
+select tt.ok(public.me() -> 'cosmetics' = '{"frame": "frame_filo", "portrait": null, "banner": null, "title": "title_aprendiz"}'::jsonb, 'los intentos fallidos no cambian nada');
+select tt.ok(public.set_profile_cosmetics(p_portrait => 'portrait_gato') -> 'profileCosmetics'
+  = '{"frame": "frame_filo", "portrait": "portrait_gato", "banner": null, "title": "title_aprendiz"}'::jsonb, 'set_profile_cosmetics: lo no enviado no cambia');
+select tt.ok(public.set_profile_cosmetics() -> 'profileCosmetics'
+  = '{"frame": "frame_filo", "portrait": "portrait_gato", "banner": null, "title": "title_aprendiz"}'::jsonb, 'set_profile_cosmetics sin argumentos: sin cambios');
+select tt.login('Bob');
+select tt.throws($$select public.set_profile_cosmetics(p_frame => 'frame_filo')$$, 'No posees', 'set_profile_cosmetics: el cosmético de otro usuario no es mío');
+
+-- visibles en el perfil público, búsqueda y amigos
+select tt.ok(public.get_profile('Alice') -> 'user' -> 'cosmetics' = '{"frame": "frame_filo", "portrait": "portrait_gato", "banner": null, "title": "title_aprendiz"}'::jsonb, 'get_profile: cosmetics públicos');
+select tt.ok((public.search_users('alice') -> 'users' -> 0 -> 'cosmetics') = '{"frame": "frame_filo", "portrait": "portrait_gato", "banner": null, "title": "title_aprendiz"}'::jsonb, 'search_users: cosmetics');
+select tt.ok((public.get_friends() -> 'friends' -> 0 -> 'cosmetics') = '{"frame": "frame_filo", "portrait": "portrait_gato", "banner": null, "title": "title_aprendiz"}'::jsonb, 'get_friends: cosmetics');
+select tt.eq(tt.q($$select cosmetic_frame from public.profiles where id = {Alice}$$), 'frame_filo', 'cosmetic_frame legible directamente (dato público)');
+select tt.login('Alice');
+select tt.ok(public.set_profile_cosmetics(null, null, null, null) -> 'profileCosmetics' = '{"frame": null, "portrait": null, "banner": null, "title": null}'::jsonb, 'set_profile_cosmetics: null quita todo');
+
+-- Sobre del Espejo
+select tt.su($$select tt.set('b0', (select balance::text from public.profiles where id = {Alice}))$$);
+do $do$
+declare r jsonb; it jsonb; n int := 0; v_new int := 0;
+begin
+  perform tt.login('Alice');
+  r := public.open_pack('mirror');
+  if jsonb_array_length(r -> 'items') <> 3 then raise exception 'FAIL - el Espejo da 3 objetos: %', r; end if;
+  if (r ->> 'balance')::bigint <> tt.get('b0')::bigint - 600 then raise exception 'FAIL - el Espejo cuesta 600: %', r; end if;
+  for it in select * from jsonb_array_elements(r -> 'items') loop
+    if it ->> 'kind' <> 'cosmetic' or not exists (select 1 from jsonb_array_elements(public.get_shop() -> 'cosmetics') e where e ->> 'id' = it ->> 'id') then raise exception 'FAIL - item no válido: %', it; end if;
+    if (it ->> 'isNew')::boolean = (it ? 'dust') then raise exception 'FAIL - isNew/dust incoherentes: %', it; end if;
+    if (it ->> 'isNew')::boolean then v_new := v_new + 1; end if;
+  end loop;
+  perform tt.ok(true, 'open_pack(mirror): 3 cosméticos, cobra 600, isNew xor dust');
+  if (select count(*) from jsonb_array_elements_text(public.get_collection() -> 'cosmetics') c) <> 3 + v_new then
+    raise exception 'FAIL - la colección no suma los nuevos del sobre';
+  end if;
+  perform tt.ok(true, 'open_pack(mirror): los nuevos quedan en la colección');
+end $do$;
+select tt.eq(public.me() ->> 'balance', ((select tt.get('b0'))::bigint - 600)::text, 'saldo tras abrir el Espejo');
+select tt.login('Bob');
+select tt.su($$update public.profiles set balance = 599 where id = {Bob}$$);
+select tt.throws($$select public.open_pack('mirror')$$, 'No tienes suficientes', 'open_pack(mirror): saldo insuficiente');
+select tt.eq(public.me() ->> 'balance', '599', 'open_pack(mirror) fallido no cobra');
+select tt.eq((public.get_collection() -> 'cosmetics')::text, '[]', 'open_pack(mirror) fallido no concede nada');
+select tt.su($$update public.profiles set balance = 1000 where id = {Bob}$$);
+-- duplicado forzado: el mismo mítico (price 0) en los 3 huecos = 1 nuevo + 2 repetidos con 300 de polvo
+select set_config('app.test_cosmetic', 'frame_eclipse', false);
+select tt.ok(public.open_pack('mirror') -> 'items' = '[{"kind": "cosmetic", "id": "frame_eclipse", "isNew": true},
+  {"kind": "cosmetic", "id": "frame_eclipse", "isNew": false, "dust": 300},
+  {"kind": "cosmetic", "id": "frame_eclipse", "isNew": false, "dust": 300}]'::jsonb, 'open_pack(mirror) forzado: nuevo + 2 duplicados con polvo');
+select set_config('app.test_cosmetic', '', false);
+select tt.eq((public.get_collection() -> 'items' ->> 'polvo'), '600', 'duplicados de cosmético: 2 x 300 de polvo');
+select tt.eq((public.get_collection() -> 'cosmetics')::text, '["frame_eclipse"]', 'un cosmético price 0 llega por el sobre');
+select tt.eq(tt.suq($$select count(*) from public.user_cosmetics where user_id = {Bob}$$), '1', 'el duplicado no repite la fila');
+select tt.eq(public.set_profile_cosmetics(p_frame => 'frame_eclipse') -> 'profileCosmetics' ->> 'frame', 'frame_eclipse', 'se puede equipar un cosmético price 0 conseguido en sobre');
+select tt.throws($$select public.buy_cosmetic('frame_eclipse')$$, 'solo sale del Sobre del Espejo', 'sigue sin poder comprarse');
+select tt.eq(public.open_pack('moon') ->> 'balance', '250', 'los sobres de arcanos no se ven afectados (1000-600-150)');
+
+-- distribución de la tirada (setting vacío = comportamiento real)
+reset role;
+select set_config('app.test_cosmetic', '', false);
+do $do$
+declare i int; n int := 20000; v text; mit int := 0; com int := 0; ids text[] := '{}';
+begin
+  for i in 1..n loop
+    v := public._tbc_roll_cosmetic();
+    if public._tbc_cosmetic_kind(v) is null then raise exception 'FAIL - cosmético inválido: %', v; end if;
+    if not v = any (ids) then ids := ids || v; end if;
+    if public._tbc_cosmetic(v) ->> 'rarity' = 'mitico' then mit := mit + 1; end if;
+    if public._tbc_cosmetic(v) ->> 'rarity' = 'comun' then com := com + 1; end if;
+  end loop;
+  if mit < n * 0.02 * 0.5 or mit > n * 0.02 * 1.8 then raise exception 'FAIL - frecuencia de míticos fuera de rango: % de %', mit, n; end if;
+  if com < n * 0.6 * 0.9 or com > n * 0.6 * 1.1 then raise exception 'FAIL - frecuencia de comunes fuera de rango: % de %', com, n; end if;
+  if cardinality(ids) <> 55 then raise exception 'FAIL - el Espejo no alcanza todo el catálogo: % de 55', cardinality(ids); end if;
+  perform tt.ok(true, format('tirada del Espejo: míticos %s/%s, comunes %s/%s, alcanza los 55 cosméticos', mit, n, com, n));
+end $do$;
+set role anon;
+select tt.throws($$select public.buy_cosmetic('frame_filo')$$, 'permission denied', 'anon: buy_cosmetic denegado');
+select tt.throws($$select public.set_profile_cosmetics('frame_filo')$$, 'permission denied', 'anon: set_profile_cosmetics denegado');
+select tt.throws($$select count(*) from public.user_cosmetics$$, 'permission denied', 'anon: no lee user_cosmetics');
+reset role;
 
 -- ---------------------------------------------------------------------------
 -- 10. Anónimo (sin sesión): nada

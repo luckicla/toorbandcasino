@@ -27,3 +27,7 @@ Hold'em:
 - `players[i].total` (aportado en la mano), `seat`, `inHand`, `out`; `board2` (segundo river del Presagio de la Rueda, solo en showdown), `blinds {small,big}`, `peekCard` (Presagio del Ermitaño), `pot` en showdown = bote repartido.
 - `players[i].cards` muestra cartas ajenas si están expuestas públicamente (Sol, Sacerdotisa invertida, Colgado) o las has visto tú (Sacerdotisa, Mundo...).
 - Con el Presagio de la Luna la 3.ª carta del flop llega como `null` hasta el turn.
+
+## Resaltado de la jugada (hold'em)
+- `bestCards(cards, ev)` en `engine/cards.js` devuelve `{ cat, used:[{r,s}], core:[{r,s}] }`: `used` = las 5 cartas de la mejor mano, `core` = las que forman la combinación (kickers fuera; escalera/color/full/escalera de color: las 5; con carta alta, solo la más alta). La rueda A-5 cuenta el as como 1.
+- `you.best = { used, core } | null` (null sin flop, retirado o sin cartas); `winners[i].best = { used, core }` en showdown (null si todos se retiran). Se recalcula en cada view, así que los arcanos que cambian cartas se reflejan solos. Con `runTwice`, `best` se calcula sobre el board principal.

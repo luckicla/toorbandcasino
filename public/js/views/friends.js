@@ -1,8 +1,9 @@
 // Amigos: búsqueda, solicitudes y lista con presencia en tiempo real.
 import { A } from '../api.js';
 import { socket } from '../socket.js';
-import { h, avatar, toast, toastError, loading, errorState, emptyState, debounce, busy, confirmDialog } from '../ui.js';
+import { h, toast, toastError, loading, errorState, emptyState, debounce, busy, confirmDialog } from '../ui.js';
 import { icon } from '../icons.js';
+import { avatarWithFrame, titleUnder } from '../cosmeticsui.js';
 
 export const title = 'Amigos';
 
@@ -24,7 +25,7 @@ export function mount(root, { navigate }) {
   };
 
   const userRow = (u, right, extra) => h('div.f-row', { onClick: (e) => { if (!e.target.closest('button, a.btn')) navigate('/u/' + encodeURIComponent(u.username)); }, role: 'link', tabindex: '0', onKeydown: (e) => { if (e.key === 'Enter') navigate('/u/' + encodeURIComponent(u.username)); } },
-    avatar(u, 46), h('div.f-main', h('b', u.displayName || u.username), h('small.dim', '@' + u.username, extra && ' · ', extra)), h('div.f-right', right));
+    avatarWithFrame(u, 46, '', { animate: false }), h('div.f-main', h('b', u.displayName || u.username), titleUnder(u, 18), h('small.dim', '@' + u.username, extra && ' · ', extra)), h('div.f-right', right));
 
   const act = (label, kind, fn, ico) => { const b = h('button.btn.sm' + (kind ? '.' + kind : ''), { type: 'button', title: label, 'aria-label': label }, ico ? h('span', { html: icon(ico, 16) }) : null, ico ? null : label); b.addEventListener('click', busy(b, async () => { try { await fn(); } catch (e) { toastError(e); } })); return b; };
 

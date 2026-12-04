@@ -1,11 +1,12 @@
-// Explicador visual de un arcano: carta, rareza, coste por nivel y rejilla 2×2
-// (Blackjack | Hold'em × Derecho | Invertido) con iconos, chip de objetivo, mini-diagrama y Presagio.
+// Ficha de un arcano: nombre + rareza + «descansa N manos», UNA línea Derecho y UNA línea Invertido (texto resaltado con
+// shared/arcana-markup.js) y Presagio opcional. Mini-diagrama y flavor, solo al fijar la ficha.
 import { arcanaSVG, arcanaOf, rarityLabel } from '../assets.js';
-import { arcanaVisual, omenVisual, costLevels, PHASE_INFO } from '../../shared/arcana-visual.js';
-import { h, icoEl, tagChip, targetChip, reqChip, ico } from './dom.js';
+import { arcanaVisual } from '../../shared/arcana-visual.js';
+import { arcanaText, omenText } from '../../shared/arcana.js';
+import { h, icoEl } from './dom.js';
+import { richNodes } from './rich.js';
 import { renderDemo } from './diagram.js';
 
-const ROMAN = ['I', 'II', 'III'];
 const urlCache = new Map();
 /** URL de datos de la carta (sin ids duplicados en el DOM; reutilizable en miniatura). */
 export function arcanaImgSrc(id) {
@@ -17,78 +18,55 @@ export function arcanaImg(id, cls = '', flipped = false) {
 }
 
 const ORI = { upright: { label: 'Derecho', ico: 'up' }, reversed: { label: 'Invertido', ico: 'down' } };
-const MODES = [['bj', 'Blackjack', 'mode_bj'], ['holdem', "Hold'em", 'mode_he']];
 
-function costRow(id, level, mine, onPick) {
-  const costs = costLevels(id);
-  return h('div.xa-costs', { role: 'group', 'aria-label': 'Coste en velas de éter por nivel' },
-    costs.map((c, i) => {
-      const L = i + 1;
-      const b = h('button.xcost' + (level === L ? '.on' : '') + (mine === L ? '.me' : ''), {
-        type: 'button', title: `Nivel ${ROMAN[i]}: ${c} ${c === 1 ? 'vela' : 'velas'} de éter${mine === L ? ' (tu nivel)' : ''}`, 'aria-pressed': level === L ? 'true' : 'false',
-        onclick: (e) => { e.stopPropagation(); onPick?.(L); },
-      }, h('b.xcost-l', ROMAN[i]), h('span.xcost-c', { html: Array.from({ length: c }, () => ico('ether', 13)).join('') }), h('span.sr', `${c}`));
-      return b;
-    }));
+/* ── Adaptadores de datos: lo ÚNICO que depende del formato de shared/arcana.js ──
+   effectOf  → texto (con marcado ligero: [n] {rival} *verbo*; ver shared/arcana-markup.js) de UNA línea por orientación.
+   restOf    → manos de descanso del arcano (número) o null si el dato aún no existe.
+   omenOf    → texto del presagio (opcional) o ''.
+   demoOf    → mini-diagrama «antes → después» (solo con la ficha fijada) o null. */
+const effectOf = (id, orient, ctx) => arcanaText(id, ctx.mode || 'bj', orient, ctx.level || 1);
+const restOf = (def) => { const n = def.rest ?? def.cooldown ?? def.rests; return Number.isFinite(n) && n > 0 ? n : null; };
+const omenOf = (id, mode) => { try { return omenText(id, mode || 'bj'); } catch { return ''; } };
+function demoOf(id, orient, ctx) {
+  try {
+    const v = arcanaVisual(id, ctx.mode || 'bj', orient, ctx.level || 1);
+    return v ? renderDemo(v.demo, { mode: ctx.mode || 'bj', skip: new Set(v.tags.map((t) => t.label)) }) : null;
+  } catch { return null; }
 }
 
-function cell(id, mode, orient, level, current) {
-  const v = arcanaVisual(id, mode, orient, level);
+function line(id, orient, ctx) {
   const info = ORI[orient];
-  const c = h('div.xa-cell.o-' + orient + (current ? '.cur' : ''), { 'data-mode': mode, 'data-ori': orient });
-  c.append(
-    h('div.xa-chead',
-      h('span.xa-ori', arcanaImg(id, 'mini', orient === 'reversed'), h('span.xa-oril', info.label)),
-      targetChip(v.target, mode)),
-    h('div.xa-tags', v.tags.map((t) => tagChip(t, { size: 13 }))),
-    renderDemo(v.demo, { mode, skip: new Set(v.tags.map((t) => t.label)) }),
-    h('div.xa-when', { title: PHASE_INFO.turn.hint }, icoEl('rounds', 12), h('span', PHASE_INFO.turn.label), v.req.map((r) => reqChip(r))),
-    h('p.xa-txt', v.text));
-  return c;
-}
-
-function omenBlock(id, mode) {
-  const modes = mode ? MODES.filter((m) => m[0] === mode) : MODES;
-  return h('div.xa-omen',
-    h('div.xa-omen-h', icoEl('omen', 16), h('b', 'Presagio'), h('small', 'si sale al empezar la mano: afecta a toda la mesa')),
-    h('div.xa-omen-b', modes.map(([k, label, ic]) => {
-      const o = omenVisual(id, k);
-      return h('div.xa-omen-r.m-' + k, h('span.xa-omen-m', icoEl(ic, 13), h('span', label)), h('span.xa-omen-t', o.tags.map((t) => tagChip(t, { size: 12 }))));
-    })));
+  const demo = demoOf(id, orient, ctx);
+  return h('div.xa-row.o-' + orient,
+    h('p.xa-line', h('span.xa-ori', icoEl(info.ico, 16), h('b', info.label)), h('span.xa-t', richNodes(effectOf(id, orient, ctx)))),
+    demo ? h('div.xa-more', demo) : null); // el mini-diagrama solo se ve con la ficha fijada
 }
 
 /**
  * Pinta el explicador en `el` (se vacía antes).
- * opts: { level: 1|2|3|null (nivel del jugador, se resalta), mode: 'bj'|'blackjack'|'holdem'|null (modo actual, se resalta),
- *         compact: bool (sin cabecera con carta grande) }
+ * opts: { level: 1|2|3|null, mode: 'bj'|'blackjack'|'holdem'|null (modo de la mesa, si lo hay), omen: bool (la carta es el Presagio),
+ *         full: bool (muestra siempre mini-diagramas y flavor; por defecto solo con la ficha fijada) }
  */
 export function renderArcanaExplainer(el, id, opts = {}) {
   const def = arcanaOf(id);
   const mode = opts.mode === 'blackjack' ? 'bj' : opts.mode || null;
-  const mine = opts.level ? Math.max(1, Math.min(3, +opts.level)) : null;
-  let shown = mine || 1;
+  const ctx = { mode, level: opts.level ? Math.max(1, Math.min(3, +opts.level)) : null };
+  const rest = restOf(def);
+  const omen = omenOf(id, mode);
   el.classList.add('xa');
+  el.classList.toggle('xa-full', !!opts.full);
   el.dataset.arcana = id;
   el.classList.toggle('xa-isomen', !!opts.omen);
-  const paint = () => {
-    el.replaceChildren();
-    const head = h('header.xa-head' + (opts.compact ? '.compact' : ''),
-      !opts.compact && h('div.xa-card', arcanaImg(id, 'big')),
+  el.replaceChildren(
+    h('header.xa-head',
+      h('div.xa-card', arcanaImg(id, 'big')),
       h('div.xa-id',
         h('div.xa-name', h('span.xa-roman', def.roman), h('h3', def.name)),
         h('div.xa-meta', h('span.chip.r-' + def.rarity, rarityLabel(def.rarity)),
-          h('span.xa-lv', mine ? `Tu nivel: ${ROMAN[mine - 1]}` : 'Niveles I–III')),
-        h('div.xa-cost-l', h('span.xa-cl', icoEl('ether', 13), 'Velas de éter'), costRow(id, shown, mine, (L) => { shown = L; paint(); }))));
-    const grid = h('div.xa-grid',
-      h('div.xa-corner'),
-      MODES.map(([k, label, ic]) => h('div.xa-col.m-' + k + (mode === k ? '.cur' : ''), icoEl(ic, 16), h('b', label))),
-      ['upright', 'reversed'].map((o) => [
-        h('div.xa-rowh.o-' + o, h('span', ORI[o].label)),
-        MODES.map(([k]) => cell(id, k, o, shown, mode === k)),
-      ]));
-    el.append(head, grid, omenBlock(id, mode));
-  };
-  paint();
+          rest ? h('span.xa-rest', { title: 'Tras invocarlo, el arcano descansa estas manos' }, icoEl('rounds', 13), h('span', `Descansa `), h('b.xn', String(rest)), h('span', rest === 1 ? ' mano' : ' manos')) : null),
+        def.flavor ? h('p.xa-flavor', `«${def.flavor}»`) : null)),
+    h('div.xa-rows', line(id, 'upright', ctx), line(id, 'reversed', ctx)),
+    omen ? h('p.xa-omen', icoEl('omen', 14), h('span.xa-t', h('b', 'Presagio: '), richNodes(omen))) : null);
   return el;
 }
 

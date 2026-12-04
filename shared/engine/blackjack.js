@@ -1,7 +1,7 @@
 // Motor de Blackjack multijugador contra la banca, con éter, presagios y los 22 arcanos.
 // Estado 100% serializable (JSON). Sin dependencias de Node. Sin Date.now(): el servidor pone state.deadline.
 import { ARCANA, BY_ID, MAX_ETHER, arcanaParam, arcanaCost, omenText } from '../arcana.js';
-import { newDeck, bjTotal, bjCardValue, cardStr } from './cards.js';
+import { newDeck, bjTotal, bjCardValue, cardStr, normReveal } from './cards.js';
 import { mulberry32, shuffle } from './rng.js';
 import { basicBlackjack, personality } from './bots.js';
 
@@ -143,7 +143,8 @@ function afterCards(S, p, E, closing = false) {
   if (t > lim) {
     if (h.status !== 'bust') {
       h.status = 'bust';
-      E('bust', `${nm(p)} se pasa con ${t}.`, { playerId: p.id, total: t });
+      if (revealOf(S) === 'all') E('bust', `${nm(p)} se pasa con ${t}.`, { playerId: p.id, total: t });
+      else E('bust', `${nm(p)} se pasa.`, { playerId: p.id });
     }
     return;
   }
@@ -151,9 +152,17 @@ function afterCards(S, p, E, closing = false) {
   if ((closing || t === lim) && (h.status === 'playing' || h.status === 'waiting')) h.status = 'stand';
 }
 
+// Regla de visibilidad (config.reveal): los eventos y el log son públicos, así que no llevan cartas de rivales tapadas.
+const revealOf = (S) => normReveal('blackjack', S.config.reveal);
+const openIdx = (S, i) => { const r = revealOf(S); return r === 'all' || (r === 'one' && i === 0); };
+function dealEvent(S, p, i, E) {
+  const card = p.hand.cards[i];
+  if (openIdx(S, i)) E('deal', `${nm(p)} recibe ${cardStr(card)}.`, { to: p.id, card });
+  else E('deal', `${nm(p)} recibe una carta.`, { to: p.id, card: null, hidden: true });
+}
 const dealCard = (S, p, card, E) => {
   p.hand.cards.push(card);
-  E('deal', `${nm(p)} recibe ${cardStr(card)}.`, { to: p.id, card });
+  dealEvent(S, p, p.hand.cards.length - 1, E);
 };
 
 // ───────────────────────── presagios ─────────────────────────
@@ -370,7 +379,7 @@ const FX = {
         for (const i of idx) {
           burn(S, p.hand.cards[i]);
           p.hand.cards[i] = draw(S, rng);
-          E('deal', `${nm(p)} recibe ${cardStr(p.hand.cards[i])}.`, { to: p.id, card: p.hand.cards[i] });
+          dealEvent(S, p, i, E);
         }
         p.hand.natural = false;
         afterCards(S, p, E);
@@ -644,7 +653,7 @@ function invoke(S, p, action, rng, E) {
 export function createGame({ players = [], config = {}, seed = 1 } = {}) {
   const S = {
     mode: MODE,
-    config: { minBet: 10, maxBet: 100, ...config },
+    config: { minBet: 10, maxBet: 100, ...config, reveal: normReveal('blackjack', config && config.reveal) },
     seed: (Number(seed) >>> 0) || 1,
     ctr: 0,
     handNo: 0,
@@ -1003,7 +1012,7 @@ export function applyAction(state, playerId, action, rng) {
     if (!lg.stand) return fail('Debes seguir pidiendo carta.');
     p.hand.status = 'stand';
     p.lastAction = 'Se planta';
-    E('action', `${nm(p)} se planta con ${handTotal(S, p)}.`, { playerId: p.id });
+    E('action', revealOf(S) === 'all' ? `${nm(p)} se planta con ${handTotal(S, p)}.` : `${nm(p)} se planta.`, { playerId: p.id });
   } else if (action.type === 'double') {
     if (!lg.double) return fail('No puedes doblar.');
     p.chips -= p.bet;
@@ -1147,8 +1156,14 @@ export function view(state, playerId) {
     total: dealerCards.length && !dHidden ? info(S, S.dealer, true).total : null,
   };
   if (dealer.total !== null) dealer.soft = info(S, S.dealer, true).soft;
+  const rule = revealOf(S);
   const players = S.players.map((p) => {
-    const infoH = p.hand.cards.length ? info(S, p.hand) : { total: 0, soft: false };
+    // Cartas de rivales según config.reveal; las propias y, al liquidar la mano, todas se ven.
+    const seeAll = p.id === playerId || S.phase === 'settle' || rule === 'all';
+    const open = (i) => seeAll || (rule === 'one' && i === 0);
+    const shown = p.hand.cards.map((c, i) => (open(i) ? c : null));
+    const hiddenSome = shown.some((c) => c === null);
+    const infoH = p.hand.cards.length && !hiddenSome ? info(S, p.hand) : { total: hiddenSome ? null : 0, soft: false };
     const marks = [];
     if (p.fx.silenced) marks.push('silenced');
     if (p.fx.noDouble) marks.push('noDouble');
@@ -1168,7 +1183,7 @@ export function view(state, playerId) {
       out: p.out,
       marks,
       hand: {
-        cards: p.hand.cards.slice(),
+        cards: shown,
         total: infoH.total,
         soft: infoH.soft,
         status: p.hand.status,
@@ -1206,7 +1221,7 @@ export function view(state, playerId) {
     players,
     dealer,
     you: youView,
-    config: { minBet: S.config.minBet, maxBet: S.config.maxBet },
+    config: { minBet: S.config.minBet, maxBet: S.config.maxBet, reveal: rule },
     rules: { dealerHitBelow: m.hitBelow, limit: m.limit, bjPay: m.bjPay, faceVal: m.faceVal, dealerPenalty: m.dealerPenalty },
     nextCard: next,
     house: S.bank,

@@ -256,3 +256,13 @@ for (const mode of ['blackjack', 'holdem']) {
     ctl.destroy();
   });
 }
+
+test('offline: la regla de cartas de los rivales (reveal) llega a la config del motor, con valor por defecto según modo', () => {
+  const cfg = (mode, reveal) => createOfflineController({ mode, engine: fakeEngine(), reveal, rng: lcg(3), timers: clock().timers, now: () => 0, botCount: 2, onView: () => {} }).state.config;
+  assert.equal(cfg('blackjack').reveal, 'all');
+  assert.equal(cfg('holdem').reveal, 'none');
+  assert.equal(cfg('blackjack', 'none').reveal, 'none');
+  assert.equal(cfg('holdem', 'one').reveal, 'one');
+  assert.equal(cfg('holdem', 'rara').reveal, 'none');
+  assert.equal(CONFIG.holdem.reveal, undefined, 'CONFIG base no se muta');
+});

@@ -26,7 +26,7 @@ async function loadMountTable() {
   throw lastErr || new Error('La mesa aún no está disponible.');
 }
 
-export async function mountTableView(root, { mode, online, roomId, onExit }) {
+export async function mountTableView(root, { mode, online, roomId, onExit, reveal }) {
   const holder = h('div.table-host');
   const status = h('div.table-status', loading(online ? 'Tomando asiento…' : 'Preparando la mesa…'));
   root.append(holder, status);
@@ -97,7 +97,7 @@ export async function mountTableView(root, { mode, online, roomId, onExit }) {
       });
       const exitTable = () => { leaving = true; setLeaveGuard(null); onExit?.(); };
       if (online) watchFirstState();
-      const res = await mountTable(holder, { mode: useMode, online: !!online, roomId, socket: online ? socket : undefined, onExit: exitTable, confirmExit: askLeave });
+      const res = await mountTable(holder, { mode: useMode, online: !!online, roomId, reveal, socket: online ? socket : undefined, onExit: exitTable, confirmExit: askLeave });
       setLeaveGuard(askLeave);
       dispose = res;
       status.remove();

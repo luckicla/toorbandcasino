@@ -127,7 +127,32 @@ export class HoldemTable extends TableBase {
       }
       void mePl;
     }
+    this.highlightHand(view);
   }
+
+  /** Resalta la jugada: core = brillo dorado, used (kickers) sin cambio, el resto atenuado. Showdown: la(s) mano(s) ganadora(s). */
+  highlightHand(view) {
+    const core = new Set(), used = new Set();
+    const add = (b) => { if (!b) return; for (const c of b.core || []) core.add(c.r + c.s); for (const c of b.used || []) used.add(c.r + c.s); };
+    const sd = view.phase === 'showdown' && view.winners?.length;
+    if (sd) view.winners.forEach((w) => add(w.best)); else add(view.you?.best);
+    const on = used.size > 0;
+    const hi = on && core.size === 1; // carta alta: solo un toque sutil
+    const zones = [this.board, this.board2];
+    for (const [id, s] of this.seats) if (sd || id === this.youId) zones.push(s.zone);
+    for (const z of zones) {
+      for (const el of z.els) {
+        const k = el._key;
+        const known = on && k && k !== '·';
+        el.classList.toggle('hl-core', known && core.has(k) && !hi);
+        el.classList.toggle('hl-hi', known && core.has(k) && hi);
+        el.classList.toggle('hl-dim', known && !core.has(k) && !used.has(k));
+      }
+    }
+    // al pasar de showdown a otra cosa, las cartas de rivales vuelven a su estado normal
+    for (const [id, s] of this.seats) if (!(sd || id === this.youId)) for (const el of s.zone.els) el.classList.remove('hl-core', 'hl-hi', 'hl-dim');
+  }
+
 
   /* ---------------------------------------------------------- controles */
   buildControls(host) {

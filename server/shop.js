@@ -2,9 +2,11 @@
 import { randomInt } from 'node:crypto';
 import { q, tx, addItem, getItems } from './db.js';
 import { HttpError } from './http.js';
+import { equippedCosmetics, userById } from './users.js';
 import { ARCANA, BY_ID } from '../shared/arcana.js';
 import { PACKS, PACKS_BY_ID, ECONOMY, RARITY_ORDER, publicPack } from '../shared/packs.js';
 import { DECKS, DEFAULT_DECK, EXOTIC_ODDS, DECK_BOX_EXOTIC_ODDS } from '../shared/decks.js';
+import { COSMETICS, COSMETICS_BY_ID, COSMETIC_KINDS, COSMETIC_RARITIES, COSMETIC_PACK, COSMETIC_DUPE_DUST } from '../shared/cosmetics.js';
 
 const DECKS_BY_ID = Object.fromEntries(DECKS.map((d) => [d.id, d]));
 const PAID_DECKS = DECKS.filter((d) => d.price > 0);
@@ -84,6 +86,7 @@ export function grantCard(userId, id, foil) {
 }
 
 export function openPack(userId, packId, rnd = secureRandom, rint = secureInt) {
+  if (packId === COSMETIC_PACK.id) return openMirrorPack(userId, rnd, rint);
   const pack = PACKS_BY_ID[packId];
   if (!pack) throw new HttpError(404, 'Sobre desconocido');
   return tx(() => {
@@ -182,7 +185,95 @@ export function setDeck(userId, deckId, exotic) {
 
 export function getCollection(userId) {
   const cards = q('SELECT card_id, level, copies, foil FROM user_cards WHERE user_id = ? ORDER BY card_id').all(userId).map(cardShape);
-  return { cards, items: getItems(userId), loadout: getLoadout(userId), decks: listOwnedDecks(userId), equippedDeck: getEquippedDeck(userId) };
+  return {
+    cards, items: getItems(userId), loadout: getLoadout(userId), decks: listOwnedDecks(userId), equippedDeck: getEquippedDeck(userId),
+    cosmetics: ownedCosmeticIds(userId), profileCosmetics: getProfileCosmetics(userId),
+  };
+}
+
+// --- cosméticos de perfil ---
+const COSMETICS_OF_RARITY = Object.fromEntries(COSMETIC_RARITIES.map((r) => [r, COSMETICS.filter((c) => c.rarity === r)]));
+
+export const ownedCosmeticIds = (userId) =>
+  q('SELECT cosmetic_id FROM user_cosmetics WHERE user_id = ? ORDER BY cosmetic_id').all(userId).map((r) => r.cosmetic_id);
+
+export function listCosmetics(userId) {
+  const owned = new Set(ownedCosmeticIds(userId));
+  return COSMETICS.map((c) => ({ ...c, owned: owned.has(c.id) }));
+}
+
+export function getProfileCosmetics(userId) {
+  return equippedCosmetics(userById(userId) || {});
+}
+
+/** Concede un cosmético; si ya lo tenías, polvo según rareza. */
+function grantCosmetic(userId, id) {
+  const ins = q('INSERT OR IGNORE INTO user_cosmetics (user_id, cosmetic_id, acquired_at) VALUES (?, ?, ?)').run(userId, id, Date.now());
+  if (ins.changes === 1) return { kind: 'cosmetic', id, isNew: true };
+  const dust = COSMETIC_DUPE_DUST[COSMETICS_BY_ID[id].rarity] || 0;
+  addItem(userId, 'polvo', dust);
+  return { kind: 'cosmetic', id, isNew: false, dust };
+}
+
+/** Tirada pura del Sobre del Espejo: ids de cosmético. TBC_TEST_COSMETIC=<id> fuerza ese id en todos los huecos (solo tests). */
+export function rollCosmeticPack(rnd = secureRandom, rint = secureInt) {
+  const forced = process.env.TBC_TEST_COSMETIC;
+  const ids = [];
+  for (let i = 0; i < COSMETIC_PACK.slots; i++) {
+    if (forced && COSMETICS_BY_ID[forced]) { ids.push(forced); continue; }
+    const rarity = weighted(COSMETIC_RARITIES.map((r) => [r, COSMETICS_OF_RARITY[r].length ? COSMETIC_PACK.odds[r] : 0]), rnd);
+    const list = COSMETICS_OF_RARITY[rarity];
+    ids.push(list[rint(0, list.length - 1)].id);
+  }
+  return ids;
+}
+
+function openMirrorPack(userId, rnd, rint) {
+  return tx(() => {
+    const paid = q('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?').run(COSMETIC_PACK.price, userId, COSMETIC_PACK.price);
+    if (paid.changes !== 1) throw new HttpError(402, 'No tienes suficientes Óbolos');
+    const items = rollCosmeticPack(rnd, rint).map((id) => grantCosmetic(userId, id));
+    const balance = q('SELECT balance FROM users WHERE id = ?').get(userId).balance;
+    return { items, balance };
+  });
+}
+
+export function buyCosmetic(userId, id) {
+  const c = typeof id === 'string' ? COSMETICS_BY_ID[id] : null;
+  if (!c) throw new HttpError(400, 'Cosmético desconocido');
+  if (!(c.price > 0)) throw new HttpError(400, 'Ese cosmético solo sale del Sobre del Espejo');
+  return tx(() => {
+    if (q('SELECT 1 FROM user_cosmetics WHERE user_id = ? AND cosmetic_id = ?').get(userId, c.id)) throw new HttpError(409, 'Ya tienes ese cosmético');
+    const paid = q('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?').run(c.price, userId, c.price);
+    if (paid.changes !== 1) throw new HttpError(402, 'No tienes suficientes Óbolos');
+    q('INSERT INTO user_cosmetics (user_id, cosmetic_id, acquired_at) VALUES (?, ?, ?)').run(userId, c.id, Date.now());
+    const balance = q('SELECT balance FROM users WHERE id = ?').get(userId).balance;
+    return { balance, cosmetics: listCosmetics(userId), item: { kind: 'cosmetic', id: c.id, isNew: true } };
+  });
+}
+
+/** Equipa/quita cosméticos. Solo cambian las claves presentes; cada valor es un id poseído del tipo correcto o null. */
+export function setProfileCosmetics(userId, body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Datos no válidos');
+  const changes = [];
+  for (const kind of COSMETIC_KINDS) {
+    if (!(kind in body)) continue;
+    const id = body[kind];
+    if (id !== null) {
+      if (typeof id !== 'string' || !COSMETICS_BY_ID[id]) throw new HttpError(400, 'Cosmético desconocido');
+      if (COSMETICS_BY_ID[id].kind !== kind) throw new HttpError(400, `Ese cosmético no es de tipo ${kind}`);
+    }
+    changes.push([kind, id]);
+  }
+  return tx(() => {
+    for (const [, id] of changes) {
+      if (id !== null && !q('SELECT 1 FROM user_cosmetics WHERE user_id = ? AND cosmetic_id = ?').get(userId, id)) {
+        throw new HttpError(403, 'No posees ese cosmético');
+      }
+    }
+    for (const [kind, id] of changes) q(`UPDATE users SET cosmetic_${kind} = ? WHERE id = ?`).run(id, userId);
+    return { profileCosmetics: getProfileCosmetics(userId) };
+  });
 }
 
 export function getLoadout(userId) {

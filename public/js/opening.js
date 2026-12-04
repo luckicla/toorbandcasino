@@ -15,7 +15,8 @@ import { icon, coin } from './icons.js';
 import { loadDecks, deckName } from './decks.js';
 import { playBoxOpening, forceCloseBoxOpening } from './boxopening.js';
 import { store } from './store.js';
-import { createFx } from './openfx.js';
+import { createFx, rayTexture } from './openfx.js';
+import { svgImg } from '../shared/art/cache.js';
 
 const RAR_ORDER = { comun: 0, raro: 1, epico: 2, mitico: 3 };
 const RC = { comun: '#cbc5b4', raro: '#5aa8ff', epico: '#b878ff', mitico: '#ffd35c' };
@@ -47,8 +48,38 @@ function mandalaSVG() {
 }
 
 /* ───────── Cachés y puentes opcionales (fondo WebGL y música) ───────── */
-const svgCache = new Map();
-const cached = (key, fn) => { let v = svgCache.get(key); if (v == null) { v = fn(); svgCache.set(key, v); } return v; };
+// El SVG de cada carta/sobre se genera UNA vez por escena; assets.js ya los memoiza (memoArt, ids únicos): no se regenera por fotograma ni entre aperturas.
+const cached = (_key, fn) => fn();
+
+/**
+ * Arte pesado (arcano: ~650 elementos + filtros SVG; sobre: ~130 KB) → <img>: el navegador lo rasteriza UNA vez y luego solo mueve una textura
+ * mientras vuela/gira (nada de re-evaluar feTurbulence ni cientos de paths al inclinar). Dentro de una imagen no existe la tipografía de la
+ * página, así que los <text> se separan en un <svg> ligero superpuesto (2-3 nodos) y conservan Cinzel. El CSS animado del foil
+ * (<style>) se quita: el brillo holográfico lo ponen las capas .pk-foil/.pk-glint (transform/opacity en el compositor).
+ */
+const artCache = new Map();
+function artSplit(key, make, wrap = '') {
+  let e = artCache.get(key);
+  if (e) return e;
+  const svg = make();
+  const texts = [];
+  const body = svg.replace(/<text[\s\S]*?<\/text>/g, (m) => { texts.push(m); return ''; }).replace(/<style[\s\S]*?<\/style>/g, '');
+  const open = (svg.match(/<svg[^>]*>/) || [''])[0];
+  e = { svg, body, over: texts.length ? open + (wrap ? `<g transform="${wrap}">` : '') + texts.join('') + (wrap ? '</g>' : '') + '</svg>' : '' };
+  if (artCache.size > 40) artCache.delete(artCache.keys().next().value);
+  artCache.set(key, e);
+  return e;
+}
+/** Nodo con el arte como <img> (+ texto en vivo). `crop(str)` ajusta el viewBox (mitades del sobre). Sin Blob/imagen: SVG en línea como antes. */
+function artNode(e, cls, decodes, crop = (x) => x) {
+  const img = svgImg(crop(e.body), { className: 'pk-img' });
+  if (!img) return fromHTML(crop(e.svg), cls);
+  const box = fromHTML('', cls);
+  box.append(img);
+  if (e.over) box.insertAdjacentHTML('beforeend', crop(e.over));
+  if (decodes && img.decode) decodes.push(img.decode().catch(() => {}));
+  return box;
+}
 
 let bgRef = null;
 if (typeof window !== 'undefined' && !window.tbcBg) import('./bg/index.js').then((m) => { bgRef = m.bg || m.default || null; }).catch(() => { /* sin fondo animado */ });
@@ -184,19 +215,22 @@ function openingScene(pack, rawItems) {
     const liftOf = (c, s = 1.1) => tr(c.x, c.y - G.ch * 0.07, 0, s);
 
     /* ── DOM ── */
-    const packHTML = cached('pack:' + pack.id, () => packSVG(pack.id));
+    const decodes = [];                                   // decodificación del arte (se espera la del sobre antes de la entrada; la de las cartas va en segundo plano)
+    const packArt = artSplit('pack:' + pack.id, () => packSVG(pack.id), 'translate(10 10)');
+    const packHTML = packArt.svg;
     const cropOk = packHTML.includes('viewBox="0 0 320 460"');
     const topBox = cropOk ? { y0: 0, hh: TOP_H } : { y0: 0, hh: SVG_H };
     const botBox = cropOk ? { y0: BOT_0, hh: SVG_H - BOT_0 } : { y0: 0, hh: SVG_H };
-    const crop = (box) => (cropOk ? packHTML.replace('viewBox="0 0 320 460"', `viewBox="0 ${box.y0} 320 ${box.hh}"`) : packHTML);
+    const crop2 = (x, box) => x.replace('viewBox="0 0 320 460"', `viewBox="0 ${box.y0} 320 ${box.hh}"`);
     const zigY = (i) => TEAR + (i % 2 ? 2.6 : -2.2) + Math.sin(i * 1.7) * 1.1;
     const zigPoly = (box, dir) => {
       const steps = 18, pts = [];
       for (let i = 0; i <= steps; i++) pts.push(`${(100 * i / steps).toFixed(1)}% ${(((zigY(i) - box.y0) / box.hh) * 100).toFixed(2)}%`);
       return dir === 'top' ? `polygon(0 0, 100% 0, ${pts.slice().reverse().join(', ')})` : `polygon(${pts.join(', ')}, 100% 100%, 0 100%)`;
     };
-    const topEl = fromHTML(crop(topBox), 'pk-part pk-top');
-    const botEl = fromHTML(crop(botBox), 'pk-part pk-bot');
+    const topEl = artNode(packArt, 'pk-part pk-top', decodes, (x) => (cropOk ? crop2(x, topBox) : x));
+    const botEl = artNode(packArt, 'pk-part pk-bot', decodes, (x) => (cropOk ? crop2(x, botBox) : x));
+    const packDecoded = Promise.all(decodes.splice(0));
     for (const [el, box, dir] of [[topEl, topBox, 'top'], [botEl, botBox, 'bottom']]) {
       el.style.top = (box.y0 / SVG_H * 100) + '%'; el.style.height = (box.hh / SVG_H * 100) + '%';
       el.style.clipPath = zigPoly(box, dir); el.style.webkitClipPath = el.style.clipPath;
@@ -217,7 +251,14 @@ function openingScene(pack, rawItems) {
     const packPos = h('div.pk-pack-pos', { role: 'button', tabindex: '0', 'aria-label': `${pack.name}: mantén pulsado o haz clic varias veces para rasgar el sobre` }, floatEl);
     const beam = h('div.pk-beam');
     const mandala = h('div.pk-mandala', { html: mandalaSVG() });
-    const rays = h('div.pk-rays'), rays2 = h('div.pk-rays.b');
+    // rayos: texturas pre-renderizadas (una vez) en vez de repeating-conic-gradient + mask-image sobre capas enormes
+    const TEX = {
+      rays: () => rayTexture({ color: '#e8c56d', alpha: 0.5, wedge: 1.2, period: 9, hold: 0, size: 640 }),
+      burstA: () => rayTexture({ color: '#ffe287', alpha: 0.78, wedge: 3.5, period: 16, hold: 0.06, size: 640 }),
+      burstB: () => rayTexture({ color: '#ff9646', alpha: 0.6, from: 7, wedge: 2, period: 11, hold: 0.06, size: 512 }),
+      aura: () => rayTexture({ color: '#ffe082', alpha: 0.7, wedge: 4, period: 18, hold: 0.2, size: 256 }),
+    };
+    const rays = h('div.pk-rays', { style: { backgroundImage: TEX.rays() } }), rays2 = h('div.pk-rays.b');
     const cardsBox = h('div.pk-cards');
     const dim = h('div.pk-dim');
     const under = h('div.pk-under');
@@ -245,11 +286,19 @@ function openingScene(pack, rawItems) {
       h('div.op-bg'), veil, h('h2.op-title', pack.name), world, flash, slabels, caption, hint, bar, dustPill, btnClose, summary, actions);
     // Fondo WebGL (window.tbcBg): si existe, el overlay se vuelve transparente y se oculta la página para que se vea girar.
     const bgPrev = BG();
-    let bgRelease = null;
+    let bgRelease = null, bgSaved = null;
     if (bgPrev) {
       overlay.classList.add('has-bg'); document.body.classList.add('pk-bg');
       try { bgRelease = typeof bgPrev.hold === 'function' ? bgPrev.hold('opening') : (bgPrev.setScene('opening'), null); } catch { /* sin escena */ }
       bgCall('setFocus', 0.5, 0.5);
+      // el fondo WebGL baja de calidad mientras dura la apertura (la escena es oscura y el protagonismo es de las cartas): menos píxeles y 30 fps
+      try {
+        if (typeof bgPrev.configure === 'function') {
+          const cur = bgPrev.configure({});
+          bgSaved = { scale: cur.scale, fps: cur.fps };
+          bgPrev.configure({ scale: Math.min(cur.scale ?? 0.5, 0.35), fps: Math.min(cur.fps ?? 60, 30) });
+        }
+      } catch { /* sin ajustes de calidad */ }
     }
     document.body.append(overlay);
     document.body.classList.add('modal-open');
@@ -285,8 +334,8 @@ function openingScene(pack, rawItems) {
     function buildCard(it, i) {
       const lvl = RAR_ORDER[it.rarity];
       const p = G.pos[i];
-      const front = h('div.oc-face.oc-front');
-      if (it.kind === 'arcana') front.append(fromHTML(cached(`arc:${it.id}:${it.foil ? 1 : 0}`, () => arcanaSVG(it.id, { foil: !!it.foil })), 'oc-art'));
+      const front = h('div.oc-face.oc-front', { 'aria-hidden': 'true' });   // no hay spoilers para lectores de pantalla hasta voltearla
+      if (it.kind === 'arcana') front.append(artNode(artSplit(`arc:${it.id}:${it.foil ? 1 : 0}`, () => arcanaSVG(it.id, { foil: !!it.foil })), 'oc-art', decodes));
       else front.append(h('div.oc-item', h('span.oc-item-ico', { html: icon(it.icon, 54) }), h('b', it.name), h('span.oc-item-qty', '×' + fmt(it.qty ?? 1))));
       let foilI = null;
       if (it.foil) { foilI = h('div.pk-foil-i'); front.append(h('div.pk-foil', foilI)); }
@@ -297,12 +346,12 @@ function openingScene(pack, rawItems) {
       else if (it.kind === 'arcana' && it.dupe) tags.append(h('span.oc-tag.dupe', it.dust ? `+${fmt(it.dust)} polvo` : 'Repetida'));
       if (it.foil) tags.append(h('span.oc-tag.foil', 'Foil'));
       front.append(tags);
-      const back = h('div.oc-face.oc-back', fromHTML(cached('back', () => cardBackSVG()), 'oc-art'), it.foil && h('div.pk-glint'));
+      const back = h('div.oc-face.oc-back', artNode(artSplit('back', () => cardBackSVG()), 'oc-art', decodes), it.foil && h('div.pk-glint'));
       const inner = h('div.oc-inner', back, front);
       const tl = h('div.oc-tilt', inner);
-      const aura = h('div.pk-aura', h('i.glow'), lvl >= 2 && h('i.ring'), lvl === 3 && h('i.rays'));
-      const el = h('div.oc.r-' + it.rarity, { role: 'button', tabindex: '0', 'aria-label': `Carta ${i + 1} sin revelar`, style: { '--cw': G.cw + 'px', opacity: 0, transform: tr(0, 0, 0, 0.4), zIndex: String(2 + i) } }, aura, tl);
-      const c = { it, el, tl, inner, aura, glare, foilI, i, lvl, x: p.x, y: p.y, a: p.a, flipped: false, landed: false, tiltOn: false };
+      const aura = h('div.pk-aura', h('i.glow'), lvl >= 2 && h('i.ring'), lvl === 3 && h('i.rays', { style: { backgroundImage: TEX.aura() } }));
+      const el = h('div.oc.r-' + it.rarity, { role: 'button', tabindex: '0', 'data-notip': '', 'aria-label': `Carta ${i + 1} sin revelar`, style: { '--cw': G.cw + 'px', opacity: 0, transform: tr(0, 0, 0, 0.4), zIndex: String(2 + i) } }, aura, tl);
+      const c = { it, el, front, tl, inner, aura, glare, foilI, i, lvl, x: p.x, y: p.y, a: p.a, flipped: false, landed: false, tiltOn: false };
       el.addEventListener('click', () => flip(c));
       el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); flip(c); } });
       // gesto táctil: deslizar hacia arriba sobre la carta también la voltea
@@ -679,7 +728,7 @@ function openingScene(pack, rawItems) {
     let raysBurst = null;
     function burstRays() {
       if (raysBurst) raysBurst.remove();
-      raysBurst = h('div.pk-rayburst', h('i'), h('i.b'));
+      raysBurst = h('div.pk-rayburst', h('i', { style: { backgroundImage: TEX.burstA() } }), h('i.b', { style: { backgroundImage: TEX.burstB() } }));
       under.append(raysBurst);
       A(raysBurst, [{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 0.9 }], { duration: 1400, easing: 'ease-out' });
       A(raysBurst.firstChild, [{ transform: 'scale(.3) rotate(0deg)' }, { transform: 'scale(1) rotate(40deg)' }], { duration: 1400, easing: 'cubic-bezier(.1,.8,.3,1)' });
@@ -707,6 +756,8 @@ function openingScene(pack, rawItems) {
     }
     function onRevealed(c, instant = false) {
       c.el.classList.add('revealed');
+      c.el.removeAttribute('data-notip');            // ya revelada: el tooltip de arcanos puede explicarla (antes delataría la carta)
+      c.front.removeAttribute('aria-hidden');
       showCaption(c);
       attachTilt(c);
       const it = c.it, [x, y] = centerOf(c.el);
@@ -743,8 +794,7 @@ function openingScene(pack, rawItems) {
       let raf = 0, nx = 0, ny = 0;
       const apply = () => {
         raf = 0;
-        c.tl.style.setProperty('--ry', (nx * 16).toFixed(1) + 'deg');
-        c.tl.style.setProperty('--rx', (-ny * 16).toFixed(1) + 'deg');
+        c.tl.style.transform = `rotateX(${(-ny * 16).toFixed(1)}deg) rotateY(${(nx * 16).toFixed(1)}deg)`;   // directo (sin variables CSS: no se reevalúa el estilo del subárbol)
         c.glare.style.transform = `translate(${(nx * 26).toFixed(1)}%, ${(ny * 26).toFixed(1)}%)`;
         c.glare.style.opacity = (Math.min(1, Math.hypot(nx, ny)) * 0.95).toFixed(2);
         if (c.foilI) c.foilI.style.transform = `translate(${(-nx * 22).toFixed(1)}%, ${(-ny * 22).toFixed(1)}%)`;
@@ -891,6 +941,7 @@ function openingScene(pack, rawItems) {
         document.body.classList.remove('pk-bg');
         try { if (bgRelease) bgRelease(); else bgCall('restore'); } catch { /* ignore */ }
         bgCall('setFocus', null);
+        if (bgSaved) bgCall('configure', bgSaved);                // restaura la calidad del fondo
       }
       drown(false);                                         // la música vuelve tras el ritual
       overlay.classList.remove('in'); overlay.classList.add('out');
@@ -924,6 +975,8 @@ function openingScene(pack, rawItems) {
     /* ── Guion ── */
     (async () => {
       await nextFrame();
+      await Promise.race([packDecoded, wait(900)]);            // el sobre ya está rasterizado cuando empieza a volar (sin parpadeo)
+      if (closed) return;
       // las cartas (SVG pesados) se construyen mientras el sobre entra (animación en el compositor)
       later(() => { buildCards(); resolveCards(); }, 60);
       A(veil, [{ opacity: 0 }, { opacity: 1 }], { duration: 1500, easing: 'ease-out' });

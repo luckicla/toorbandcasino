@@ -96,7 +96,9 @@ async function logout() {
 // Barajas: el contrato siempre entrega equippedDeck:{id,exotic}; aquí se normaliza por si la RPC devuelve texto o null.
 const DEFAULT_DECK = 'grabado';
 const normDeck = (d) => (typeof d === 'string' ? { id: d, exotic: false } : { id: d?.id || DEFAULT_DECK, exotic: !!d?.exotic });
-const withDeck = (u) => (u && typeof u === 'object' ? { ...u, equippedDeck: normDeck(u.equippedDeck) } : u);
+const withDeck = (u) => (u && typeof u === 'object' ? { ...u, equippedDeck: normDeck(u.equippedDeck), cosmetics: normCos(u.cosmetics) } : u);
+// Cosméticos de perfil: el contrato siempre entrega {frame,portrait,banner,title} (ids o null).
+const normCos = (c) => ({ frame: c?.frame || null, portrait: c?.portrait || null, banner: c?.banner || null, title: c?.title || null });
 
 async function me() {
   const c = await getClient();
@@ -160,12 +162,19 @@ const ROUTES = [
   R('POST', /^api\/friends\/([^/]+)\/accept$/, (m) => rpc('friend_accept', { p_username: dec(m[1]) })),
   R('POST', /^api\/friends\/([^/]+)\/decline$/, (m) => rpc('friend_decline', { p_username: dec(m[1]) })),
   R('DELETE', /^api\/friends\/([^/]+)$/, (m) => rpc('friend_remove', { p_username: dec(m[1]) })),
-  R('GET', /^api\/shop$/, async () => { const r = (await rpc('get_shop')) || {}; return { ...r, decks: Array.isArray(r.decks) ? r.decks : [] }; }),
+  R('GET', /^api\/shop$/, async () => { const r = (await rpc('get_shop')) || {}; return { ...r, decks: Array.isArray(r.decks) ? r.decks : [], cosmetics: Array.isArray(r.cosmetics) ? r.cosmetics : [] }; }),
   R('POST', /^api\/shop\/open$/, (_m, b = {}) => rpc('open_pack', { p_pack: b.packId })),
   // buy_deck devuelve además deck:{id,exotic} (comprar = abrir la caja; exotic=true si tocó la exótica): se normaliza sin perderlo.
   R('POST', /^api\/shop\/deck$/, async (_m, b = {}) => {
     const r = (await rpc('buy_deck', { p_deck: b.deckId })) || {};
     return { ...r, deck: { id: r.deck?.id || b.deckId, exotic: r.deck?.exotic === true } };
+  }),
+  R('POST', /^api\/shop\/cosmetic$/, (_m, b = {}) => rpc('buy_cosmetic', { p_id: b.id })),
+  // Claves presentes: id poseído o null (quitar); ausentes = sin cambios ('' en la RPC).
+  R('PUT', /^api\/profile\/cosmetics$/, async (_m, b = {}) => {
+    const p = (k) => (b[k] === undefined ? '' : b[k]);
+    const r = (await rpc('set_profile_cosmetics', { p_frame: p('frame'), p_portrait: p('portrait'), p_banner: p('banner'), p_title: p('title') })) || {};
+    return { ...r, profileCosmetics: normCos(r.profileCosmetics ?? b) };
   }),
   R('PUT', /^api\/deck$/, async (_m, b = {}) => {
     const r = (await rpc('set_deck', { p_deck: b.id, p_exotic: b.exotic === true })) || {};
@@ -173,7 +182,7 @@ const ROUTES = [
   }),
   R('GET', /^api\/collection$/, async () => {
     const r = (await rpc('get_collection')) || {};
-    return { ...r, decks: Array.isArray(r.decks) ? r.decks : [], equippedDeck: normDeck(r.equippedDeck) };
+    return { ...r, decks: Array.isArray(r.decks) ? r.decks : [], equippedDeck: normDeck(r.equippedDeck), cosmetics: Array.isArray(r.cosmetics) ? r.cosmetics : [], profileCosmetics: normCos(r.profileCosmetics) };
   }),
   R('POST', /^api\/collection\/upgrade$/, (_m, b = {}) => rpc('upgrade_card', { p_id: b.id })),
   R('POST', /^api\/collection\/craft$/, (_m, b = {}) => rpc('craft_card', { p_id: b.id })),
@@ -181,6 +190,7 @@ const ROUTES = [
   R('GET', /^api\/rooms$/, () => rpc('list_rooms')),
   R('POST', /^api\/rooms$/, (_m, b = {}) => rpc('create_room', {
     p_name: b.name ?? '', p_mode: b.mode, p_private: !!b.private, p_max: b.maxPlayers, p_stakes: b.stakes, p_bots: b.bots === true,
+    ...(b.reveal ? { p_reveal: b.reveal } : {}), // solo si se elige: así un esquema sin actualizar sigue aceptando la llamada
   })),
   R('GET', /^api\/rooms\/code\/([^/]+)$/, async (m) => {
     try { return await rpc('room_by_code', { p_code: dec(m[1]).toUpperCase() }); } catch (e) { const x = toApiError(e); if (x.status === 400) x.status = 404; throw x; }

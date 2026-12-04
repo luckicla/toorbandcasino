@@ -104,6 +104,15 @@ const MIGRATIONS = [
     PRIMARY KEY (user_id, deck_id, exotic)
   );
   `,
+  // v3: cosméticos de perfil (marcos, retratos, fondos y títulos)
+  `
+  CREATE TABLE IF NOT EXISTS user_cosmetics (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    cosmetic_id TEXT NOT NULL,
+    acquired_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, cosmetic_id)
+  );
+  `,
 ];
 
 /** Añade una columna solo si no existe (migración idempotente). */
@@ -121,6 +130,9 @@ function migrate() {
       if (v === 1) {
         addColumn('users', 'equipped_deck', "TEXT NOT NULL DEFAULT 'grabado'");
         addColumn('users', 'equipped_exotic', 'INTEGER NOT NULL DEFAULT 0');
+      }
+      if (v === 2) {
+        for (const k of ['frame', 'portrait', 'banner', 'title']) addColumn('users', `cosmetic_${k}`, 'TEXT');
       }
       db.exec(`PRAGMA user_version = ${v + 1}`);
       db.exec('COMMIT');

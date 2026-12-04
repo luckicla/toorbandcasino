@@ -2,10 +2,12 @@
 import { A } from '../api.js';
 import { store } from '../store.js';
 import { ARCANA, BY_ID, arcanaSVG, svgMask, rarityLabel, RARITY_ORDER, arcanaOf } from '../assets.js';
-import { h, fromHTML, tilt, toast, toastError, openModal, loading, errorState, fmt, debounce, busy } from '../ui.js';
+import { h, fromHTML, tilt, gyroTilt, toast, toastError, openModal, loading, errorState, fmt, debounce, busy } from '../ui.js';
 import { icon } from '../icons.js';
 import { loadDecks, DECKS, DEFAULT_DECK, normDeck, equippedDeck, equipDeck, deckName } from '../decks.js';
 import { deckBox3D, openDeckViewer } from '../deckui.js';
+import { isMob, swipeTabs, touchDrag, variantPager } from '../mobile.js';   // móvil: pestañas deslizables, arrastre con el dedo, variantes en carrusel
+import { explainBadge, showArcanaTip } from '../tooltip.js';
 
 export const title = 'Colección';
 
@@ -51,13 +53,19 @@ export async function mount(root, { query = {} } = {}) {
       h('p.hint.center', { style: 'margin:.8rem 0 0' }, 'Arrastra un Arcano a un hueco, o usa el botón ', h('b', '+'), '. Hasta 3.'),
       saveNote);
     arcanaPanel = h('div.coll-panel', { role: 'tabpanel' }, statsEl,
-      h('div.coll-layout', h('div.coll-main', h('div.coll-toolbar', chipsEl, h('label.switch', h('input', { type: 'checkbox', onChange: (e) => { onlyOwned = e.target.checked; paintGrid(); } }), h('span.track'), h('span.small', 'Solo conseguidas'))), gridEl), panel));
+      h('div.coll-layout', h('div.coll-main', h('p.hint.center.coll-touch-hint', 'Toca ＋ para añadir a la Tirada. Mantén pulsado y arrastra a un hueco, o mantén sin mover para ver la ficha.'), h('div.coll-toolbar', chipsEl, h('label.switch', h('input', { type: 'checkbox', onChange: (e) => { onlyOwned = e.target.checked; paintGrid(); } }), h('span.track'), h('span.small', 'Solo conseguidas'))), gridEl), panel));
     decksPanel = h('div.coll-panel', { role: 'tabpanel', hidden: true });
     tabsEl = h('div.tabs.shop-tabs', { role: 'tablist' }, [['arcanos', 'Arcanos'], ['barajas', 'Barajas']].map(([k, l]) => h('button', { type: 'button', role: 'tab', dataset: { tab: k }, onClick: () => setTab(k) }, l)));
     host.replaceChildren(
       h('div.page-title', h('h1', 'Colección'), h('p', 'Los veintidós Arcanos Mayores y tus barajas.')),
       tabsEl, arcanaPanel, decksPanel);
     paintStats(); paintChips(); paintGrid(); paintSlots();
+    cleanups.push(swipeTabs(tabsEl, host));
+    cleanups.push(touchDrag(gridEl, {            // táctil: mantener 220 ms + arrastrar una carta a un hueco de la Tirada
+      itemOf: (t) => { const el = t.closest('.ctile.owned'); return el ? { el, id: el.dataset.arc } : null; },
+      slotOf: (x, y) => { const el = document.elementFromPoint(x, y)?.closest('.slot'); return el ? { el, i: +el.dataset.i } : null; },
+      onDrop: (id, i) => dropOnSlot(i, id),
+    }));
     setTab(tab, false);
   }
 
@@ -149,7 +157,7 @@ export async function mount(root, { query = {} } = {}) {
     const inTirada = data.loadout.includes(a.id);
     const art = fromHTML(arcanaSVG(a.id, { foil: !!c?.foil }), 'ctile-art');
     const el = h('div.ctile.r-' + a.rarity + (c ? '.owned' : '.locked') + (inTirada ? '.in-tirada' : ''),
-      { tabindex: '0', role: 'button', 'aria-label': c ? `${a.name}, nivel ${c.level}` : `${a.name}, sin conseguir`, draggable: c ? 'true' : 'false' },
+      { tabindex: '0', role: 'button', 'aria-label': c ? `${a.name}, nivel ${c.level}` : `${a.name}, sin conseguir`, draggable: c && !isMob() ? 'true' : 'false', dataset: { arc: a.id } },
       art,
       c && h('div.ctile-lv', ROMAN_LV[c.level] || c.level),
       c && c.copies > 0 && h('div.ctile-copies', { title: c.copies + ' copias extra' }, '+' + c.copies),
@@ -157,6 +165,7 @@ export async function mount(root, { query = {} } = {}) {
       inTirada && h('div.ctile-badge', { title: 'En tu Tirada', html: icon('star', 14) }),
       c && h('button.ctile-add', { type: 'button', title: inTirada ? 'Quitar de la Tirada' : 'Añadir a la Tirada', 'aria-label': inTirada ? 'Quitar de la Tirada' : 'Añadir a la Tirada', html: icon(inTirada ? 'minus' : 'plus', 16),
         onClick: (e) => { e.stopPropagation(); toggleLoadout(a.id); } }),
+      explainBadge(a.id),
       h('div.ctile-name', c ? a.name : h('span', a.roman, ' · ???')));
     el.addEventListener('click', () => openDetail(a.id));
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter') openDetail(a.id); });
@@ -238,7 +247,8 @@ export async function mount(root, { query = {} } = {}) {
       const svg = arcanaSVG(id, { foil: !!c?.foil });
       const big = h('div.big-card.r-' + a.rarity + (c ? '' : '.locked') + (orient === 'reversed' ? '.rev' : ''), { style: { '--pmask': svgMask(svg) } },
         h('div.big-tilt', h('div.big-art', { html: svg }), c?.foil && h('div.big-foil'), h('div.big-glare')));
-      disposeTilt = tilt(big, { max: 16 });
+      const offT = tilt(big, { max: 16 }), offG = gyroTilt(() => [big]);
+      disposeTilt = () => { offT(); offG(); };
 
       const orientSeg = h('div.seg.fill', [['upright', 'Derecho'], ['reversed', 'Invertido']].map(([k, l]) => h('button', { type: 'button', class: orient === k ? 'on' : '', onClick: () => { orient = k; big.classList.toggle('rev', k === 'reversed'); paintFx(); orientSeg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', ['upright', 'reversed'][i] === k)); } }, l)));
       const gameSeg = h('div.seg.fill', [['bj', 'Blackjack'], ['holdem', "Hold'em"]].map(([k, l]) => h('button', { type: 'button', class: game === k ? 'on' : '', onClick: () => { game = k; paintFx(); gameSeg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', ['bj', 'holdem'][i] === k)); } }, l)));
@@ -275,15 +285,18 @@ export async function mount(root, { query = {} } = {}) {
       actions.append(h('div.req', h('small.dim', 'Polvo: '), h('span', `${fmt(polvo)} disponible`), polvo < cost && h('small', { style: 'color:#ff8d95' }, ` · faltan ${cost - polvo}`)), craftBtn);
       if (c) actions.append(h('button.btn.sm' + (inT ? '.ghost' : ''), { type: 'button', onClick: () => toggleLoadout(id) }, h('span', { html: icon(inT ? 'minus' : 'plus', 16) }), inT ? 'Quitar de la Tirada' : 'Añadir a la Tirada'));
 
+      // móvil: las 4 variantes (juego × orientación) en pestañas + carrusel; la carta se voltea con las invertidas
+      const pager = variantPager(a, { start: (game === 'bj' ? 0 : 2) + (orient === 'upright' ? 0 : 1), onChange: (g, o) => { game = g; orient = o; big.classList.toggle('rev', o === 'reversed'); } });
+      const qBtn = h('button.detail-q', { type: 'button', 'aria-label': 'Ficha del Arcano', title: 'Ficha del Arcano', onClick: () => showArcanaTip(big, id, { pinned: true }) }, '?');
       wrap.replaceChildren(
-        h('div.detail-art', big, h('p.hint.center', 'Mueve el cursor sobre la carta')),
+        h('div.detail-art', big, qBtn, h('p.hint.center', matchMedia('(pointer: coarse)').matches ? 'Arrastra sobre la carta para inclinarla' : 'Mueve el cursor sobre la carta')),
         h('div.detail-info',
           h('div.detail-head', h('span.caps.dim.small', `${a.roman} · Arcano Mayor`), h('h2', a.name),
             h('div.row', { style: 'gap:.5rem' }, h('span.chip.r-' + a.rarity, rarityLabel(a.rarity)),
               c ? h('span.chip', 'Nivel ' + ROMAN_LV[lv]) : h('span.chip.crimson', 'Sin conseguir'), c?.foil && h('span.chip', 'Foil'), c && c.copies > 0 && h('span.chip', `${c.copies} ${c.copies === 1 ? 'copia extra' : 'copias extra'}`))),
           a.flavor && h('p.flavor', `«${a.flavor}»`),
           costRow,
-          h('div.grid-2', orientSeg, gameSeg), fx,
+          h('div.grid-2.fx-desktop', orientSeg, gameSeg), h('div.fx-desktop', fx), pager.el,
           a.omen?.text && h('div.omen', h('small.caps', 'Como Presagio'), h('p', a.omen.text)),
           actions));
     }

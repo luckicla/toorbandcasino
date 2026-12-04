@@ -4,7 +4,26 @@
 const rad = (d) => (d * Math.PI) / 180;
 const norm = (x, y) => { const l = Math.hypot(x, y) || 1; return [+(x / l).toFixed(3), +(y / l).toFixed(3)]; };
 
-export function seatLayout(n, { mode, compact }) {
+/** Móvil vertical: mesa ovalada alta; rivales en 1-2 filas arriba, tú abajo. Tabla de filas por nº de rivales. */
+function portLayout(n, mode) {
+  const m = Math.max(0, n - 1);
+  const bj = mode === 'blackjack';
+  const rows = m <= 3 ? [m] : [Math.floor(m / 2), m - Math.floor(m / 2)];
+  // y del centro del bloque avatar+nombre (las cartas cuelgan debajo). Presupuesto vertical: banca/bote, 1-2 filas de rivales, tú abajo.
+  const ys = bj ? (rows.length === 1 ? [40] : [28.5, 54]) : (rows.length === 1 ? [17] : [11.5, 36.5]);
+  const out = [{ x: 25, y: 86, dx: 1, dy: 0 }]; // tú: avatar a la izquierda, cartas grandes al centro, total a su derecha
+  rows.forEach((cnt, r) => {
+    for (let i = 0; i < cnt; i++) {
+      const t = cnt === 1 ? 0.5 : i / (cnt - 1);
+      const span = cnt === 1 ? 0 : cnt === 2 ? 0.5 : 0.66;
+      out.push({ x: +(50 + (t - 0.5) * 2 * span * 50).toFixed(2), y: ys[r], dx: 0, dy: 1 });
+    }
+  });
+  return out;
+}
+
+export function seatLayout(n, { mode, compact, variant }) {
+  if (variant === 'port') return portLayout(n, mode);
   const out = [];
   const m = Math.max(0, n - 1);
   if (compact) {

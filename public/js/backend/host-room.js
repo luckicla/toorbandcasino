@@ -52,10 +52,12 @@ export function createHostRoom(deps) {
   const info = deps.room;
   const mode = info.mode;
   if (!STAKES[mode]?.[info.stakes]) throw new Error('Apuestas no válidas');
+  // Cartas visibles de los rivales (igual que normReveal de shared/engine/cards.js; sin import para poder cargarlo en Node sin /shared/).
+  const reveal = ['none', 'one', 'all'].includes(info.reveal) ? info.reveal : (mode === 'holdem' ? 'none' : 'all');
 
   const room = {
     id: info.id, name: info.name, mode, private: !!info.private, maxPlayers: info.maxPlayers, stakes: info.stakes,
-    bots: info.bots === true, config: { ...STAKES[mode][info.stakes] },
+    bots: info.bots === true, reveal, config: { ...STAKES[mode][info.stakes], reveal },
     state: null, seats: new Map(), botIds: new Map(), botSeq: 0,
     inHand: false, handEnded: false, waiting: false, timer: null, turn: null, handHumans: new Set(), stuck: 0, closed: false, failures: 0,
   };
@@ -74,7 +76,7 @@ export function createHostRoom(deps) {
   const seatCount = () => room.seats.size + room.botIds.size;
 
   function summary() {
-    return { id: room.id, name: room.name, mode, private: room.private, players: seatCount(), maxPlayers: room.maxPlayers, stakes: room.stakes };
+    return { id: room.id, name: room.name, mode, private: room.private, players: seatCount(), maxPlayers: room.maxPlayers, stakes: room.stakes, reveal: room.reveal };
   }
   function roomMessage() {
     const players = [];

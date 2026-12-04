@@ -4,6 +4,8 @@ import { Seat, Omen, Tirada, InvokeModal, castFx, SidePanel, Banner, needsTarget
 import { seatLayout } from './layout.js';
 import { engravingSVG } from './figures.js';
 import { music } from '../audio/music.js';
+import { mountMobile } from './mobile.js';
+import { revealText, revealTitle } from '../reveal.js';
 
 export class TableBase {
   /**
@@ -30,7 +32,8 @@ export class TableBase {
     this.btnExit.onclick = () => ctx.exit?.();
     this.title = h('div', { class: 'tbl-title' },
       h('b', {}, mode === 'blackjack' ? 'Blackjack' : 'Texas Hold’em'),
-      h('span', { class: 'tag' }, ctx.label || (ctx.online ? 'En línea' : 'Práctica')));
+      h('span', { class: 'tag' }, ctx.label || (ctx.online ? 'En línea' : 'Práctica')),
+      this.revealTag = h('span', { class: 'tag reveal-tag', hidden: true }));
     this.handLbl = h('div', { class: 'tbl-hand' });
     this.btnSide = h('button', { class: 'btn ghost side-toggle', type: 'button', title: 'Crónica y chat', 'aria-pressed': 'true' }, 'Crónica');
     this.btnSide.onclick = () => this.toggleSide();
@@ -74,6 +77,7 @@ export class TableBase {
     this.ro.observe(this.stage);
     this.listen(document, 'keydown', (e) => this.keydown(e));
     if (matchMedia('(max-width: 820px)').matches) this.toggleSide(false);
+    mountMobile(this); // capa táctil (css/mobile-table.css): clases mob/mob-port/mob-land, Tirada plegable, hojas, háptica, wake lock
     this.relayout();
   }
   listen(t, ev, fn, o) { t.addEventListener(ev, fn, o); this._listeners.push([t, ev, fn, o]); }
@@ -85,7 +89,8 @@ export class TableBase {
   }
   relayout() {
     const r = this.stage.getBoundingClientRect();
-    const compact = r.width < 700 || r.width / Math.max(1, r.height) < 1.12;
+    const mv = this.mobVariant; // 'port' | 'land' | undefined (mobile.js)
+    const compact = mv === 'land' ? false : mv === 'port' ? true : r.width < 700 || r.width / Math.max(1, r.height) < 1.12;
     if (compact !== this.compact) { this.compact = compact; this.root.classList.toggle('compact', compact); }
     this._laykey = null;
     if (this.order) this.placeSeats(this.order);
@@ -100,6 +105,12 @@ export class TableBase {
   /** Datos de la sala (mensaje {t:'room'}): pone el nombre en la barra. */
   setRoom(r) {
     if (!r) return;
+    // cosméticos de perfil de los jugadores (PublicUser.cosmetics, fijados al sentarse): se pintan en sus asientos
+    if (Array.isArray(r.players)) {
+      this.roomCos ||= new Map();
+      for (const p of r.players) if (p && p.id != null) this.roomCos.set(String(p.id), p.cosmetics || null);
+      for (const s of this.seats.values()) s.refreshCosmetics?.();
+    }
     const tag = this.title.querySelector('.tag');
     if (tag && r.name) tag.textContent = String(r.name);
   }
@@ -162,6 +173,8 @@ export class TableBase {
     if (!view) return;
     const prev = this.view;
     this.view = view;
+    const rv = view.config?.reveal; // regla de cartas de los rivales (chip en la cabecera)
+    if (rv) { this.revealTag.hidden = false; this.revealTag.textContent = revealText(rv); this.revealTag.title = revealTitle(rv); }
     this.setWait(null);
     this.root.classList.remove('connecting');
     const you = view.you;
@@ -209,8 +222,8 @@ export class TableBase {
   }
 
   placeSeats(order) {
-    const key = order.length + '|' + this.compact;
-    if (key !== this._laykey) { this._laykey = key; this._lay = seatLayout(order.length, { mode: this.mode, compact: this.compact }); }
+    const key = order.length + '|' + this.compact + '|' + (this.mobVariant || '');
+    if (key !== this._laykey) { this._laykey = key; this._lay = seatLayout(order.length, { mode: this.mode, compact: this.compact, variant: this.mobVariant }); }
     const lay = this._lay;
     // sin asiento propio: se omite la posición 0
     order.forEach((p, i) => {

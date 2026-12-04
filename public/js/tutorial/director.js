@@ -74,7 +74,7 @@ export class Director {
     this.card.hidden = true;
 
     this.candles = Array.from({ length: this.total }, (_, i) => h('span.tuto-candle', { html: CANDLE, title: 'Paso ' + (i + 1) }));
-    this.btnSkip = h('button.btn.ghost.sm.tuto-skip', { type: 'button', onClick: () => this.onSkip?.() }, 'Saltar');
+    this.btnSkip = h('button.btn.ghost.sm.tuto-skip', { type: 'button', onClick: () => this.onSkip?.() }, 'Saltar', h('span.long', ' tutorial'));
     this.top = h('header.tuto-top',
       h('span.tuto-tag', 'Tutorial'), h('div.tuto-progress', { role: 'progressbar', 'aria-valuemin': 1, 'aria-valuemax': this.total }, this.candles), this.btnSkip);
 

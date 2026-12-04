@@ -7,50 +7,57 @@
 //   bg.pulse({ color: 'mitico', strength: .8 })   destello (color '#hex' | rareza | [r,g,b])
 //   bg.setFocus(x, y) | setFocus(element) | setFocus(null)   centro del remolino (0..1 o px)
 //   bg.configure({ scale, pixel, crt, fps, adaptive })        calidad
+//   const done = bg.throttle('mi-overlay', { fps: 30 })       un overlay pesado encima: el fondo baja a 30 fps hasta done()
+//   const done = bg.throttle('vista-opaca', { pause: true })  algo opaco lo tapa entero: se pausa (no se ve) hasta done()
 //
-// Se monta solo al importarse. Ajustes: localStorage 'tbc.bg' = 'gl' | 'css' | 'off', o window.__TBC_BG = { mode, scale, pixel, crt, fps, adaptive }.
-import { SCENES, DEFAULT_SCENE, NUMERIC, cloneParams, lerpParams, smootherstep, sceneForHash, resolveScene, parseColor } from './scenes.js';
+// Rendimiento: si el navegador lo permite, el shader se pinta en un Worker con OffscreenCanvas (su propio
+// requestAnimationFrame): el remolino no da tirones aunque el hilo principal esté ocupado, y cada frame del fondo ya no
+// fuerza estilo + maquetación + commit de todas las capas de la página. Si no, el mismo bucle corre en el hilo principal.
+// Solo: se pausa con la pestaña oculta; con un modal abierto (sin apertura de sobre) va a 30 fps.
+//
+// Se monta solo al importarse. Ajustes: localStorage 'tbc.bg' = 'gl' | 'css' | 'off', o window.__TBC_BG = { mode, scale, pixel, crt, fps, adaptive, worker }.
+import { SCENES, DEFAULT_SCENE, NUMERIC, cloneParams, sceneForHash, resolveScene, parseColor } from './scenes.js';
 import { createRenderer } from './renderer.js';
+import { createSim, createLoop, canvasSize, DUR } from './sim.js';
 
-const DUR = 2000;                       // transición entre escenas (ms)
 const hasDom = typeof document !== 'undefined' && typeof window !== 'undefined';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const rgb = (c) => `rgb(${c.map((x) => Math.round(x * 255)).join(',')})`;
 
 function readPrefs() {
-  const p = { mode: 'auto', scale: 0.5, pixel: 1, crt: 1, fps: 60, adaptive: true, maxPixels: 640000, minScale: 0.3 };
+  const p = { mode: 'auto', scale: 0.5, pixel: 1, crt: 1, fps: 60, adaptive: true, maxPixels: 640000, minScale: 0.3, worker: true };
   try { const m = localStorage.getItem('tbc.bg'); if (m === 'gl' || m === 'css' || m === 'off') p.mode = m; } catch { /* sin storage */ }
   Object.assign(p, window.__TBC_BG || {});
   return p;
 }
 
+const canOffscreen = () => hasDom && typeof Worker === 'function' && typeof OffscreenCanvas === 'function'
+  && typeof HTMLCanvasElement !== 'undefined' && 'transferControlToOffscreen' in HTMLCanvasElement.prototype;
+
 function createBg() {
   const cfg = hasDom ? readPrefs() : { mode: 'off' };
-  const listeners = { frame: new Set() };
   const reduced = hasDom && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
-  let host = null, canvas = null, veil = null, fb = null, renderer = null, mode = 'off';
-  let sceneName = DEFAULT_SCENE, routeScene = DEFAULT_SCENE, manual = null;
+  let host = null, canvas = null, veil = null, fb = null, mode = 'off';
+  // hilo principal: renderer + sim + loop; worker: solo el proxy
+  let renderer = null, sim = null, loop = null, worker = null;
+  let wStats = null, wParams = null;
+  let sceneName = DEFAULT_SCENE, routeScene = DEFAULT_SCENE, manual = null, target = cloneParams(SCENES[DEFAULT_SCENE]);
   const holds = [];
-  let cur = cloneParams(SCENES[DEFAULT_SCENE]);       // parámetros mostrados ahora
-  let from = cloneParams(cur), to = cloneParams(cur);
-  let tw = 1, twDur = DUR;
-  let spinT = Math.random() * 6.28, flowT = Math.random() * 40, clock = Math.random() * 100;
-  const focus = [0.5, 0.5], focusTo = [0.5, 0.5];
-  let pulse = 0, pulseR = 1.5, pulseRate = 1.7; const pulseC = [1, 0.8, 0.4];
-  let raf = 0, last = 0, lastDraw = 0, interval = 1000 / cfg.fps, paused = false, born = 0, tableTimer = 0;
-  let scale = cfg.scale, slow = 0, frames = 0, cooldown = 40, fpsEma = 60, drawMs = 0;
-  let lost = 0, ready = false;
+  const throttles = new Map();
+  let born = 0, tableTimer = 0, lost = 0, ready = false, drawMs = 0, paused = false;
+  const seeds = [Math.random() * 6.28, Math.random() * 40, Math.random() * 100];
+  const post = (m, tr) => { try { worker?.postMessage(m, tr || []); } catch { /* worker caído */ } };
 
   /* ───────── escenas ───────── */
   function applyScene(spec, { snap = false, duration } = {}) {
-    const target = resolveScene(spec);
-    if (!target) { console.warn('[bg] escena desconocida:', spec); return false; }
+    const t = resolveScene(spec);
+    if (!t) { console.warn('[bg] escena desconocida:', spec); return false; }
     sceneName = typeof spec === 'string' ? spec : 'custom';
-    from = cloneParams(cur); to = target;
-    twDur = snap ? 0 : (duration ?? DUR);
-    tw = twDur <= 0 ? 1 : 0;
-    if (tw === 1) { cur = cloneParams(to); }
+    target = t;
+    const opts = { snap, duration: snap ? 0 : (duration ?? DUR) };
+    if (sim) sim.apply(t, opts);
+    if (worker) post({ type: 'scene', target: t, opts });
     if (mode === 'css') paintFallback();
     return true;
   }
@@ -82,71 +89,86 @@ function createBg() {
     }, 250);
   }
 
-  /* ───────── bucle ───────── */
-  const motion = () => (reduced.matches ? 0.12 : 1);
+  /* ───────── adaptación a lo que hay encima ───────── */
+  // Tope de fps y pausa según overlays: throttle() explícitos + modal abierto (salvo la apertura de sobre, donde el
+  // remolino es el protagonista y debe ir fluido) + pestaña oculta.
+  function adapt() {
+    if (mode !== 'webgl') return;
+    let cap = 0, cover = false;
+    for (const o of throttles.values()) { if (o.pause) cover = true; if (o.fps > 0) cap = cap ? Math.min(cap, o.fps) : o.fps; }
+    const b = document.body.classList;
+    if (b.contains('modal-open') && !b.contains('pk-bg')) cap = cap ? Math.min(cap, 30) : 30;
+    const visible = !document.hidden && !cover;
+    if (worker) { post({ type: 'cap', fps: cap }); post({ type: 'visible', on: visible }); }
+    else if (loop) { loop.setCap(cap); if (visible) loop.start(); else loop.stop(); }
+  }
 
-  /** Avanza dt segundos y pinta un frame (también lo usan las capturas deterministas con el bucle en pausa). */
-  function frame(dt) {
-    const m = motion();
-
-    if (tw < 1) {
-      tw = twDur <= 0 ? 1 : Math.min(1, tw + (dt * 1000) / twDur);
-      lerpParams(from, to, smootherstep(tw), cur);
-    }
-    spinT = (spinT + dt * cur.spin * m) % (Math.PI * 2 * 64);
-    flowT += dt * cur.flow * m;
-    clock += dt * (reduced.matches ? 0.35 : 1);
-    const k = 1 - Math.exp(-dt * 2.6);
-    focus[0] += (focusTo[0] - focus[0]) * k; focus[1] += (focusTo[1] - focus[1]) * k;
-    if (pulse > 0.002) { pulse *= Math.exp(-dt * pulseRate); pulseR += dt * 0.6; } else pulse = 0;
-
+  /* ───────── hilo principal ───────── */
+  function mainDraw(dt) {
     const t0 = performance.now();
-    renderer.draw({ time: clock, spinT, flowT, pix: cfg.pixel, crt: cfg.crt * (reduced.matches ? 0.6 : 1), p: cur, focus, pulse, pulseR, pulseC });
+    renderer.draw(sim.step(dt, { reduced: reduced.matches, pixel: cfg.pixel, crt: cfg.crt }));
     drawMs += (performance.now() - t0 - drawMs) * 0.05;
-
-    if (!ready) { ready = true; document.body.classList.add('tbc-bg-on'); }
+    markReady();
+  }
+  function mainResize(s) {
+    if (!renderer) return;
+    const [w, h] = canvasSize(window.innerWidth || 1, window.innerHeight || 1, s, cfg.maxPixels);
+    renderer.resize(w, h);
+  }
+  function startMain() {
+    renderer = createRenderer(canvas, {
+      strict: cfg.mode !== 'gl', preserve: !!cfg.preserve,
+      onLost: () => { loop?.stop(); if (++lost > 3) mountFallback(); },
+      onRestored: () => { mainResize(loop.scale); adapt(); },
+    });
+    if (!renderer) return false;
+    sim = sim || createSim(sceneName, seeds);
+    sim.apply(target, { snap: true });
+    loop = createLoop({ raf: (f) => requestAnimationFrame(f), caf: (i) => cancelAnimationFrame(i), draw: mainDraw, resize: mainResize, cfg });
+    if (paused) loop.pause();
+    mode = 'webgl';
+    mainResize(cfg.scale);
+    return true;
   }
 
-  function step(now) {
-    raf = requestAnimationFrame(step);
-    if (paused) return;
-    const el = now - lastDraw;
-    // con un modal abierto (backdrop-filter sobre el canvas) basta con 30 fps
-    const iv = document.body.classList.contains('modal-open') ? Math.max(interval, 33) : interval;
-    if (el < iv - 2) return;
-    const dt = clamp((now - (last || now)) / 1000, 0, 0.1);
-    last = now; lastDraw = now;
-    frame(dt);
+  function markReady() { if (!ready) { ready = true; document.body.classList.add('tbc-bg-on'); } }
 
-    // fps medidos y calidad adaptativa (solo baja: escala interna, y como último recurso 30 fps)
-    const frameMs = el;
-    if (frameMs > 0 && frameMs < 500) fpsEma += (1000 / frameMs - fpsEma) * 0.06;
-    if (cfg.adaptive && ++frames > cooldown) {
-      slow = frameMs > iv * 1.5 ? slow + 1 : Math.max(0, slow - 1);
-      if (slow > 30) {
-        slow = 0; frames = 0; cooldown = 60;
-        if (scale > cfg.minScale + 0.01) { scale = Math.max(cfg.minScale, scale * 0.8); resize(); }
-        else if (interval < 30) interval = 1000 / 30;
-      }
-    }
+  /* ───────── worker ───────── */
+  function startWorker() {
+    let off;
+    try { off = canvas.transferControlToOffscreen(); } catch { return false; }
+    try { worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); } catch { worker = null; }
+    if (!worker) { freshCanvas(); return false; }
+    mode = 'webgl';
+    let ok = false;
+    const toMain = () => {          // el worker no arrancó (módulos en workers no soportados, CSP…): mismo fondo en el hilo principal
+      worker?.terminate(); worker = null; mode = 'off';
+      freshCanvas();
+      if (!startMain()) mountFallback(); else adapt();
+    };
+    worker.onerror = (e) => { if (!ok) { e.preventDefault?.(); toMain(); } };
+    worker.onmessage = (e) => {
+      const m = e.data || {};
+      if (m.type === 'ready') { ok = true; markReady(); }
+      else if (m.type === 'stats') { wStats = m.stats; wParams = m.params; }
+      else if (m.type === 'nogl') { worker.terminate(); worker = null; mode = 'off'; canvas.remove(); canvas = null; mountFallback(); }
+      else if (m.type === 'lost') { if (++lost > 3) { worker.terminate(); worker = null; canvas?.remove(); canvas = null; mountFallback(); } }
+    };
+    post({ type: 'init', canvas: off, cfg: { ...cfg }, view: [window.innerWidth || 1, window.innerHeight || 1], reduced: reduced.matches,
+      strict: cfg.mode !== 'gl', scene: sceneName, target, seeds }, [off]);
+    if (paused) post({ type: 'pause' });
+    return true;
   }
-
-  function start() { if (!raf && mode === 'webgl' && !document.hidden) { last = 0; lastDraw = 0; frames = 0; raf = requestAnimationFrame(step); } }
-  function stop() { cancelAnimationFrame(raf); raf = 0; }
-
-  function resize() {
-    if (!renderer || !canvas) return;
-    const w = window.innerWidth || 1, h = window.innerHeight || 1;
-    let s = scale;
-    const px = w * h * s * s;
-    if (px > cfg.maxPixels) s *= Math.sqrt(cfg.maxPixels / px);
-    renderer.resize(w * s, h * s);
+  function freshCanvas() {
+    const c = document.createElement('canvas'); c.className = 'tbc-bg';
+    if (canvas) canvas.replaceWith(c); else host.prepend(c);
+    canvas = c;
   }
 
   /* ───────── fallback CSS ───────── */
   function paintFallback() {
     if (!fb) return;
-    const p = to;
+    const p = target;
     const st = fb.style;
     st.setProperty('--fb-c0', rgb(p.c0)); st.setProperty('--fb-c1', rgb(p.c1)); st.setProperty('--fb-c2', rgb(p.c2)); st.setProperty('--fb-gold', rgb(p.gold));
     st.setProperty('--fb-gold-a', (0.1 + 0.32 * p.goldAmt).toFixed(2));
@@ -158,7 +180,7 @@ function createBg() {
 
   function mountFallback() {
     mode = 'css';
-    stop();
+    loop?.stop(); loop = null;
     canvas?.remove(); renderer?.destroy(); renderer = null; canvas = null;
     fb = document.createElement('div');
     fb.className = 'tbc-fb';
@@ -198,10 +220,8 @@ function createBg() {
       const col = parseColor(o.color);
       const s = clamp(Number.isFinite(o.strength) ? o.strength : 0.6, 0, 1.5) * (reduced.matches ? 0.5 : 1);
       if (s <= 0) return;
-      const tot = pulse + s;
-      for (let i = 0; i < 3; i++) pulseC[i] = (pulseC[i] * pulse + col[i] * s) / tot;
-      pulse = Math.min(1.4, tot); pulseR = 0;
-      pulseRate = 3 / clamp(Number.isFinite(o.duration) ? o.duration : 1.8, 0.4, 6);
+      sim?.pulse(col, s, o.duration);
+      post({ type: 'pulse', col, s, duration: o.duration });
       if (mode === 'css' && fb) {
         const f = document.createElement('i'); f.className = 'tbc-flash';
         f.style.background = `radial-gradient(circle at 50% 50%, ${rgb(col)}, transparent 62%)`;
@@ -211,32 +231,55 @@ function createBg() {
     },
     /** Centro del remolino: (x, y) en 0..1 o en px; un Element (centro); null/sin args = centro de la pantalla. */
     setFocus(x, y) {
-      if (x == null) { focusTo[0] = 0.5; focusTo[1] = 0.5; return; }
-      if (x && x.getBoundingClientRect) { const r = x.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height / 2; }
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-      const W = window.innerWidth || 1, H = window.innerHeight || 1;
-      focusTo[0] = clamp(x > 1.5 ? x / W : x, -0.2, 1.2); focusTo[1] = clamp(y > 1.5 ? y / H : y, -0.2, 1.2);
-      if (mode === 'css' && fb) { fb.style.setProperty('--fb-x', (focusTo[0] * 100).toFixed(1) + '%'); fb.style.setProperty('--fb-y', (focusTo[1] * 100).toFixed(1) + '%'); }
+      let fx = 0.5, fy = 0.5;
+      if (x != null) {
+        if (x && x.getBoundingClientRect) { const r = x.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height / 2; }
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        const W = window.innerWidth || 1, H = window.innerHeight || 1;
+        fx = clamp(x > 1.5 ? x / W : x, -0.2, 1.2); fy = clamp(y > 1.5 ? y / H : y, -0.2, 1.2);
+      }
+      sim?.focus(fx, fy);
+      post({ type: 'focus', x: fx, y: fy });
+      if (mode === 'css' && fb) { fb.style.setProperty('--fb-x', (fx * 100).toFixed(1) + '%'); fb.style.setProperty('--fb-y', (fy * 100).toFixed(1) + '%'); }
     },
     configure(o = {}) {
-      for (const k of ['scale', 'pixel', 'crt', 'fps', 'adaptive', 'minScale', 'maxPixels']) if (o[k] !== undefined) cfg[k] = o[k];
-      if (o.scale !== undefined) scale = cfg.scale;
-      if (o.fps !== undefined) interval = 1000 / clamp(cfg.fps, 10, 120);
-      resize();
+      const ch = {};
+      for (const k of ['scale', 'pixel', 'crt', 'fps', 'adaptive', 'minScale', 'maxPixels']) if (o[k] !== undefined) { cfg[k] = o[k]; ch[k] = o[k]; }
+      if (loop) { if (o.fps !== undefined) loop.setFps(cfg.fps); if (o.scale !== undefined) loop.setScale(cfg.scale); else mainResize(loop.scale); }
+      post({ type: 'config', cfg: ch });
       return { ...cfg };
     },
-    pause() { paused = true; },
+    /**
+     * Un overlay pide aligerar el fondo mientras está abierto: { fps: 30 } limita los fps, { pause: true } lo detiene
+     * (solo si lo tapa entero: no se ve). Devuelve release(). Varias peticiones se combinan (el tope más bajo gana).
+     */
+    throttle(tag = 'overlay', o = { fps: 30 }) {
+      const tok = Symbol(String(tag));
+      throttles.set(tok, { fps: Number(o.fps) || 0, pause: !!o.pause });
+      adapt();
+      return () => { if (throttles.delete(tok)) adapt(); };
+    },
+    pause() { paused = true; loop?.pause(); post({ type: 'pause' }); },
     /** Avanza la animación dt segundos y pinta (para capturas deterministas con pause()). */
-    advance(dt = 1 / 60) { if (renderer) frame(clamp(dt, 0, 0.5)); },
-    resume() { paused = false; last = 0; },
+    advance(dt = 1 / 60) { dt = clamp(dt, 0, 0.5); if (renderer && sim) mainDraw(dt); else post({ type: 'advance', dt }); },
+    resume() { paused = false; loop?.resume(); post({ type: 'resume' }); },
     get scene() { return sceneName; },
     get scenes() { return Object.keys(SCENES); },
     get mode() { return mode; },
     get ready() { return ready || mode === 'css'; },
-    /** Diagnóstico: fps medios, escala interna, tamaño del canvas y ms de CPU por frame. */
-    stats() { return { mode, scene: sceneName, fps: +fpsEma.toFixed(1), scale: +scale.toFixed(3), width: renderer?.width || 0, height: renderer?.height || 0, drawMs: +drawMs.toFixed(3), interval: +interval.toFixed(1), reduced: reduced.matches }; },
-    params: () => cloneParams(cur),
-    destroy() { stop(); clearInterval(tableTimer); renderer?.destroy(); host?.querySelectorAll('.tbc-fb, canvas.tbc-bg, .tbc-veil').forEach((e) => e.remove()); document.body.classList.remove('tbc-bg-on', 'tbc-bg-css'); mode = 'off'; },
+    /** Diagnóstico: fps medios, escala interna, tamaño del canvas y ms de CPU por frame (del hilo que pinta). */
+    stats() {
+      const base = { mode, scene: sceneName, worker: !!worker, reduced: reduced.matches, throttles: throttles.size };
+      if (worker) return { ...base, fps: 0, scale: cfg.scale, width: 0, height: 0, drawMs: 0, interval: 0, ...(wStats || {}) };
+      const s = loop ? loop.stats() : { fps: 0, scale: cfg.scale, interval: 0 };
+      return { ...base, ...s, width: renderer?.width || 0, height: renderer?.height || 0, drawMs: +drawMs.toFixed(3) };
+    },
+    params: () => (sim ? sim.params() : wParams ? cloneParams(wParams) : cloneParams(target)),
+    destroy() {
+      loop?.stop(); clearInterval(tableTimer); renderer?.destroy(); post({ type: 'destroy' }); worker = null;
+      host?.querySelectorAll('.tbc-fb, canvas.tbc-bg, .tbc-veil').forEach((e) => e.remove());
+      document.body.classList.remove('tbc-bg-on', 'tbc-bg-css'); mode = 'off';
+    },
   };
 
   /* ───────── arranque ───────── */
@@ -258,27 +301,27 @@ function createBg() {
 
     // escena inicial según el hash (sin animar)
     routeScene = sceneForHash(location.hash);
-    sceneName = routeScene; cur = cloneParams(SCENES[routeScene]); from = cloneParams(cur); to = cloneParams(cur); tw = 1;
+    sceneName = routeScene; target = cloneParams(SCENES[routeScene]);
 
     if (cfg.mode !== 'css') {
-      canvas = document.createElement('canvas');
-      canvas.className = 'tbc-bg';
-      host.prepend(canvas);
-      renderer = createRenderer(canvas, {
-        strict: cfg.mode !== 'gl', preserve: !!cfg.preserve,
-        onLost: () => { stop(); if (++lost > 3) mountFallback(); },
-        onRestored: () => { resize(); start(); },
-      });
-      if (renderer) { mode = 'webgl'; resize(); }
+      freshCanvas();
+      const viaWorker = cfg.worker !== false && !cfg.preserve && canOffscreen();
+      if (!(viaWorker && startWorker()) && !startMain()) { canvas?.remove(); canvas = null; }
     }
-    if (mode !== 'webgl') { mountFallback(); } else { start(); }
+    if (mode !== 'webgl') mountFallback();
     host.prepend(veil);
+    adapt();
 
     // navegar descarta la escena puesta a mano con setScene(); las fijadas con hold() esperan a su release()
     window.addEventListener('hashchange', () => { manual = null; routeNow(false); });
-    window.addEventListener('resize', () => { cancelAnimationFrame(resize.r); resize.r = requestAnimationFrame(resize); }, { passive: true });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else start(); });
-    reduced.addEventListener?.('change', () => { if (mode === 'css') paintFallback(); });
+    window.addEventListener('resize', () => {
+      cancelAnimationFrame(init.r);
+      init.r = requestAnimationFrame(() => { if (loop) mainResize(loop.scale); post({ type: 'view', view: [window.innerWidth || 1, window.innerHeight || 1] }); });
+    }, { passive: true });
+    document.addEventListener('visibilitychange', adapt);
+    // overlays: la clase del body cambia al abrir/cerrar modales y la apertura de sobres
+    new MutationObserver(adapt).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    reduced.addEventListener?.('change', () => { post({ type: 'reduced', on: reduced.matches }); if (mode === 'css') paintFallback(); });
     watchTable();
   }
   api.whenReady = init().catch((e) => { console.warn('[bg] fallo al iniciar, uso fondo CSS:', e); try { if (host) mountFallback(); } catch { /* sin fondo */ } });

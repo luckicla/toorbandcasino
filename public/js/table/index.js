@@ -6,21 +6,25 @@
 import { h, loadArt } from './kit.js';
 import { createBlackjackRenderer } from './blackjack.js';
 import { createHoldemRenderer } from './holdem.js';
-import { createOfflineController } from './offline.js';
+import { createOfflineController, YOU } from './offline.js';
 import { music } from '../audio/music.js';
 
 const CSS_HREF = new URL('../../css/table.css', import.meta.url).href;
+const MOB_HREF = new URL('../../css/mobile-table.css', import.meta.url).href;
 
-function ensureCss() {
-  const have = [...document.querySelectorAll('link[rel="stylesheet"]')].find((l) => /\/css\/table\.css(\?|$)/.test(l.getAttribute('href') || ''));
+function ensureSheet(re, href) {
+  const have = [...document.querySelectorAll('link[rel="stylesheet"]')].find((l) => re.test(l.getAttribute('href') || ''));
   if (have) return Promise.resolve();
   return new Promise((res) => {
-    const l = h('link', { rel: 'stylesheet', href: CSS_HREF });
+    const l = h('link', { rel: 'stylesheet', href });
     l.onload = l.onerror = () => res();
     document.head.append(l);
     setTimeout(res, 1800);
   });
 }
+// table.css primero y mobile-table.css después (mismo peso de selector: gana el último)
+const ensureCss = () => ensureSheet(/\/css\/table\.css(\?|$)/, CSS_HREF).then(() => ensureSheet(/\/css\/mobile-table\.css(\?|$)/, MOB_HREF));
+
 /** Baraja equipada del jugador: opts.deck, el usuario del store. Nunca rompe la mesa. */
 async function deckPainters(opts) {
   try {
@@ -125,6 +129,7 @@ export function mountTable(el, opts = {}) {
     ctrl = createOfflineController({
       mode, engine, collection,
       knownArcana: ctx.art.ARCANA.map((a) => a.id),
+      reveal: opts.reveal,
       youName: user?.displayName || user?.username || 'Tú',
       youAvatar: user?.avatarUrl || null,
       onView: (v) => renderer.render(v),
@@ -132,6 +137,7 @@ export function mountTable(el, opts = {}) {
       onError: (m) => { console.warn('[mesa offline]', m); },
     });
     ctx.send = (action) => ctrl.act(action);
+    if (user?.cosmetics) renderer.room({ players: [{ id: YOU, cosmetics: user.cosmetics }] }); // retrato y marco propios en la mesa de práctica
     ctrl.start();
   }
 

@@ -731,3 +731,192 @@ test('barajas: duplicado exótico determinista suma 500 de polvo (lógica con BD
     process.env.TBC_TEST_EXOTIC = '0';
   }
 });
+
+// --- cosméticos de perfil ---
+const NO_COSMETICS = { frame: null, portrait: null, banner: null, title: null };
+
+test('cosméticos: tienda, compra, no repetir, sin saldo, price:0 no comprable', async () => {
+  const { COSMETICS, COSMETIC_PACK } = await import('../shared/cosmetics.js');
+  const a = await register('cosm_user');
+  const other = await register('cosm_otro');
+  const shop = (await api('GET', '/api/shop', { cookie: a.cookie })).json;
+  assert.equal(shop.cosmetics.length, COSMETICS.length);
+  assert.ok(shop.cosmetics.every((c) => c.owned === false && c.id && c.kind && c.rarity));
+  assert.deepEqual(shop.cosmeticPack, COSMETIC_PACK);
+  assert.ok(!shop.packs.some((p) => p.id === 'mirror'));
+  let col = (await api('GET', '/api/collection', { cookie: a.cookie })).json;
+  assert.deepEqual(col.cosmetics, []);
+  assert.deepEqual(col.profileCosmetics, NO_COSMETICS);
+  assert.deepEqual((await api('GET', '/api/me', { cookie: a.cookie })).json.user.cosmetics, NO_COSMETICS);
+
+  const buy = (cookie, id) => api('POST', '/api/shop/cosmetic', { cookie, body: { id } });
+  assert.equal((await buy(a.cookie, 'nope')).status, 400);
+  assert.equal((await buy(a.cookie, 123)).status, 400);
+  assert.equal((await buy(a.cookie, 'frame_ojo')).status, 400); // price:0, solo en sobre
+  assert.equal((await buy(a.cookie, 'portrait_polilla')).status, 400); // mítico
+  assert.equal((await buy(a.cookie, 'banner_aurora')).status, 402); // 2800 > 1000
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 1000);
+
+  const ok = await buy(a.cookie, 'frame_filo');
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.json.balance, 800);
+  assert.deepEqual(ok.json.item, { kind: 'cosmetic', id: 'frame_filo', isNew: true });
+  assert.equal(ok.json.cosmetics.find((c) => c.id === 'frame_filo').owned, true);
+  assert.equal(ok.json.cosmetics.filter((c) => c.owned).length, 1);
+  assert.equal((await buy(a.cookie, 'frame_filo')).status, 409);
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 800);
+  col = (await api('GET', '/api/collection', { cookie: a.cookie })).json;
+  assert.deepEqual(col.cosmetics, ['frame_filo']);
+  assert.equal((await api('GET', '/api/shop', { cookie: other.cookie })).json.cosmetics.find((c) => c.id === 'frame_filo').owned, false);
+});
+
+test('cosméticos: equipar propio, ajeno, tipo equivocado y null; perfil público', async () => {
+  const a = await register('cosm_equipa');
+  const b = await register('cosm_amigo');
+  const buy = (cookie, id) => api('POST', '/api/shop/cosmetic', { cookie, body: { id } });
+  const put = (cookie, body) => api('PUT', '/api/profile/cosmetics', { cookie, body });
+  assert.equal((await buy(a.cookie, 'frame_filo')).status, 200);
+  assert.equal((await buy(a.cookie, 'title_aprendiz')).status, 200);
+  assert.equal((await buy(b.cookie, 'portrait_gato')).status, 200);
+  assert.equal((await put(b.cookie, { portrait: 'portrait_gato' })).status, 200);
+
+  const eq = await put(a.cookie, { frame: 'frame_filo', title: 'title_aprendiz' });
+  assert.equal(eq.status, 200, eq.text);
+  assert.deepEqual(eq.json.profileCosmetics, { frame: 'frame_filo', portrait: null, banner: null, title: 'title_aprendiz' });
+  assert.deepEqual((await api('GET', '/api/me', { cookie: a.cookie })).json.user.cosmetics, eq.json.profileCosmetics);
+  assert.deepEqual((await api('GET', '/api/collection', { cookie: a.cookie })).json.profileCosmetics, eq.json.profileCosmetics);
+
+  // validaciones: nada cambia si algo falla
+  assert.equal((await put(a.cookie, { portrait: 'portrait_gato' })).status, 403); // es de otro usuario
+  assert.equal((await put(a.cookie, { banner: 'banner_tapiz' })).status, 403); // no lo tiene
+  assert.equal((await put(a.cookie, { portrait: 'frame_filo' })).status, 400); // tipo equivocado
+  assert.equal((await put(a.cookie, { frame: 'title_aprendiz' })).status, 400);
+  assert.equal((await put(a.cookie, { frame: 'nope' })).status, 400);
+  assert.equal((await put(a.cookie, { frame: 7 })).status, 400);
+  assert.equal((await put(a.cookie, { frame: null, portrait: 'portrait_gato' })).status, 403); // atómico
+  assert.deepEqual((await api('GET', '/api/me', { cookie: a.cookie })).json.user.cosmetics, eq.json.profileCosmetics);
+
+  // perfil público, búsqueda y amigos
+  const pub = (await api('GET', '/api/users/cosm_equipa', { cookie: b.cookie })).json.user;
+  assert.deepEqual(pub.cosmetics, eq.json.profileCosmetics);
+  const found = (await api('GET', '/api/users?q=cosm_equipa', { cookie: b.cookie })).json.users.find((u) => u.username === 'cosm_equipa');
+  assert.deepEqual(found.cosmetics, eq.json.profileCosmetics);
+  assert.equal((await api('POST', '/api/friends/request', { cookie: b.cookie, body: { username: 'cosm_equipa' } })).status, 200);
+  assert.equal((await api('POST', '/api/friends/cosm_amigo/accept', { cookie: a.cookie })).status, 200);
+  const fr = (await api('GET', '/api/friends', { cookie: b.cookie })).json.friends.find((u) => u.username === 'cosm_equipa');
+  assert.deepEqual(fr.cosmetics, eq.json.profileCosmetics);
+  assert.deepEqual((await api('GET', '/api/users/cosm_amigo', { cookie: a.cookie })).json.user.cosmetics,
+    { frame: null, portrait: 'portrait_gato', banner: null, title: null });
+
+  // quitar con null; las claves ausentes no cambian
+  const clr = await put(a.cookie, { frame: null });
+  assert.deepEqual(clr.json.profileCosmetics, { frame: null, portrait: null, banner: null, title: 'title_aprendiz' });
+  assert.deepEqual((await put(a.cookie, {})).json.profileCosmetics, clr.json.profileCosmetics);
+});
+
+test('cosméticos: Sobre del Espejo cobra, da 3 objetos y el polvo por duplicado es forzable', async () => {
+  const { COSMETICS_BY_ID, COSMETIC_PACK, COSMETIC_DUPE_DUST } = await import('../shared/cosmetics.js');
+  const a = await register('cosm_sobre');
+  const open = (cookie) => api('POST', '/api/shop/open', { cookie, body: { packId: 'mirror' } });
+  const r = await open(a.cookie);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.balance, 1000 - COSMETIC_PACK.price);
+  assert.equal(r.json.items.length, COSMETIC_PACK.slots);
+  for (const it of r.json.items) {
+    assert.equal(it.kind, 'cosmetic');
+    assert.ok(COSMETICS_BY_ID[it.id]);
+    assert.equal(typeof it.isNew, 'boolean');
+    assert.equal(it.dust === undefined, it.isNew);
+  }
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 400);
+  const col = (await api('GET', '/api/collection', { cookie: a.cookie })).json;
+  assert.deepEqual(col.cosmetics, [...new Set(r.json.items.map((i) => i.id))].sort());
+  assert.equal((await open(a.cookie)).status, 402); // 400 < 600
+  assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 400);
+
+  // duplicado forzado (mismo id en los 3 huecos): 1 nuevo + 2 repetidos con polvo
+  const b = await register('cosm_dupe');
+  process.env.TBC_TEST_COSMETIC = 'frame_eclipse';
+  try {
+    const d = await open(b.cookie);
+    assert.equal(d.status, 200, d.text);
+    assert.deepEqual(d.json.items, [
+      { kind: 'cosmetic', id: 'frame_eclipse', isNew: true },
+      { kind: 'cosmetic', id: 'frame_eclipse', isNew: false, dust: COSMETIC_DUPE_DUST.mitico },
+      { kind: 'cosmetic', id: 'frame_eclipse', isNew: false, dust: COSMETIC_DUPE_DUST.mitico },
+    ]);
+    const c2 = (await api('GET', '/api/collection', { cookie: b.cookie })).json;
+    assert.equal(c2.items.polvo, 2 * COSMETIC_DUPE_DUST.mitico);
+    assert.deepEqual(c2.cosmetics, ['frame_eclipse']);
+  } finally { delete process.env.TBC_TEST_COSMETIC; }
+});
+
+test('cosméticos: el sobre puede dar price:0 y míticos (RNG fijo, lógica con BD)', async () => {
+  const a = await register('cosm_rng');
+  const { openPack, rollCosmeticPack } = await import('../server/shop.js');
+  const { q } = await import('../server/db.js');
+  const { COSMETICS, cosmeticsOfKind } = await import('../shared/cosmetics.js');
+  assert.deepEqual(rollCosmeticPack(() => 0, (min) => min), ['frame_filo', 'frame_filo', 'frame_filo']);
+  assert.deepEqual(rollCosmeticPack(() => 0.999, (min, max) => max), ['title_ojo', 'title_ojo', 'title_ojo']);
+  assert.equal(COSMETICS.find((c) => c.id === 'title_ojo').price, 0);
+  const res = openPack(a.user.id, 'mirror', () => 0.999, (min, max) => max);
+  assert.equal(res.items[0].isNew, true);
+  assert.equal(res.items[1].dust, 300);
+  assert.equal(q('SELECT COUNT(*) AS n FROM user_cosmetics WHERE user_id = ?').get(a.user.id).n, 1);
+  // todos los cosméticos son alcanzables por tipo
+  assert.ok(cosmeticsOfKind('banner').length > 0);
+});
+
+test('cosméticos: el catálogo de supabase/schema.sql coincide con shared/cosmetics.js', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { COSMETICS, COSMETIC_PACK, COSMETIC_DUPE_DUST } = await import('../shared/cosmetics.js');
+  const sql = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
+  const body = (name) => new RegExp(`function public\\.${name}\\(\\)[^$]*\\$f\\$\\s*select '([\\s\\S]*?)'::jsonb`).exec(sql)[1];
+  const cat = JSON.parse(body('_tbc_cosmetics'));
+  const pick = ({ id, kind, name, desc, rarity, price, animated }) => ({ id, kind, name, desc, rarity, price, animated });
+  assert.deepEqual(cat, COSMETICS.map(pick));
+  const pack = JSON.parse(body('_tbc_cosmetic_pack'));
+  const { id, name, price, slots, odds, desc } = COSMETIC_PACK;
+  assert.deepEqual(pack, { id, name, price, slots, odds, desc });
+  for (const [r, n] of Object.entries(COSMETIC_DUPE_DUST)) assert.match(sql, new RegExp(`when '${r}' then ${n}\\b`));
+});
+
+test('salas: «reveal» (cartas de los rivales) se valida, tiene valor por defecto y llega a la lista y al motor', async () => {
+  let n = 0;
+  const mk = async (mode, reveal) => {
+    const u = await register('reveal_u' + ++n);
+    const body = { name: 'R' + n, mode, private: false, maxPlayers: 3, stakes: 'low', bots: true };
+    if (reveal !== undefined) body.reveal = reveal;
+    const r = await api('POST', '/api/rooms', { cookie: u.cookie, body });
+    return { u, r };
+  };
+  assert.equal((await mk('blackjack', 'casi')).r.status, 400);
+  assert.equal((await mk('holdem', 5)).r.status, 400);
+  const rooms = {};
+  for (const [mode, reveal, want] of [['blackjack', undefined, 'all'], ['holdem', undefined, 'none'], ['blackjack', null, 'all'], ['blackjack', 'none', 'none'], ['blackjack', 'one', 'one'], ['holdem', 'all', 'all']]) {
+    const { u, r } = await mk(mode, reveal);
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.room.reveal, want, `${mode} ${reveal}`);
+    rooms[`${mode}:${reveal}`] = { u, room: r.json.room };
+  }
+  const list = (await api('GET', '/api/rooms', { cookie: rooms['blackjack:one'].u.cookie })).json.rooms;
+  assert.equal(list.find((r) => r.id === rooms['blackjack:one'].room.id).reveal, 'one');
+  assert.equal(list.find((r) => r.id === rooms['holdem:undefined'].room.id).reveal, 'none');
+
+  // El motor aplica la regla: en una sala de hold'em «one» ves la primera carta de los bots y no la segunda.
+  const { u, room } = rooms['holdem:all'];
+  const w = await wsConnect(u.cookie);
+  w.send({ t: 'join', roomId: room.id });
+  const st = await w.waitFor((m) => m.t === 'state' && m.view.players.some((p) => p.id !== String(u.user.id) && p.cards.length === 2));
+  assert.equal(st.view.config.reveal, 'all');
+  assert.ok(st.view.players.filter((p) => p.id !== String(u.user.id)).every((p) => p.cards.every((c) => c)));
+  w.send({ t: 'leave' });
+  w.close();
+  const o = rooms['blackjack:none'];
+  const w2 = await wsConnect(o.u.cookie);
+  w2.send({ t: 'join', roomId: o.room.id });
+  const st2 = await w2.waitFor((m) => m.t === 'state' && m.view.config?.reveal === 'none');
+  assert.equal(st2.view.config.reveal, 'none');
+  w2.send({ t: 'leave' });
+  w2.close();
+});

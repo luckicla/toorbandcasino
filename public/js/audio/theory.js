@@ -1,129 +1,153 @@
-// Teoría compartida de la banda sonora: tempo, tonalidad (Re), acordes, rejillas armónicas y utilidades.
-// Todo es puro (sin Web Audio ni DOM): se puede importar desde Node para pruebas.
+// Teoría musical de la banda sonora: tempo, tonalidad (Re menor), acordes con sus tensiones, forma AABA de 32 compases
+// y voicings con conducción de voces. Todo puro y determinista (sin Web Audio): se prueba en Node.
 
-export const BPM = 96;
-export const BEAT = 60 / BPM;      // 0,625 s
-export const BAR = BEAT * 4;       // 2,5 s
-export const STEP = BEAT / 4;      // semicorchea
-export const BARS_PER_CYCLE = 16;  // A (8) + B (8)
-export const CYCLES = 4;           // superciclo de 64 compases (≈ 2 min 40 s) antes de repetir la forma
+export const BPM = 88;
+export const BEAT = 60 / BPM;          // negra
+export const BAR = 4 * BEAT;           // 4/4 → 2,727 s
+export const STEP = BEAT / 2;          // corchea (la rejilla de las partituras)
+export const STEPS = 8;                // corcheas por compás
+export const SECTION = 8;              // compases por sección
+export const CYCLE = 32;               // AABA
+export const SUPER = 4 * CYCLE;        // 4 vueltas con variaciones distintas (≈ 5 min 49 s antes de repetirse)
 
 const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-
-/** 'D4' | 'Bb3' | 'F#5' → número MIDI (C4 = 60). */
+/** 'A4' → 69 · 'Bb3' → 58 · 'C#5' → 73 */
 export function midi(name) {
-  const m = /^([A-G])([#b]?)(-?\d)$/.exec(name);
-  if (!m) throw new Error('Nota no válida: ' + name);
-  return PC[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + (Number(m[3]) + 1) * 12;
+  if (typeof name === 'number') return name;
+  const m = /^([A-G])(#|b)?(-?\d)$/.exec(String(name).trim());
+  if (!m) throw new Error('nota inválida ' + name);
+  return 12 * (Number(m[3]) + 1) + PC[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
 }
-export const hz = (n) => 440 * Math.pow(2, (n - 69) / 12);
+export const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
+/** PRNG determinista (mulberry32). */
 export function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
+    a = (a + 0x6d2b79f5) >>> 0;
     let t = a;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+export const seedOf = (...xs) => xs.reduce((h, x) => Math.imul(h ^ (typeof x === 'string' ? [...x].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) : x | 0), 0x9e3779b1) >>> 0, 0x1234567);
 
-/* ───────── Acordes ───────── */
-// Intervalos en semitonos desde la fundamental. Orden: [fundamental, 3.ª, 5.ª, 7.ª, extensiones…]
-export const QUALITIES = {
-  m9: [0, 3, 7, 10, 14],
-  m6: [0, 3, 7, 9, 14],
-  m11: [0, 3, 7, 10, 14, 17],
-  mM7: [0, 3, 7, 11, 14],
-  m7b5: [0, 3, 6, 10, 14],
-  maj7: [0, 4, 7, 11, 14],
-  maj9: [0, 4, 7, 11, 14],
-  'maj7#11': [0, 4, 7, 11, 18],
-  '7b9': [0, 4, 7, 10, 13],
-  '7sus4b9': [0, 5, 7, 10, 13],
+/* ───────────────────────── Acordes ─────────────────────────
+   iv: notas del acorde · rl: voicings sin fundamental (tipo A / tipo B, estilo Bill Evans) · sc: escala para líneas */
+export const TYPES = {
+  m9:      { iv: [0, 3, 7, 10, 14], rl: [[3, 7, 10, 14], [10, 14, 15, 19]], sc: [0, 2, 3, 5, 7, 9, 10] },
+  mMaj9:   { iv: [0, 3, 7, 11, 14], rl: [[3, 7, 11, 14], [11, 14, 15, 19]], sc: [0, 2, 3, 5, 7, 9, 11] },
+  m7:      { iv: [0, 3, 7, 10],     rl: [[3, 7, 10, 14], [10, 14, 15, 19]], sc: [0, 2, 3, 5, 7, 9, 10] },
+  m6:      { iv: [0, 3, 7, 9, 14],  rl: [[3, 7, 9, 14], [9, 14, 15, 19]],   sc: [0, 2, 3, 5, 7, 9, 10] },
+  m11:     { iv: [0, 3, 7, 10, 17], rl: [[3, 5, 10, 14], [10, 14, 15, 17]], sc: [0, 2, 3, 5, 7, 9, 10] },
+  m7b5:    { iv: [0, 3, 6, 10],     rl: [[3, 6, 10, 14], [10, 14, 15, 18]], sc: [0, 2, 3, 5, 6, 8, 10] },
+  maj9:    { iv: [0, 4, 7, 11, 14], rl: [[4, 7, 11, 14], [11, 14, 16, 19]], sc: [0, 2, 4, 5, 7, 9, 11] },
+  maj7s11: { iv: [0, 4, 7, 11, 18], rl: [[4, 6, 11, 14], [11, 14, 16, 18]], sc: [0, 2, 4, 6, 7, 9, 11] },
+  dom13:   { iv: [0, 4, 7, 10, 21], rl: [[4, 9, 10, 14], [10, 14, 16, 21]], sc: [0, 2, 4, 5, 7, 9, 10] },
+  dom7b9:  { iv: [0, 4, 7, 10, 13], rl: [[4, 7, 10, 13], [10, 13, 16, 19]], sc: [0, 1, 4, 5, 7, 8, 10] },
+  dom7b13: { iv: [0, 4, 7, 10, 20], rl: [[4, 8, 10, 14], [10, 14, 16, 20]], sc: [0, 2, 4, 5, 7, 8, 10] },
+  alt:     { iv: [0, 4, 10, 13, 20], rl: [[4, 10, 13, 20], [10, 13, 16, 20]], sc: [0, 1, 3, 4, 6, 8, 10] },
+  dom7s11: { iv: [0, 4, 7, 10, 18], rl: [[4, 6, 10, 14], [10, 14, 16, 18]], sc: [0, 2, 4, 6, 7, 9, 10] },
+  sus13:   { iv: [0, 5, 7, 10, 21], rl: [[5, 10, 14, 21], [10, 14, 17, 21]], sc: [0, 2, 4, 5, 7, 9, 10] },
 };
+const SYM = [['mMaj9', 'mMaj9'], ['maj7#11', 'maj7s11'], ['m7b5', 'm7b5'], ['maj9', 'maj9'], ['7#11', 'dom7s11'], ['7b13', 'dom7b13'], ['7b9', 'dom7b9'], ['7alt', 'alt'],
+  ['13sus', 'sus13'], ['m11', 'm11'], ['m9', 'm9'], ['m7', 'm7'], ['m6', 'm6'], ['13', 'dom13']];
 
-const SYM_RE = /^([A-G][b#]?)(.*)$/;
-
+/** 'Dm9' · 'Ebmaj7#11' · 'A7alt' · 'Dm9/C' → { sym, root (0-11), type, iv, bass (0-11) } */
 export function parseChord(sym) {
-  const m = SYM_RE.exec(sym.trim());
-  if (!m) throw new Error('Acorde no válido: ' + sym);
-  const rootName = m[1];
-  const q = m[2];
-  const iv = QUALITIES[q];
-  if (!iv) throw new Error('Calidad no válida: ' + sym);
-  const root = (PC[rootName[0]] + (rootName[1] === '#' ? 1 : rootName[1] === 'b' ? -1 : 0) + 12) % 12;
-  return { sym, root, q, iv, name: sym };
+  const [main, slash] = String(sym).split('/');
+  const m = /^([A-G])(#|b)?(.*)$/.exec(main);
+  if (!m) throw new Error('acorde inválido ' + sym);
+  const root = (PC[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + 12) % 12;
+  const hit = SYM.find(([s]) => s === m[3]);
+  if (!hit) throw new Error('tipo de acorde desconocido ' + sym);
+  const T = TYPES[hit[1]];
+  let bass = root;
+  if (slash) { const b = /^([A-G])(#|b)?$/.exec(slash); if (!b) throw new Error('bajo inválido ' + sym); bass = (PC[b[1]] + (b[2] === '#' ? 1 : b[2] === 'b' ? -1 : 0) + 12) % 12; }
+  return { sym, root, type: hit[1], iv: T.iv, rl: T.rl, sc: T.sc, bass };
 }
 
-/** 'Dm9 | Dm6 | Gm9 A7b9' → 16 compases, cada uno con 1 o 2 acordes (mitades). */
-export function parseGrid(str) {
-  return str.split('|').map((bar) => {
-    const chords = bar.trim().split(/\s+/).map(parseChord);
-    return chords.length === 1 ? [chords[0], chords[0]] : [chords[0], chords[1]];
-  });
+/* ───────────────────────── Forma: AABA en Re menor ─────────────────────────
+   Cada compás: [acorde 1ª mitad, acorde 2ª mitad]. La A baja por el cliché de línea (D–C#–C–B) que la melodía subraya;
+   el sexto compás va al bII (Eb lidio: el color «místico»); el puente engaña hacia Bb y vuelve por sustitutos de tritono. */
+const bar = (a, b = a) => [a, b];
+const A_BASE = [bar('Dm9'), bar('DmMaj9/C#'), bar('Dm9/C'), bar('Dm6/B'), bar('Gm9'), bar('Ebmaj7#11'), bar('Em7b5', 'A7b13'), bar('Dm9', 'Eb7#11')];
+const A2 = [...A_BASE.slice(0, 7), bar('Dm9', 'A7b9')];
+const B = [bar('Gm9'), bar('C13'), bar('Fmaj9'), bar('Bbmaj7#11'), bar('Em7b5'), bar('A7b13', 'A7b9'), bar('Bbmaj7#11'), bar('Eb7#11', 'A7alt')];
+const A3 = [...A_BASE.slice(0, 7), bar('Dm9', 'A7alt')];
+export const SECTIONS = ['A1', 'A2', 'B', 'A3'];
+export const FORM = { A1: A_BASE, A2, B, A3 };
+const PARSED = Object.fromEntries(Object.entries(FORM).map(([k, v]) => [k, v.map((b) => b.map(parseChord))]));
+
+/** Posición musical de un compás absoluto. */
+export function position(barN) {
+  const b = ((barN % SUPER) + SUPER) % SUPER;
+  const cyc = Math.floor(b / CYCLE);
+  const inCyc = b % CYCLE;
+  const si = Math.floor(inCyc / SECTION);
+  const sec = SECTIONS[si];
+  const sb = inCyc % SECTION;
+  const chords = PARSED[sec][sb];
+  const nb = (b + 1) % SUPER, nsi = Math.floor((nb % CYCLE) / SECTION);
+  const next = PARSED[SECTIONS[nsi]][nb % SECTION][0];
+  return { bar: barN, sbar: b, cyc, inCyc, si, sec, sb, chords, next, phraseEnd: sb === 7, sectionStart: sb === 0 };
+}
+/** Acorde que suena en la corchea `s` (0-8) de un compás. */
+export const chordAt = (pos, s) => (s >= 4 ? pos.chords[1] : pos.chords[0]);
+
+/* ───────────────────────── Voicings ───────────────────────── */
+/** Todas las colocaciones de un conjunto de intervalos (rotaciones/octavas) entre lo y hi. */
+function placements(root, ivs, lo, hi) {
+  const out = [];
+  for (let base = root - 24; base <= hi; base += 12) {
+    const v = ivs.map((i) => base + i);
+    if (v[0] >= lo && v[v.length - 1] <= hi) out.push(v);
+  }
+  return out;
+}
+const dist = (a, b) => { if (!b) return 0; let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - (b[i] ?? b[b.length - 1])); return d; };
+
+/** Voicing sin fundamental (tipo A/B) más cercano al anterior. lo/hi en MIDI. */
+export function rootless(ch, prev, lo = 50, hi = 74) {
+  const cands = [];
+  for (const form of ch.rl) cands.push(...placements(ch.root, form, lo, hi));
+  if (!cands.length) return ch.rl[0].map((i) => 60 + ((ch.root + i) % 12));
+  cands.sort((a, b) => dist(a, prev) - dist(b, prev) || Math.abs(a[0] - 58) - Math.abs(b[0] - 58));
+  return cands[0];
+}
+/** Voicing abierto para pads (fundamental + 5ª/7ª + 3ª/9ª arriba), conducido. */
+export function spread(ch, prev, lo = 48, hi = 79) {
+  const r = ch.root, has = (i) => ch.iv.includes(i);
+  const third = ch.iv[1], seventh = ch.iv.find((i) => i >= 9 && i <= 11) ?? 7, top = ch.iv[ch.iv.length - 1] % 12 + 12;
+  const forms = [[0, 7, third + 12, seventh + 12, top + 12].filter((x, i, a) => a.indexOf(x) === i),
+    [0, seventh, third + 12, top + 12], [has(7) ? 7 : 0, seventh + 12, third + 24, top + 12]];
+  const cands = [];
+  for (const f of forms) cands.push(...placements(r, [...f].sort((a, b) => a - b), lo, hi));
+  if (!cands.length) return [r + 48, r + 55, r + 60 + third];
+  cands.sort((a, b) => dist(a, prev) - dist(b, prev) || Math.abs(a[0] - 52) - Math.abs(b[0] - 52));
+  return cands[0];
+}
+/** Nota MIDI de clase `pc` más cercana a `near` dentro de [lo, hi]. */
+export function nearestPc(pc, near, lo = 0, hi = 127) {
+  let best = null;
+  for (let m = lo; m <= hi; m++) if (((m % 12) + 12) % 12 === pc && (best === null || Math.abs(m - near) < Math.abs(best - near))) best = m;
+  return best ?? near;
+}
+export const chordTones = (ch) => ch.iv.map((i) => (ch.root + i) % 12);
+export const scaleTones = (ch) => ch.sc.map((i) => (ch.root + i) % 12);
+/** Escala del acorde como lista de notas MIDI entre lo y hi. */
+export function scaleNotes(ch, lo, hi) {
+  const pcs = new Set(scaleTones(ch));
+  const out = [];
+  for (let m = lo; m <= hi; m++) if (pcs.has(m % 12)) out.push(m);
+  return out;
 }
 
-// Rejilla X (tema principal) e Y (puente). Fundamental Re; colores: dórico (Dm6), lidio (#11), frigio (Eb, A7sus4b9/b9).
-export const GRID_X = parseGrid([
-  'Dm9 | Dm6 | Bbmaj7#11 | Bbmaj7#11 | Gm9 | Gm9 A7b9 | Dm9 | Ebmaj7#11 A7sus4b9',
-  'Fmaj9 | Cmaj9 | Bbmaj7#11 | A7sus4b9 A7b9 | Gm9 | Em7b5 A7b9 | Ebmaj7 | A7sus4b9 A7b9',
-].join(' | '));
-export const GRID_Y = parseGrid([
-  'Fmaj9 | Fmaj7#11 | Dm11 | Dm11 | Bbmaj9 | Bbmaj7#11 | Gm11 | A7sus4b9 A7b9',
-  'Gm9 | Gm9 | Ebmaj7#11 | Ebmaj7#11 | Em7b5 | A7b9 | DmM7 | A7sus4b9',
-].join(' | '));
-
-/** Posición armónica de un compás global. */
-export function position(bar) {
-  const cyc = Math.floor(bar / BARS_PER_CYCLE) % CYCLES;
-  const bb = ((bar % BARS_PER_CYCLE) + BARS_PER_CYCLE) % BARS_PER_CYCLE;
-  const grid = cyc === 2 ? GRID_Y : GRID_X;
-  return { cyc, bb, sec: bb < 8 ? 0 : 1, sb: bb % 8, grid, halves: grid[bb] };
+/** Corchea (0-8, fraccionaria) → fracción de negra con swing. ratio 0.5 = recto · 0.667 = tresillo. */
+export function swingPos(s, ratio = 0.5) {
+  const beat = Math.floor(s / 2), r = s / 2 - beat;
+  const t = r <= 0.5 ? (r / 0.5) * ratio : ratio + ((r - 0.5) / 0.5) * (1 - ratio);
+  return beat + t;
 }
-
-/** Fundamental en [lo, lo+11]. */
-export function rootMidi(ch, lo = 33) {
-  return lo + ((ch.root - lo) % 12 + 12) % 12;
-}
-
-/** Tonos del acorde (índices 0 fund., 1 3.ª, 2 5.ª, 3 7.ª, 4 ext.) como MIDI sobre una fundamental dada. */
-export function tones(ch, base) {
-  return ch.iv.map((i) => base + i);
-}
-
-/** Voicing cerrado dentro de [lo, hi], ordenado y sin duplicados de altura. */
-export function voicing(ch, lo, hi, { skip = [] } = {}) {
-  const out = new Set();
-  ch.iv.forEach((iv, k) => {
-    if (skip.includes(k)) return;
-    let n = ch.root + iv;
-    while (n < lo) n += 12;
-    while (n > hi) n -= 12;
-    if (n >= lo) out.add(n);
-  });
-  return [...out].sort((a, b) => a - b);
-}
-
-/** Nota del acorde (por índice, con octava) cerca de un registro. */
-export function toneNear(ch, idx, target) {
-  const pcs = ch.root + ch.iv[Math.min(idx, ch.iv.length - 1)];
-  let n = pcs;
-  while (n < target - 6) n += 12;
-  while (n > target + 6) n -= 12;
-  return n;
-}
-
-/* ───────── Melodías: notación compacta ───────── */
-// "0 A4 2, 2 D5 2" → [{ s: paso, n: midi, d: duración en pasos, v }]
-export function parseMelody(str) {
-  if (!str || !str.trim()) return [];
-  return str.split(',').map((tok) => {
-    const p = tok.trim().split(/\s+/);
-    return { s: Number(p[0]), n: midi(p[1]), d: Number(p[2] || 2), v: p[3] ? Number(p[3]) : 0.9 };
-  });
-}
-
-export function pickRng(arr, rng) { return arr[Math.floor(rng() * arr.length) % arr.length]; }
-export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));

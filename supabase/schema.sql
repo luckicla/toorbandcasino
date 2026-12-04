@@ -98,6 +98,92 @@ language sql immutable set search_path = public, pg_temp as $$
   select (e ->> 'price')::int from jsonb_array_elements(public._tbc_decks()) e where e ->> 'id' = p_id
 $$;
 
+-- Cosméticos de perfil (shared/cosmetics.js, generado de COSMETICS): id, tipo, rareza, precio (0 = solo en el Sobre del Espejo).
+create or replace function public._tbc_cosmetics() returns jsonb
+language sql immutable set search_path = public, pg_temp as $f$
+  select '[
+    {"id":"frame_filo","kind":"frame","name":"Filo de Oro Viejo","desc":"Un aro de oro gastado con festón carmesí. Discreto, pero tiene clase.","rarity":"comun","price":200,"animated":false},
+    {"id":"frame_cadenas","kind":"frame","name":"Cadenas de Oro","desc":"Eslabones de oro y un candado al pie: quien lo lleva no se deja soltar.","rarity":"comun","price":300,"animated":false},
+    {"id":"frame_espinas","kind":"frame","name":"Corona de Espinas y Rosas","desc":"Zarzas trenzadas y rosas de sangre alrededor de tu rostro.","rarity":"comun","price":450,"animated":false},
+    {"id":"frame_velas","kind":"frame","name":"Anillo de Velas","desc":"Cera derretida, una calavera y nueve llamas que titilan sin descanso.","rarity":"raro","price":700,"animated":true},
+    {"id":"frame_fatuas","kind":"frame","name":"Llamas Fatuas","desc":"Fuegos azules de camposanto que bailan alrededor del avatar.","rarity":"raro","price":800,"animated":true},
+    {"id":"frame_engranaje","kind":"frame","name":"Engranaje Alquímico","desc":"Latón, remaches y piñones que engranan de verdad.","rarity":"raro","price":950,"animated":true},
+    {"id":"frame_vitral","kind":"frame","name":"Rosetón de Vitral","desc":"Cristales de catedral entre plomos negros; la luz los recorre.","rarity":"raro","price":1100,"animated":true},
+    {"id":"frame_calaveras","kind":"frame","name":"Danza de Calaveras","desc":"Ocho calaveras con rosa que no paran de bailar.","rarity":"raro","price":1200,"animated":true},
+    {"id":"frame_uroboros","kind":"frame","name":"Uróboros","desc":"La serpiente que se muerde la cola gira eternamente.","rarity":"epico","price":1800,"animated":true},
+    {"id":"frame_runas","kind":"frame","name":"Círculo de Runas","desc":"Dos anillos de runas que orbitan en sentidos opuestos.","rarity":"epico","price":2000,"animated":true},
+    {"id":"frame_polilla","kind":"frame","name":"Alas de Polilla","desc":"Alas de esfinge que aletean tras tu retrato, con antenas plumosas.","rarity":"epico","price":2300,"animated":true},
+    {"id":"frame_constelacion","kind":"frame","name":"Constelaciones","desc":"Un cielo nocturno donde las estrellas se encienden una a una.","rarity":"epico","price":2600,"animated":true},
+    {"id":"frame_ojo","kind":"frame","name":"El Ojo Vigilante","desc":"Un ojo dorado que parpadea y mira a todas partes. Solo en el Sobre del Espejo.","rarity":"epico","price":0,"animated":true},
+    {"id":"frame_eclipse","kind":"frame","name":"Eclipse Total","desc":"Luna negra y corona solar viva. Solo en el Sobre del Espejo.","rarity":"mitico","price":0,"animated":true},
+    {"id":"frame_aura","kind":"frame","name":"Aura Mítica","desc":"Rayos de oro y carmesí que giran en torno al elegido. Solo en el Sobre del Espejo.","rarity":"mitico","price":0,"animated":true},
+    {"id":"portrait_gato","kind":"portrait","name":"Gato de Medianoche","desc":"Ojos de fósforo, luna en la frente y collar de seda roja.","rarity":"comun","price":300,"animated":false},
+    {"id":"portrait_buho","kind":"portrait","name":"Búho Lunar","desc":"Vigía de las noches claras, con ojos como dos soles pequeños.","rarity":"comun","price":400,"animated":false},
+    {"id":"portrait_azucar","kind":"portrait","name":"Calavera de Azúcar","desc":"Flores, caléndulas y una sonrisa cosida: la fiesta de los que ya se fueron.","rarity":"comun","price":500,"animated":false},
+    {"id":"portrait_bufon","kind":"portrait","name":"El Bufón Encadenado","desc":"Mitad risa, mitad llanto, con grilletes de oro al cuello.","rarity":"raro","price":700,"animated":false},
+    {"id":"portrait_dama","kind":"portrait","name":"La Dama Velada","desc":"Encaje negro, rosa marchita y una lágrima que no cae.","rarity":"raro","price":800,"animated":false},
+    {"id":"portrait_cuervo","kind":"portrait","name":"El Cuervo Coronado","desc":"Rey de las ruinas, de ojo carmesí, bajo una luna enorme.","rarity":"raro","price":900,"animated":true},
+    {"id":"portrait_alquimista","kind":"portrait","name":"El Alquimista","desc":"Gafas de latón, barba de nieve y un matraz que no deja de burbujear.","rarity":"raro","price":1000,"animated":true},
+    {"id":"portrait_ciervo","kind":"portrait","name":"Ciervo Astado","desc":"Sus astas llevan luces de estrella en cada punta.","rarity":"raro","price":1200,"animated":true},
+    {"id":"portrait_vidente","kind":"portrait","name":"La Vidente","desc":"Tercer ojo abierto y una bola de cristal que respira.","rarity":"epico","price":1600,"animated":true},
+    {"id":"portrait_barquero","kind":"portrait","name":"El Barquero","desc":"Cruza la laguna negra con su linterna y una moneda por pasaje.","rarity":"epico","price":1900,"animated":true},
+    {"id":"portrait_serpiente","kind":"portrait","name":"Serpiente Áurea","desc":"Cobra de oro batido que se alza ante un sol de desierto.","rarity":"epico","price":2200,"animated":true},
+    {"id":"portrait_medusa","kind":"portrait","name":"Medusa de Mármol","desc":"Piedra fría remendada con oro: sus ojos aún brillan.","rarity":"epico","price":2500,"animated":true},
+    {"id":"portrait_automata","kind":"portrait","name":"Autómata","desc":"Latón, engranajes y una llave que nunca deja de dar cuerda. Solo en el Sobre del Espejo.","rarity":"epico","price":0,"animated":true},
+    {"id":"portrait_polilla","kind":"portrait","name":"Polilla Esfinge","desc":"Una calavera en el tórax y alas de ceniza. Solo en el Sobre del Espejo.","rarity":"mitico","price":0,"animated":true},
+    {"id":"portrait_espectro","kind":"portrait","name":"Espectro","desc":"Una corona rota, cadenas y un lamento azul. Solo en el Sobre del Espejo.","rarity":"mitico","price":0,"animated":true},
+    {"id":"portrait_ojo","kind":"portrait","name":"El Ojo","desc":"Lo ve todo; ahora te ve a ti. Solo en el Sobre del Espejo.","rarity":"mitico","price":0,"animated":true},
+    {"id":"banner_tapiz","kind":"banner","name":"Tapiz de Tarot","desc":"Hilo de oro sobre carmesí: soles, lunas, ojos y cartas.","rarity":"comun","price":300,"animated":false},
+    {"id":"banner_grimorio","kind":"banner","name":"Papel de Grimorio","desc":"Un viejo libro de hechizos cuya escritura aparece sola.","rarity":"comun","price":450,"animated":true},
+    {"id":"banner_cielo","kind":"banner","name":"Cielo Estrellado","desc":"Una noche inmensa que gira muy despacio sobre un campanario.","rarity":"raro","price":700,"animated":true},
+    {"id":"banner_niebla","kind":"banner","name":"Niebla de Cementerio","desc":"Lápidas, cruces y una niebla que se arrastra entre ellas.","rarity":"raro","price":800,"animated":true},
+    {"id":"banner_mar","kind":"banner","name":"Mar Negro","desc":"Olas de tinta y la luna temblando en el agua; un barco fantasma al fondo.","rarity":"raro","price":900,"animated":true},
+    {"id":"banner_pergamino","kind":"banner","name":"Pergamino Quemado","desc":"Los bordes aún brillan como brasas bajo un sello alquímico.","rarity":"raro","price":1100,"animated":true},
+    {"id":"banner_rosas","kind":"banner","name":"Jardín de Rosas Negras","desc":"Zarzas, rosas de sombra y pétalos que caen sin hacer ruido.","rarity":"raro","price":1200,"animated":true},
+    {"id":"banner_vitral","kind":"banner","name":"Vitral Gótico","desc":"Cinco ventanales de catedral con la luz cambiando entre los cristales.","rarity":"epico","price":1700,"animated":true},
+    {"id":"banner_mapa","kind":"banner","name":"Mapa Celeste Alquímico","desc":"Un astrolabio de oro cuyos anillos giran en sentidos contrarios.","rarity":"epico","price":2000,"animated":true},
+    {"id":"banner_velas","kind":"banner","name":"Bosque de Velas","desc":"Cientos de llamas en tres filas, y cera derretida a sus pies.","rarity":"epico","price":2400,"animated":true},
+    {"id":"banner_aurora","kind":"banner","name":"Aurora Carmesí","desc":"Cortinas rojas de luz ondulando sobre montañas dormidas.","rarity":"epico","price":2800,"animated":true},
+    {"id":"banner_nebulosa","kind":"banner","name":"Nebulosa Dorada","desc":"Polvo de oro y brasas a la deriva alrededor de una estrella naciente. Solo en el Sobre del Espejo.","rarity":"mitico","price":0,"animated":true},
+    {"id":"title_aprendiz","kind":"title","name":"Aprendiz de Arcanos","desc":"Todos empezamos barajando sin saber qué cartas salen.","rarity":"comun","price":200,"animated":false},
+    {"id":"title_vidente","kind":"title","name":"Vidente","desc":"Ves lo que viene… a veces.","rarity":"comun","price":300,"animated":false},
+    {"id":"title_tahur","kind":"title","name":"Tahúr del Abismo","desc":"Juega donde nadie más se atreve.","rarity":"raro","price":700,"animated":false},
+    {"id":"title_hijoluna","kind":"title","name":"Hijo de la Luna","desc":"La suerte te alumbra de noche.","rarity":"raro","price":800,"animated":false},
+    {"id":"title_cartomante","kind":"title","name":"Cartomante de Medianoche","desc":"Lee el futuro en cada mano repartida.","rarity":"raro","price":900,"animated":false},
+    {"id":"title_alma","kind":"title","name":"Alma en Prenda","desc":"Lo apostó todo; la casa aún lo guarda.","rarity":"raro","price":1000,"animated":false},
+    {"id":"title_senor","kind":"title","name":"Señor de los Arcanos","desc":"Los veintidós arcanos te obedecen.","rarity":"epico","price":1800,"animated":false},
+    {"id":"title_destino","kind":"title","name":"Portador del Destino","desc":"Lleva la rueda en el bolsillo.","rarity":"epico","price":2200,"animated":false},
+    {"id":"title_conde","kind":"title","name":"Conde de Ceniza","desc":"Reina sobre lo que otros perdieron.","rarity":"epico","price":2600,"animated":false},
+    {"id":"title_nigromante","kind":"title","name":"Nigromante del Tapete","desc":"Resucita manos muertas. Solo en el Sobre del Espejo.","rarity":"epico","price":0,"animated":false},
+    {"id":"title_espejo","kind":"title","name":"Reflejo sin Rostro","desc":"En el espejo, nadie te devuelve la mirada. Solo en el Sobre del Espejo.","rarity":"mitico","price":0,"animated":true},
+    {"id":"title_ojo","kind":"title","name":"El Ojo que Todo lo Ve","desc":"Nada se le escapa a la mesa. Solo en el Sobre del Espejo.","rarity":"mitico","price":0,"animated":true}
+  ]'::jsonb
+$f$;
+
+-- Entrada del catálogo (o null).
+create or replace function public._tbc_cosmetic(p_id text) returns jsonb
+language sql immutable set search_path = public, pg_temp as $$
+  select e from jsonb_array_elements(public._tbc_cosmetics()) e where e ->> 'id' = p_id
+$$;
+
+create or replace function public._tbc_cosmetic_kind(p_id text) returns text
+language sql immutable set search_path = public, pg_temp as $$
+  select public._tbc_cosmetic(p_id) ->> 'kind'
+$$;
+
+-- Sobre del Espejo (COSMETIC_PACK) y polvo por duplicado (COSMETIC_DUPE_DUST).
+create or replace function public._tbc_cosmetic_pack() returns jsonb
+language sql immutable set search_path = public, pg_temp as $f$
+  select '{"id":"mirror","name":"Sobre del Espejo","price":600,"slots":3,
+    "odds":{"comun":0.6,"raro":0.29,"epico":0.09,"mitico":0.02},
+    "desc":"Tres reflejos del otro lado: marcos, retratos, fondos y títulos. Aquí, y solo aquí, viven los míticos."}'::jsonb
+$f$;
+
+create or replace function public._tbc_cosmetic_dust(p_rarity text) returns int
+language sql immutable set search_path = public, pg_temp as $$
+  select case p_rarity when 'comun' then 20 when 'raro' then 50 when 'epico' then 120 when 'mitico' then 300 else 0 end
+$$;
+
 -- Probabilidad por sobre de que salga una baraja exótica al azar (EXOTIC_ODDS de shared/decks.js).
 create or replace function public._tbc_exotic_odds() returns jsonb
 language sql immutable set search_path = public, pg_temp as $$
@@ -199,12 +285,30 @@ alter table public.profiles add column if not exists equipped_deck text not null
   check (public._tbc_deck_price(equipped_deck) is not null);
 alter table public.profiles add column if not exists equipped_exotic boolean not null default false;
 
+-- Cosméticos de perfil equipados (ids o null). El tipo del id debe coincidir con la columna.
+alter table public.profiles add column if not exists cosmetic_frame text
+  check (cosmetic_frame is null or public._tbc_cosmetic_kind(cosmetic_frame) is not distinct from 'frame');
+alter table public.profiles add column if not exists cosmetic_portrait text
+  check (cosmetic_portrait is null or public._tbc_cosmetic_kind(cosmetic_portrait) is not distinct from 'portrait');
+alter table public.profiles add column if not exists cosmetic_banner text
+  check (cosmetic_banner is null or public._tbc_cosmetic_kind(cosmetic_banner) is not distinct from 'banner');
+alter table public.profiles add column if not exists cosmetic_title text
+  check (cosmetic_title is null or public._tbc_cosmetic_kind(cosmetic_title) is not distinct from 'title');
+
 -- Barajas poseídas: una fila por (baraja, variante). `grabado` normal no se guarda: se cuenta siempre.
 create table if not exists public.user_decks (
   user_id uuid not null references public.profiles (id) on delete cascade,
   deck_id text not null check (public._tbc_deck_price(deck_id) is not null),
   exotic  boolean not null default false,
   primary key (user_id, deck_id, exotic)
+);
+
+-- Cosméticos de perfil poseídos.
+create table if not exists public.user_cosmetics (
+  user_id     uuid not null references public.profiles (id) on delete cascade,
+  cosmetic_id text not null check (public._tbc_cosmetic_kind(cosmetic_id) is not null),
+  created_at  timestamptz not null default now(),
+  primary key (user_id, cosmetic_id)
 );
 
 create table if not exists public.friendships (
@@ -242,6 +346,8 @@ create table if not exists public.rooms (
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
+-- Cartas visibles de los rivales (config.reveal del motor): none | one | all. NULL = el valor por defecto del modo.
+alter table public.rooms add column if not exists reveal text check (reveal in ('none', 'one', 'all'));
 create index if not exists rooms_host_idx on public.rooms (host_id) where not closed;
 create index if not exists rooms_updated_idx on public.rooms (updated_at);
 
@@ -264,23 +370,25 @@ alter table public.profiles     enable row level security;
 alter table public.user_cards   enable row level security;
 alter table public.user_items   enable row level security;
 alter table public.user_decks   enable row level security;
+alter table public.user_cosmetics enable row level security;
 alter table public.loadouts     enable row level security;
 alter table public.friendships  enable row level security;
 alter table public.daily_claims enable row level security;
 alter table public.rooms        enable row level security;
 alter table public.room_seats   enable row level security;
 
-revoke all on table public.profiles, public.user_cards, public.user_items, public.user_decks, public.loadouts,
+revoke all on table public.profiles, public.user_cards, public.user_items, public.user_decks, public.user_cosmetics, public.loadouts,
   public.friendships, public.daily_claims, public.rooms, public.room_seats
   from public, anon, authenticated;
 
 -- Perfiles: solo columnas públicas (sin balance ni xp; esos van por me()).
-grant select (id, username, display_name, bio, avatar_url, level, hands, wins, biggest_pot, created_at)
+grant select (id, username, display_name, bio, avatar_url, level, hands, wins, biggest_pot, created_at,
+              cosmetic_frame, cosmetic_portrait, cosmetic_banner, cosmetic_title)
   on public.profiles to authenticated;
-grant select on public.user_cards, public.user_items, public.user_decks, public.loadouts,
+grant select on public.user_cards, public.user_items, public.user_decks, public.user_cosmetics, public.loadouts,
   public.friendships, public.daily_claims, public.room_seats to authenticated;
 -- Salas: sin la columna `code` (el código solo lo ve el creador al crearla).
-grant select (id, name, mode, private, max_players, stakes, bots, host_id, closed, created_at, updated_at)
+grant select (id, name, mode, private, max_players, stakes, reveal, bots, host_id, closed, created_at, updated_at)
   on public.rooms to authenticated;
 
 drop policy if exists profiles_select on public.profiles;
@@ -297,6 +405,10 @@ create policy user_items_select_own on public.user_items
 
 drop policy if exists user_decks_select_own on public.user_decks;
 create policy user_decks_select_own on public.user_decks
+  for select to authenticated using (user_id = (select auth.uid()));
+
+drop policy if exists user_cosmetics_select_own on public.user_cosmetics;
+create policy user_cosmetics_select_own on public.user_cosmetics
   for select to authenticated using (user_id = (select auth.uid()));
 
 drop policy if exists loadouts_select_own on public.loadouts;
@@ -342,6 +454,13 @@ begin
   if not found then raise exception 'Perfil no encontrado'; end if;
 end $$;
 
+-- Cosméticos equipados: {frame,portrait,banner,title} (ids o null).
+create or replace function public._tbc_cosmetics_json(p public.profiles) returns jsonb
+language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object('frame', p.cosmetic_frame, 'portrait', p.cosmetic_portrait,
+                            'banner', p.cosmetic_banner, 'title', p.cosmetic_title)
+$$;
+
 create or replace function public._tbc_user_json(p public.profiles) returns jsonb
 language sql stable set search_path = public, pg_temp as $$
   select jsonb_build_object(
@@ -349,14 +468,16 @@ language sql stable set search_path = public, pg_temp as $$
     'bio', coalesce(p.bio, ''), 'avatarUrl', p.avatar_url, 'balance', p.balance,
     'level', p.level, 'xp', p.xp,
     'createdAt', (extract(epoch from p.created_at) * 1000)::bigint,
-    'equippedDeck', jsonb_build_object('id', p.equipped_deck, 'exotic', p.equipped_exotic))
+    'equippedDeck', jsonb_build_object('id', p.equipped_deck, 'exotic', p.equipped_exotic),
+    'cosmetics', public._tbc_cosmetics_json(p))
 $$;
 
 create or replace function public._tbc_public_json(p public.profiles) returns jsonb
 language sql stable set search_path = public, pg_temp as $$
   select jsonb_build_object(
     'username', p.username, 'displayName', coalesce(p.display_name, p.username),
-    'bio', coalesce(p.bio, ''), 'avatarUrl', p.avatar_url, 'level', p.level)
+    'bio', coalesce(p.bio, ''), 'avatarUrl', p.avatar_url, 'level', p.level,
+    'cosmetics', public._tbc_cosmetics_json(p))
 $$;
 
 create or replace function public._tbc_items(p_uid uuid) returns jsonb
@@ -532,13 +653,67 @@ begin
   return jsonb_build_object('kind', 'deck', 'id', p_id, 'exotic', true, 'isNew', false, 'dust', 500);
 end $$;
 
+-- Cosméticos: ids poseídos y catálogo con owned.
+create or replace function public._tbc_cosmetics_owned(p_uid uuid) returns jsonb
+language sql stable set search_path = public, pg_temp as $$
+  select coalesce(jsonb_agg(cosmetic_id order by cosmetic_id), '[]'::jsonb)
+  from public.user_cosmetics where user_id = p_uid
+$$;
+
+create or replace function public._tbc_cosmetics_shop(p_uid uuid) returns jsonb
+language sql stable set search_path = public, pg_temp as $$
+  select jsonb_agg(t.e || jsonb_build_object('owned', exists (
+      select 1 from public.user_cosmetics u where u.user_id = p_uid and u.cosmetic_id = t.e ->> 'id'))
+    order by t.o)
+  from jsonb_array_elements(public._tbc_cosmetics()) with ordinality as t(e, o)
+$$;
+
+-- Un hueco del Sobre del Espejo: rareza por odds y cosmético al azar de esa rareza (incluye price 0).
+-- Solo para tests: el setting `app.test_cosmetic` = id de cosmético lo fuerza en todos los huecos.
+create or replace function public._tbc_roll_cosmetic() returns text
+language plpgsql volatile set search_path = public, pg_temp as $$
+declare
+  v_force text := coalesce(current_setting('app.test_cosmetic', true), '');
+  v_odds jsonb := public._tbc_cosmetic_pack() -> 'odds';
+  rars constant text[] := array['comun', 'raro', 'epico', 'mitico'];
+  v_total double precision := 0; x double precision; i int; v_rar text; v_ids text[];
+begin
+  if v_force <> '' and public._tbc_cosmetic_kind(v_force) is not null then return v_force; end if;
+  for i in 1..4 loop v_total := v_total + (v_odds ->> rars[i])::double precision; end loop;
+  x := public._tbc_rand() * v_total;
+  v_rar := rars[4];
+  for i in 1..4 loop
+    x := x - (v_odds ->> rars[i])::double precision;
+    if x < 0 then v_rar := rars[i]; exit; end if;
+  end loop;
+  select array_agg(t.e ->> 'id' order by t.o) into v_ids
+    from jsonb_array_elements(public._tbc_cosmetics()) with ordinality as t(e, o)
+    where t.e ->> 'rarity' = v_rar;
+  return v_ids[public._tbc_rint(1, cardinality(v_ids))];
+end $$;
+
+-- Concede un cosmético; si ya lo tenías -> polvo según rareza.
+create or replace function public._tbc_grant_cosmetic(p_uid uuid, p_id text) returns jsonb
+language plpgsql set search_path = public, pg_temp as $$
+declare v_dust int;
+begin
+  insert into public.user_cosmetics (user_id, cosmetic_id) values (p_uid, p_id) on conflict do nothing;
+  if found then
+    return jsonb_build_object('kind', 'cosmetic', 'id', p_id, 'isNew', true);
+  end if;
+  v_dust := public._tbc_cosmetic_dust(public._tbc_cosmetic(p_id) ->> 'rarity');
+  perform public._tbc_add_item(p_uid, 'polvo', v_dust);
+  return jsonb_build_object('kind', 'cosmetic', 'id', p_id, 'isNew', false, 'dust', v_dust);
+end $$;
+
 -- Resumen de sala (forma RoomSummary). `hostId` es un extra para el front.
 create or replace function public._tbc_room_json(p_room public.rooms, p_with_code boolean default false) returns jsonb
 language sql stable set search_path = public, pg_temp as $$
   select jsonb_build_object(
     'id', p_room.id, 'name', p_room.name, 'mode', p_room.mode, 'private', p_room.private,
     'players', (select count(*) from public.room_seats s where s.room_id = p_room.id),
-    'maxPlayers', p_room.max_players, 'stakes', p_room.stakes, 'hostId', p_room.host_id)
+    'maxPlayers', p_room.max_players, 'stakes', p_room.stakes, 'hostId', p_room.host_id,
+    'reveal', coalesce(p_room.reveal, case p_room.mode when 'holdem' then 'none' else 'all' end))
   || case when p_with_code then jsonb_build_object('code', p_room.code) else '{}'::jsonb end
 $$;
 
@@ -844,7 +1019,8 @@ begin
   select balance into v_bal from public.profiles where id = v_uid;
   if not found then raise exception 'Perfil no encontrado'; end if;
   select jsonb_agg(e - 'itemChance' - 'dust') into v_packs from jsonb_array_elements(public._tbc_packs()) e;
-  return jsonb_build_object('packs', v_packs, 'decks', public._tbc_decks_shop(v_uid), 'balance', v_bal);
+  return jsonb_build_object('packs', v_packs, 'decks', public._tbc_decks_shop(v_uid),
+    'cosmetics', public._tbc_cosmetics_shop(v_uid), 'cosmeticPack', public._tbc_cosmetic_pack(), 'balance', v_bal);
 end $$;
 
 create or replace function public.open_pack(p_pack text) returns jsonb
@@ -852,8 +1028,21 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_uid uuid := public._tbc_uid();
   v_pack jsonb; v_price bigint; v_bal bigint;
-  v_slot jsonb; v_items jsonb := '[]'::jsonb; v_deck text;
+  v_slot jsonb; v_items jsonb := '[]'::jsonb; v_deck text; i int;
 begin
+  -- Sobre del Espejo (cosméticos de perfil)
+  if p_pack = 'mirror' then
+    v_pack := public._tbc_cosmetic_pack();
+    v_price := (v_pack ->> 'price')::bigint;
+    perform public._tbc_lock(v_uid);
+    update public.profiles set balance = balance - v_price
+     where id = v_uid and balance >= v_price returning balance into v_bal;
+    if not found then raise exception 'No tienes suficientes Óbolos'; end if;
+    for i in 1..(v_pack ->> 'slots')::int loop
+      v_items := v_items || public._tbc_grant_cosmetic(v_uid, public._tbc_roll_cosmetic());
+    end loop;
+    return jsonb_build_object('items', v_items, 'balance', v_bal);
+  end if;
   select e into v_pack from jsonb_array_elements(public._tbc_packs()) e where e ->> 'id' = p_pack;
   if v_pack is null then raise exception 'Sobre desconocido'; end if;
   v_price := (v_pack ->> 'price')::bigint;
@@ -891,7 +1080,9 @@ begin
   return jsonb_build_object('cards', v_cards, 'items', public._tbc_items(v_uid), 'loadout', v_load,
     'decks', public._tbc_decks_owned(v_uid),
     'equippedDeck', (select jsonb_build_object('id', equipped_deck, 'exotic', equipped_exotic)
-                     from public.profiles where id = v_uid));
+                     from public.profiles where id = v_uid),
+    'cosmetics', public._tbc_cosmetics_owned(v_uid),
+    'profileCosmetics', (select public._tbc_cosmetics_json(p) from public.profiles p where p.id = v_uid));
 end $$;
 
 -- Comprar una baraja normal con Óbolos (una sola vez). Devuelve {balance, decks}.
@@ -935,6 +1126,60 @@ begin
   end if;
   update public.profiles set equipped_deck = p_deck, equipped_exotic = v_ex where id = v_uid;
   return jsonb_build_object('equippedDeck', jsonb_build_object('id', p_deck, 'exotic', v_ex));
+end $$;
+
+-- Comprar un cosmético de perfil con Óbolos (una vez; price 0 = solo en el Sobre del Espejo).
+-- Devuelve {balance, cosmetics, item}.
+create or replace function public.buy_cosmetic(p_id text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare v_uid uuid := public._tbc_uid(); v_c jsonb; v_price int; v_bal bigint;
+begin
+  v_c := public._tbc_cosmetic(p_id);
+  if v_c is null then raise exception 'Cosmético desconocido'; end if;
+  v_price := (v_c ->> 'price')::int;
+  if v_price <= 0 then raise exception 'Ese cosmético solo sale del Sobre del Espejo'; end if;
+  perform public._tbc_lock(v_uid);
+  if exists (select 1 from public.user_cosmetics where user_id = v_uid and cosmetic_id = p_id) then
+    raise exception 'Ya tienes ese cosmético';
+  end if;
+  update public.profiles set balance = balance - v_price
+   where id = v_uid and balance >= v_price returning balance into v_bal;
+  if not found then raise exception 'No tienes suficientes Óbolos'; end if;
+  insert into public.user_cosmetics (user_id, cosmetic_id) values (v_uid, p_id);
+  return jsonb_build_object('balance', v_bal, 'cosmetics', public._tbc_cosmetics_shop(v_uid),
+                            'item', jsonb_build_object('kind', 'cosmetic', 'id', p_id, 'isNew', true));
+end $$;
+
+-- Equipar cosméticos de perfil: cada parámetro es un id poseído del tipo correcto, null (quitar)
+-- o '' / no enviado (sin cambios). Todo o nada. Devuelve {profileCosmetics}.
+create or replace function public.set_profile_cosmetics(
+  p_frame text default '', p_portrait text default '', p_banner text default '', p_title text default ''
+) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_uid uuid := public._tbc_uid();
+  v_kinds constant text[] := array['frame', 'portrait', 'banner', 'title'];
+  v_ids text[] := array[p_frame, p_portrait, p_banner, p_title];
+  i int; p public.profiles;
+begin
+  perform public._tbc_lock(v_uid);
+  for i in 1..4 loop
+    if v_ids[i] is null or v_ids[i] = '' then continue; end if;
+    if public._tbc_cosmetic_kind(v_ids[i]) is null then raise exception 'Cosmético desconocido'; end if;
+    if public._tbc_cosmetic_kind(v_ids[i]) <> v_kinds[i] then
+      raise exception 'Ese cosmético no es de tipo %', v_kinds[i];
+    end if;
+    if not exists (select 1 from public.user_cosmetics where user_id = v_uid and cosmetic_id = v_ids[i]) then
+      raise exception 'No posees ese cosmético';
+    end if;
+  end loop;
+  update public.profiles set
+    cosmetic_frame    = case when p_frame    = '' then cosmetic_frame    else p_frame    end,
+    cosmetic_portrait = case when p_portrait = '' then cosmetic_portrait else p_portrait end,
+    cosmetic_banner   = case when p_banner   = '' then cosmetic_banner   else p_banner   end,
+    cosmetic_title    = case when p_title    = '' then cosmetic_title    else p_title    end
+  where id = v_uid returning * into p;
+  return jsonb_build_object('profileCosmetics', public._tbc_cosmetics_json(p));
 end $$;
 
 create or replace function public.upgrade_card(p_id text) returns jsonb
@@ -1028,9 +1273,12 @@ begin
   return jsonb_build_object('rooms', v_rooms);
 end $$;
 
+-- La firma antigua (6 parámetros) se sustituye por la nueva con p_reveal: así las llamadas antiguas no son ambiguas.
+drop function if exists public.create_room(text, text, boolean, int, text, boolean);
 create or replace function public.create_room(
   p_name text default null, p_mode text default null, p_private boolean default false,
-  p_max int default null, p_stakes text default null, p_bots boolean default false
+  p_max int default null, p_stakes text default null, p_bots boolean default false,
+  p_reveal text default null
 ) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -1042,6 +1290,7 @@ declare
 begin
   if p_mode is null or p_mode not in ('blackjack', 'holdem') then raise exception 'Modo de juego no válido'; end if;
   if p_stakes is null or public._tbc_stake_base(p_stakes) is null then raise exception 'Apuestas no válidas'; end if;
+  if p_reveal is not null and p_reveal not in ('none', 'one', 'all') then raise exception 'Cartas visibles no válidas'; end if;
   if p_mode = 'blackjack' then v_lo := 1; v_hi := 6; else v_lo := 2; v_hi := 9; end if;
   v_max := coalesce(p_max, v_hi);
   if v_max < v_lo or v_max > v_hi then raise exception 'Jugadores: entre % y %', v_lo, v_hi; end if;
@@ -1064,9 +1313,10 @@ begin
     end loop;
     exit when not exists (select 1 from public.rooms where code = v_code);
   end loop;
-  insert into public.rooms (code, name, mode, private, max_players, stakes, bots, host_id)
+  insert into public.rooms (code, name, mode, private, max_players, stakes, reveal, bots, host_id)
     values (v_code, coalesce(nullif(v_name, ''), 'Mesa ' || v_code), p_mode, coalesce(p_private, false),
-            v_max, p_stakes, coalesce(p_bots, false), v_uid)
+            v_max, p_stakes, coalesce(p_reveal, case p_mode when 'holdem' then 'none' else 'all' end),
+            coalesce(p_bots, false), v_uid)
     returning * into r;
   return jsonb_build_object('room', public._tbc_room_json(r, true));
 end $$;
@@ -1278,7 +1528,7 @@ declare
   v_rpc constant text[] := array[
     'me', 'update_profile', 'set_avatar', 'claim_daily', 'get_profile', 'search_users',
     'get_friends', 'friend_request', 'friend_accept', 'friend_decline', 'friend_remove',
-    'get_shop', 'open_pack', 'get_collection', 'buy_deck', 'set_deck', 'upgrade_card', 'craft_card', 'set_loadout',
+    'get_shop', 'open_pack', 'get_collection', 'buy_deck', 'set_deck', 'buy_cosmetic', 'set_profile_cosmetics', 'upgrade_card', 'craft_card', 'set_loadout',
     'list_rooms', 'create_room', 'room_by_code', 'room_join', 'room_sync', 'room_heartbeat',
     'room_close', 'room_leave', 'room_settle'];
 begin

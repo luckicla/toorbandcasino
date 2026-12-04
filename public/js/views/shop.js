@@ -8,6 +8,8 @@ import { icon, coin } from '../icons.js';
 import { loadDecks, DECKS, DEFAULT_DECK, DECK_BOX_EXOTIC_ODDS, equippedDeck, equipDeck, normDeck, pct } from '../decks.js';
 import { deckBox3D, openDeckViewer, confirmBuyDeck } from '../deckui.js';
 import { playBoxOpening } from '../boxopening.js';
+import { createCosmeticsShop } from '../shopcosmetics.js';
+import { isMob, carousel, swipeTabs, packSheet } from '../mobile.js';   // móvil: carrusel, pestañas deslizables y hoja de detalle
 
 export const title = 'Tienda';
 
@@ -26,8 +28,10 @@ export async function mount(root, { query = {} } = {}) {
   host.append(h('div.page-title', h('h1', 'Tienda del Arcano'), h('p', 'Cada sobre guarda un fragmento del destino.')), loading('Desempolvando los sobres…'));
 
   let packs = [], balance = store.user?.balance ?? 0, rendered = false;
-  let decks = [], tab = query.tab === 'barajas' ? 'barajas' : 'sobres';
+  let decks = [], tab = ['barajas', 'perfil'].includes(query.tab) ? query.tab : 'sobres';
   let decksPanel = null, packsPanel = null, tabsEl = null;
+  const cosShop = createCosmeticsShop({ cleanups });     // pestaña «Perfil» (marcos, retratos, fondos, títulos y Sobre del Espejo)
+  let shopData = null;
   const buyBtns = new Map();
   const deckCards = new Map();   // id → { refresh() }
   const deckBoxes = [];          // cajas 3D del panel (giroscopio)
@@ -35,7 +39,7 @@ export async function mount(root, { query = {} } = {}) {
   async function load() {
     try {
       const r = await A.shop();
-      packs = r.packs || []; balance = r.balance ?? balance;
+      packs = r.packs || []; balance = r.balance ?? balance; shopData = r;
       await loadDecks();
       decks = mergeDecks(r.decks);
       store.setBalance(balance);
@@ -57,7 +61,7 @@ export async function mount(root, { query = {} } = {}) {
         h('div.pack3d-float', h('div.pack3d-tilt', ...layers, face)), h('div.pack3d-shadow'));
       cleanups.push(tilt(pack3d, { max: 18 }));
       tiltTargets.push(pack3d);
-      pack3d.addEventListener('click', () => buy(p));
+      pack3d.addEventListener('click', () => (isMob() ? packSheet(card) : buy(p)));   // en móvil el toque abre el detalle (no compra a ciegas)
 
       const pct = oddsPct(p.odds);
       const odds = h('div.odds',
@@ -67,21 +71,24 @@ export async function mount(root, { query = {} } = {}) {
       const btn = h('button.btn.gold.block', { type: 'button', onClick: () => buy(p) });
       buyBtns.set(p.id, { btn, pack: p });
 
-      grid.append(h('article.pack-card', { style: { '--i': i } },
+      const card = h('article.pack-card', { style: { '--i': i } },
         pack3d,
         h('div.pack-info.noir',
           h('h3', p.name),
           h('div.pack-sub', h('span.chip', `${p.cards} cartas`)),
           h('p.pack-desc', p.desc || ''),
-          odds, btn)));
+          odds, h('div.pack-buy', btn, h('button.pack-more', { type: 'button', 'aria-label': `Detalles y probabilidades: ${p.name}`, html: icon('info', 22), onClick: () => packSheet(card) }))));
+      grid.append(card);
     });
-    packsPanel = h('div.shop-panel#panel-sobres', { role: 'tabpanel' }, grid);
+    const packCar = carousel(grid, { label: 'Sobres' }); cleanups.push(packCar.dispose);
+    packsPanel = h('div.shop-panel#panel-sobres', { role: 'tabpanel' }, packCar.el);
     decksPanel = h('div.shop-panel#panel-barajas', { role: 'tabpanel', hidden: true });
     tabsEl = h('div.tabs.shop-tabs', { role: 'tablist' },
-      [['sobres', 'Sobres'], ['barajas', 'Barajas']].map(([k, l]) => h('button', { type: 'button', role: 'tab', dataset: { tab: k }, onClick: () => setTab(k) }, l)));
-    host.replaceChildren(h('div.page-title', h('h1', 'Tienda del Arcano'), h('p', 'Sobres de destino y barajas para tu mesa.')),
-      h('div.shop-wallet', h('span.dim', 'Tienes'), obolos(store.user?.balance ?? balance, { size: 24 })), tabsEl, packsPanel, decksPanel,
+      [['sobres', 'Sobres'], ['barajas', 'Barajas'], ['perfil', 'Perfil']].map(([k, l]) => h('button', { type: 'button', role: 'tab', dataset: { tab: k }, onClick: () => setTab(k) }, l)));
+    host.replaceChildren(h('div.page-title', h('h1', 'Tienda del Arcano'), h('p', 'Sobres de destino, barajas para tu mesa y adornos para tu perfil.')),
+      h('div.shop-wallet', h('span.dim', 'Tienes'), obolos(store.user?.balance ?? balance, { size: 24 })), tabsEl, packsPanel, decksPanel, cosShop.el,
       h('p.center.faint.small', { style: 'margin-top:2rem' }, 'Los Óbolos son moneda ficticia del juego. No tienen valor real.'));
+    cleanups.push(swipeTabs(tabsEl, host));
     rendered = true;
     paintButtons();
     cleanups.push(gyroTilt(() => tiltTargets));
@@ -93,8 +100,10 @@ export async function mount(root, { query = {} } = {}) {
     for (const b of tabsEl.children) { const on = b.dataset.tab === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
     packsPanel.hidden = k !== 'sobres';
     decksPanel.hidden = k !== 'barajas';
+    cosShop.el.hidden = k !== 'perfil';
     if (k === 'barajas' && !decksPanel.firstChild) paintDecks();
-    if (push) { try { history.replaceState(null, '', k === 'barajas' ? '#/shop?tab=barajas' : '#/shop'); } catch { /* sin history */ } }
+    if (k === 'perfil') { cosShop.setData(shopData); cosShop.activate(); }
+    if (push) { try { history.replaceState(null, '', k === 'barajas' ? '#/shop?tab=barajas' : k === 'perfil' ? '#/shop?tab=perfil' : '#/shop'); } catch { /* sin history */ } }
   }
 
   /* ───── Barajas ───── */
@@ -113,7 +122,7 @@ export async function mount(root, { query = {} } = {}) {
     const n = decks.filter((d) => d.owned).length;
     decksPanel.replaceChildren(
       h('p.center.dim.decks-intro', `${n} de ${decks.length} barajas en tu poder. Cada baraja se vende en su caja: al abrirla, ${pct(DECK_BOX_EXOTIC_ODDS)} de probabilidad de que salga también su versión exótica.`),
-      grid);
+      (() => { const dcar = carousel(grid, { label: 'Barajas' }); cleanups.push(dcar.dispose); return dcar.el; })());
     refreshDecks();
     cleanups.push(gyroTilt(() => deckBoxes));
   }

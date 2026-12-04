@@ -613,5 +613,21 @@ registerContextMenu('.room[data-room]', roomSpec, 80);
 registerContextMenu('.tbl', tableSpec, 10);
 registerContextMenu('body', appSpec, -10);
 
+/** Menú que correspondería a un elemento, sin abrirlo: { title, subtitle, items } o null. Lo usa la ficha táctil (tooltip.js). */
+export async function contextSpecFor(target, { skip = ['body', '.tbl'] } = {}) {
+  const t = target instanceof Element ? target : target?.parentElement;
+  if (!t) return null;
+  for (const p of providers) {
+    if (skip.includes(p.selector)) continue;
+    const el = t.closest(p.selector);
+    if (!el) continue;
+    let res = null;
+    try { res = await p.build(el, null); } catch (e) { console.error('[contextmenu]', e); }
+    const spec = Array.isArray(res) ? { items: res } : res;
+    if (spec?.items?.length) return { ...spec, items: clean(spec.items) };
+  }
+  return null;
+}
+
 /** API pública por si otras piezas quieren registrar sus menús. */
 window.toorbandContextMenu = { register: registerContextMenu, open: openContextMenu, close: closeContextMenu };

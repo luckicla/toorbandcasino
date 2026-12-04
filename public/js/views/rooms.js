@@ -5,6 +5,7 @@ import { h, toast, toastError, openModal, loading, errorState, emptyState, fmt, 
 import { icon, coin } from '../icons.js';
 import { icoEl } from '../explain/dom.js';
 import { ensureExplainCss } from '../tooltip.js';
+import { revealPicker, revealChip, normReveal } from '../reveal.js';
 
 export const title = 'Salas';
 
@@ -45,7 +46,7 @@ export function mount(root, { query, navigate }) {
       h('div.room-main', h('div.room-name', h('h3', r.name), h('span.chip' + (r.mode === 'blackjack' ? '.crimson' : ''), MODE_NAME[r.mode] || r.mode)),
         h('div.room-meta', h('span', { title: 'Jugadores' }, h('span', { html: icon('user', 16) }), `${r.players}/${r.maxPlayers}`), seats,
           h('span', { title: 'Apuestas' }, `Apuestas ${st.label.toLowerCase()} · ${r.mode === 'holdem' ? st.holdem : st.bj}`),
-          h('span.obolos', { title: 'Entrada' }, h('span.coin-ico', { html: coin(16) }), fmt(st.buyin)))),
+          h('span.obolos', { title: 'Entrada' }, h('span.coin-ico', { html: coin(16) }), fmt(st.buyin)), revealChip(r.reveal, r.mode))),
       h('button.btn.sm' + (full ? '' : '.gold'), { type: 'button', disabled: full, onClick: () => sit(r) }, full ? 'Llena' : 'Sentarse'));
   }
 
@@ -75,17 +76,20 @@ export function mount(root, { query, navigate }) {
   codeIn.addEventListener('input', () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
 
   function createRoom() {
-    const f = { name: '', mode: filter === 'holdem' ? 'holdem' : 'blackjack', private: false, maxPlayers: 5, stakes: 'low', bots: true };
+    const f = { name: '', mode: filter === 'holdem' ? 'holdem' : 'blackjack', private: false, maxPlayers: 5, stakes: 'low', bots: true, reveal: null, revealTouched: false };
+    f.reveal = normReveal(f.mode, null);
     const nameIn = h('input.input', { type: 'text', maxlength: '32', placeholder: 'La Mesa del Cuervo', autofocus: true });
     nameIn.value = f.name;
     const mkSeg = (key, opts) => { const s = h('div.seg.fill'); const p = () => s.replaceChildren(...opts.map(([k, l]) => h('button', { type: 'button', class: f[key] === k ? 'on' : '', onClick: () => { f[key] = k; p(); upd(); } }, l))); p(); return s; };
     const modeSeg = mkSeg('mode', [['blackjack', 'Blackjack'], ['holdem', "Hold'em"]]);
     const stakeSeg = mkSeg('stakes', [['low', 'Bajas'], ['mid', 'Medias'], ['high', 'Altas']]);
+    const revealSel = revealPicker(f.reveal, (v) => { f.reveal = v; f.revealTouched = true; });
     const maxSel = h('select.select', { onChange: () => { f.maxPlayers = +maxSel.value; } });
     const info = h('div.xhint.xstakes');
     const err = h('div');
     const chk = (key, label, sub) => { const i = h('input', { type: 'checkbox', checked: f[key], onChange: () => { f[key] = i.checked; } }); return h('label.switch', i, h('span.track'), h('span', label, sub && h('small.faint', ' ' + sub))); };
     function upd() {
+      if (!f.revealTouched) { f.reveal = normReveal(f.mode, null); revealSel.set(f.reveal); } // sin elegir: sigue el valor por defecto del juego
       const max = f.mode === 'holdem' ? 9 : 6;
       f.maxPlayers = Math.min(f.maxPlayers, max);
       maxSel.replaceChildren(...Array.from({ length: max - 1 }, (_, i) => h('option', { value: i + 2, selected: i + 2 === f.maxPlayers }, `${i + 2} jugadores`)));
@@ -99,6 +103,7 @@ export function mount(root, { query, navigate }) {
       h('div.field', h('span.field-label', 'Juego'), modeSeg),
       h('div.grid-2', h('div.field', h('label', 'Máx. jugadores'), maxSel), h('div.field', h('span.field-label', 'Apuestas'), stakeSeg)),
       info,
+      h('div.field', h('span.field-label', 'Cartas de los rivales'), revealSel),
       h('div.row.between', { style: 'margin-top:1rem' }, chk('private', 'Sala privada', '(solo con código)'), chk('bots', 'Con bots', '(rellenan huecos)')));
     const m = openModal({
       title: 'Crear sala', content: body,
@@ -110,7 +115,7 @@ export function mount(root, { query, navigate }) {
           if (name.length < 2) { err.replaceChildren(h('div.form-error', 'Ponle un nombre a la sala (2 a 32 caracteres).')); nameIn.focus(); return false; }
           if ((store.user?.balance ?? 0) < STAKES[f.stakes].buyin) { err.replaceChildren(h('div.form-error', `Necesitas ${fmt(STAKES[f.stakes].buyin)} Óbolos para la entrada.`)); return false; }
           try {
-            const { room } = await A.createRoom({ name, mode: f.mode, private: f.private, maxPlayers: f.maxPlayers, stakes: f.stakes, bots: f.bots });
+            const { room } = await A.createRoom({ name, mode: f.mode, private: f.private, maxPlayers: f.maxPlayers, stakes: f.stakes, bots: f.bots, reveal: f.reveal });
             m.close(true);
             if (room.private && room.code) showCode(room); else navigate('/table/' + encodeURIComponent(room.id));
           } catch (e) { err.replaceChildren(h('div.form-error', e.message)); return false; }

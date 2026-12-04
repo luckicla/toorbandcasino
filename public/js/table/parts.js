@@ -1,4 +1,5 @@
 // Toorband Casino · mesa · piezas de interfaz: asiento, presagio, tirada (abanico + invocación), panel, aviso.
+import { decorateSeat } from '../cosmeticsart.js';
 import { h, clamp, fmt, countTo, avatarNode, candleRow, setCandles, chipStack, setStack, CardZone, centerOf, cardEl, cardKey, reduced, SVGNS } from './kit.js';
 
 const RR = 44; // radio del anillo en el viewBox (100); el tamaño real lo fija el CSS para quedar fuera del avatar
@@ -132,12 +133,16 @@ export class Seat {
     this.setAvatar(p);
   }
   setAvatar(p) {
-    const k = (p.avatarUrl || '') + '|' + p.name;
+    this._p = p;
+    const cos = p.cosmetics || this.t.roomCos?.get(String(p.id)) || null, c = cos || {};
+    const k = (p.avatarUrl || '') + '|' + p.name + '|' + (c.frame || '') + '|' + (c.portrait || '');
     if (k === this._avk) return;
     this._avk = k;
     this.avBox.textContent = '';
     this.avBox.append(this.ring, avatarNode(p), this.btnD);
+    decorateSeat(this.avBox, cos);   // retrato exclusivo y marco (si los lleva); el anillo del temporizador va por fuera
   }
+  refreshCosmetics() { if (this._p) this.setAvatar(this._p); }
   place(pos) {
     const s = this.el.style;
     s.left = pos.x + '%'; s.top = pos.y + '%';

@@ -2,8 +2,9 @@
 import { A } from '../api.js';
 import { socket } from '../socket.js';
 import { statsBlock } from '../statsview.js';
-import { h, avatar, toast, toastError, loading, errorState, confirmDialog, busy } from '../ui.js';
+import { h, toast, toastError, loading, errorState, confirmDialog, busy } from '../ui.js';
 import { icon } from '../icons.js';
+import { avatarWithFrame, bannerEl, titleEl, normCos } from '../cosmeticsui.js';
 
 export const title = (info) => '@' + (info?.params?.username || '');
 
@@ -41,11 +42,12 @@ export function mount(root, { params, navigate }) {
   }
 
   function paint() {
-    const f = u.friendship;
+    const f = u.friendship, cos = normCos(u.cosmetics);
     page.replaceChildren(
-      h('section.parch.profile-head',
-        h('div.profile-id', avatar(u, 120, 'xl'),
-          h('div', h('h2', u.displayName || u.username), h('p.dim', { style: 'margin:0' }, '@' + u.username),
+      h('section.parch.profile-head' + (cos.banner ? '.has-banner' : ''),
+        bannerEl(cos.banner),
+        h('div.profile-id', avatarWithFrame(u, 120, 'xl', { animate: true }),
+          h('div.pf-name', h('h2', u.displayName || u.username), titleEl(cos.title, { height: 30 }), h('p.dim', { style: 'margin:0' }, '@' + u.username),
             h('div.row', { style: 'gap:.5rem;margin-top:.6rem' }, h('span.chip', 'Nivel ' + (u.level ?? 1)), f === 'friends' && h('span.chip.ok', 'Amigo'), f === 'incoming' && h('span.chip.crimson', 'Quiere ser tu amigo')))),
         u.bio ? h('p.profile-bio', u.bio) : h('p.profile-bio.faint', 'Este jugador aún no ha escrito nada.')),
       h('div.row.center.profile-actions', actions()),
