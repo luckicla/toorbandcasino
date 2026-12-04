@@ -1,12 +1,11 @@
 // Motor de Texas Hold'em No-Limit (2-8 jugadores) con éter, presagios y los 22 arcanos.
 // Estado 100% serializable (JSON). Sin dependencias de Node. Sin Date.now(): el servidor pone state.deadline.
-import { ARCANA, BY_ID, MAX_ETHER, arcanaParam, arcanaCost, omenText } from '../arcana.js';
+import { ARCANA, BY_ID, MAX_PER_HAND, arcanaParam, arcanaRest, omenText } from '../arcana.js';
 import { newDeck, evaluate, preflopScore, bestCards, cardStr, RANK_VALUE, rankOfValue, SUITS, normReveal } from './cards.js';
 import { mulberry32, shuffle } from './rng.js';
 import { equity, personality } from './bots.js';
 
 export const MODE = 'holdem';
-const START_ETHER = 1;
 const STREETS = ['preflop', 'flop', 'turn', 'river'];
 const NEXT_STREET = { preflop: 'flop', flop: 'turn', turn: 'river' };
 
@@ -41,12 +40,12 @@ function emitter(S) {
 
 const blankFxHand = () => ({
   raiseLock: null, noRaise: {}, noCheck: {}, noFold: {}, foldTax: [], foldRefund: {}, loseRefund: {},
-  exposed: {}, seen: {}, foresight: {}, notes: {}, publicHand: {}, etherOnWin: {}, worldWin: null, force: false,
+  exposed: {}, seen: {}, foresight: {}, notes: {}, publicHand: {}, force: false,
 });
 const defaultMods = () => ({
-  blindMult: 1, blindSwap: false, anteSB: false, anteBB: false, buttonAnte: false, richPays: false, etherAll: 0,
-  pairEther: false, suitedEther: false, leftPeek: false, exposeHigh: false, flopPeek: false, flopHidden: false,
-  runTwice: false, costDiscount: 0, capRaiseBB: 0, foldRefund: 0, etherWinner: 0, deathBurn: false, towerFlop: false, flopLift: false,
+  blindMult: 1, blindSwap: false, anteSB: false, anteBB: false, buttonAnte: false, richPays: false,
+  pairBonus: false, suitedBonus: false, winnerBonus: false, maxArcana: MAX_PER_HAND, restReset: false, restLess: 0, leftPeek: false, exposeHigh: false, flopPeek: false, flopHidden: false,
+  runTwice: false, capRaiseBB: 0, foldRefund: 0, deathBurn: false, towerFlop: false, flopLift: false,
 });
 
 function makePlayer(p, seat) {
@@ -57,7 +56,7 @@ function makePlayer(p, seat) {
     chips: Math.max(0, Math.floor(p.chips || 0)),
     bot: !!p.bot,
     arcana: (p.arcana || []).slice(0, 3).map((a) => ({ id: a.id, level: clampLevel(a.level) })).filter((a) => BY_ID[a.id]),
-    ether: START_ETHER,
+    rest: {},
     used: [],
     seat,
     cards: [],
@@ -96,6 +95,17 @@ const handScore = (cards, board) => (!board.length ? preflopScore(cards[0], card
 const lowIdx = (cards) => (rv(cards[0]) <= rv(cards[1]) ? 0 : 1);
 const highIdx = (cards) => (rv(cards[0]) >= rv(cards[1]) ? 0 : 1);
 
+/** Al empezar una mano: los arcanos usados la mano anterior empiezan a descansar; el resto avanza un paso. */
+function tickRest(p, mods) {
+  for (const id of Object.keys(p.rest)) {
+    if (!p.used.includes(id)) p.rest[id] = Math.max(0, p.rest[id] - 1);
+    if (mods.restLess) p.rest[id] = Math.max(0, p.rest[id] - mods.restLess);
+    if (mods.restReset) p.rest[id] = 0;
+    if (!p.rest[id]) delete p.rest[id];
+  }
+  p.used = [];
+}
+
 // ───────────────────────── presagios ─────────────────────────
 
 const OMEN_H = {
@@ -104,8 +114,8 @@ const OMEN_H = {
   high_priestess: (m) => { m.leftPeek = true; },
   empress: (m) => { m.anteSB = true; },
   emperor: (m) => { m.capRaiseBB = 4; },
-  hierophant: (m) => { m.pairEther = true; },
-  lovers: (m) => { m.suitedEther = true; },
+  hierophant: (m) => { m.pairBonus = true; },
+  lovers: (m) => { m.suitedBonus = true; },
   chariot: (m) => { m.blindMult = 2; },
   strength: (m) => { m.foldRefund = 25; },
   hermit: (m) => { m.flopPeek = true; },
@@ -113,14 +123,14 @@ const OMEN_H = {
   justice: (m) => { m.richPays = true; },
   hanged_man: (m) => { m.buttonAnte = true; },
   death: (m) => { m.deathBurn = true; },
-  temperance: (m) => { m.costDiscount = 1; },
+  temperance: (m) => { m.restLess = 1; },
   devil: (m) => { m.anteBB = true; },
   tower: (m) => { m.towerFlop = true; },
-  star: (m) => { m.etherAll = 1; },
+  star: (m) => { m.restReset = true; },
   moon: (m) => { m.flopHidden = true; },
   sun: (m) => { m.exposeHigh = true; },
-  judgement: (m) => { m.etherWinner = 2; },
-  world: (m) => { m.etherAll = 2; },
+  judgement: (m) => { m.winnerBonus = true; },
+  world: (m) => { m.maxArcana = 2; },
 };
 
 // ───────────────────────── dinero ─────────────────────────
@@ -146,6 +156,17 @@ function transfer(S, from, to, amt) {
     else from.folded = true; // sin fichas ni aportación: no tiene nada en juego
   }
   return a;
+}
+
+/** Estrella: recupera `pct`% de lo aportado a la mano (sale del bote). */
+function foldRefundTotal(S, p, pct, E) {
+  const r = Math.floor((p.total * Math.min(100, pct)) / 100);
+  if (r <= 0) return;
+  p.total -= r;
+  p.bet = Math.max(0, p.bet - r);
+  p.chips += r;
+  p.allIn = false;
+  E('effect', `${nm(p)} recupera ${r} del bote.`, { playerId: p.id });
 }
 
 // ───────────────────────── efectos de los arcanos ─────────────────────────
@@ -228,13 +249,15 @@ const H = {
     u: {
       ok: ({ p }) => hasHole(p),
       run({ S, p, n, rng, E }) {
-        const old = p.cards;
-        const before = handScore(old, S.board);
-        p.cards = [drawD(S), drawD(S)];
-        putBackD(S, old, rng);
+        const pairs = [];
+        for (let i = 0; i < n; i++) pairs.push([drawD(S), drawD(S)]);
+        let bi = 0;
+        pairs.forEach((pr, i) => { if (handScore(pr, S.board) > handScore(pairs[bi], S.board)) bi = i; });
+        const chosen = pairs.splice(bi, 1)[0];
+        putBackD(S, pairs.flat().concat(p.cards), rng);
+        p.cards = chosen;
         cardChanged(S, p, 0);
         cardChanged(S, p, 1);
-        if (handScore(p.cards, S.board) < before) p.ether = Math.min(MAX_ETHER, p.ether + n);
         E('effect', `${nm(p)} cambia sus cartas ocultas.`);
       },
     },
@@ -284,7 +307,7 @@ const H = {
     r: {
       tgt: 'rival',
       ok: ({ p, q }) => rivalOk(p, q) && hasHole(q) && hasHole(p),
-      run({ S, p, q, n, E }) {
+      run({ S, p, q, E }) {
         const qi = highIdx(q.cards);
         const pi = lowIdx(p.cards);
         if (rv(q.cards[qi]) > rv(p.cards[pi])) {
@@ -293,9 +316,6 @@ const H = {
           p.cards[pi] = t;
           cardChanged(S, p, pi);
           cardChanged(S, q, qi);
-          const k = Math.min(n, q.ether);
-          q.ether -= k;
-          p.ether = Math.min(MAX_ETHER, p.ether + k);
           E('effect', `${nm(p)} hurta una carta a ${nm(q)}.`);
         } else {
           (S.fx.notes[p.id] ||= []).push('El hurto no encontró nada mejor que lo tuyo.');
@@ -447,8 +467,8 @@ const H = {
     },
     r: {
       tgt: 'rival',
-      ok: ({ p, q }) => rivalOk(p, q) && q.ether > 0,
-      run({ q, n }) { q.ether = Math.max(0, q.ether - n); },
+      ok: ({ p, q }) => rivalOk(p, q) && q.chips > 0,
+      run: ({ S, q, n, E }) => { payDead(S, q, n * S.sb, E, 'soledad'); },
     },
   },
   wheel: {
@@ -494,8 +514,13 @@ const H = {
   },
   hanged_man: {
     u: {
-      ok: ({ p }) => hasHole(p),
-      run({ S, p, n, E }) { doFold(S, p, E); p.ether = Math.min(MAX_ETHER, p.ether + n); },
+      tgt: 'rival',
+      ok: ({ p, q }) => rivalOk(p, q) && hasHole(q),
+      run({ S, p, q, E }) {
+        const b = S.board.length >= 3 ? S.board : [];
+        (S.fx.notes[p.id] ||= []).push(`${nm(q)} tiene ${evaluate(q.cards.concat(b)).name}.`);
+        E('effect', `${nm(p)} mira la mano de ${nm(q)}.`);
+      },
     },
     r: {
       tgt: 'rival',
@@ -594,15 +619,14 @@ const H = {
     },
   },
   star: {
-    u: { ok: ({ p }) => hasHole(p), run: ({ S, p, n }) => { S.fx.etherOnWin[p.id] = (S.fx.etherOnWin[p.id] || 0) + n; } },
+    u: {
+      ok: ({ p }) => hasHole(p),
+      run({ S, p, n, E }) { foldRefundTotal(S, p, n, E); doFold(S, p, E); },
+    },
     r: {
       tgt: 'rival',
-      ok: ({ p, q }) => rivalOk(p, q) && q.ether > 0,
-      run({ p, q, n }) {
-        const k = Math.min(n, q.ether);
-        q.ether -= k;
-        p.ether = Math.min(MAX_ETHER, p.ether + k);
-      },
+      ok: ({ p, q }) => rivalOk(p, q) && hasHole(q),
+      run({ S, q, n, E }) { foldRefundTotal(S, q, n, E); doFold(S, q, E); },
     },
   },
   moon: {
@@ -689,21 +713,19 @@ const H = {
     },
     r: {
       ok: ({ p }) => hasHole(p),
-      run({ S, p, n, E }) { S.fx.worldWin = { id: p.id, ether: n }; S.fx.force = true; E('effect', 'El mundo se cierra: ya no hay más apuestas.'); },
+      run({ S, E }) { S.fx.force = true; E('effect', 'El mundo se cierra: ya no hay más apuestas.'); },
     },
   },
 };
 
 // ───────────────────────── invocación ─────────────────────────
 
-const costOf = (S, slot) => Math.max(0, arcanaCost(slot.id, slot.level) - (S.mods.costDiscount || 0));
 const rivalsFor = (S, p, fx, n, L) => S.players.filter((q) => q.id !== p.id && fx.ok({ S, p, q, n, L }));
 
 function arcanaState(S, p, slot) {
-  const cost = costOf(S, slot);
   const used = p.used.includes(slot.id);
-  const base = { id: slot.id, level: slot.level, cost, usedThisHand: used, upright: false, reversed: false, targets: [], uprightTargets: [] };
-  const can = inStreet(S) && S.turn === p.id && !p.folded && !used && p.ether >= cost && BY_ID[slot.id];
+  const base = { id: slot.id, level: slot.level, rest: p.rest[slot.id] || 0, usedThisHand: used, upright: false, reversed: false, targets: [], uprightTargets: [] };
+  const can = inStreet(S) && S.turn === p.id && !p.folded && !used && !base.rest && p.used.length < S.mods.maxArcana && BY_ID[slot.id];
   if (!can) return base;
   for (const [orient, key] of [['upright', 'u'], ['reversed', 'r']]) {
     const fx = H[slot.id][key];
@@ -726,10 +748,10 @@ function invoke(S, p, action, rng, E) {
   const slot = p.arcana.find((a) => a.id === action.id);
   if (!slot) return 'Ese arcano no está en tu Tirada.';
   if (p.used.includes(slot.id)) return 'Ya has invocado ese arcano en esta mano.';
+  if (p.rest[slot.id] > 0) return `Ese arcano descansa ${p.rest[slot.id]} ${p.rest[slot.id] === 1 ? 'mano' : 'manos'}.`;
+  if (p.used.length >= S.mods.maxArcana) return S.mods.maxArcana > 1 ? `Solo puedes invocar ${S.mods.maxArcana} arcanos por mano.` : 'Solo puedes invocar un arcano por mano.';
   const orient = action.orientation === 'reversed' ? 'reversed' : action.orientation === 'upright' ? 'upright' : null;
   if (!orient) return 'Orientación no válida.';
-  const cost = costOf(S, slot);
-  if (p.ether < cost) return 'No tienes éter suficiente.';
   const fx = H[slot.id][orient === 'upright' ? 'u' : 'r'];
   const n = arcanaParam(slot.id, 'holdem', orient, slot.level);
   const L = slot.level;
@@ -742,8 +764,8 @@ function invoke(S, p, action, rng, E) {
     if (!q) return 'Objetivo no válido.';
     target = q.id;
   } else if (!fx.ok({ S, p, n, L })) return 'Ese arcano no puede usarse ahora.';
-  p.ether -= cost;
   p.used.push(slot.id);
+  p.rest[slot.id] = arcanaRest(slot.level);
   const a = BY_ID[slot.id];
   E('arcana', `${nm(p)} invoca ${a.name}${orient === 'reversed' ? ' invertido' : ''}${q ? ' contra ' + nm(q) : ''}.`, {
     playerId: p.id, id: slot.id, orientation: orient, target, level: L,
@@ -758,7 +780,7 @@ function invoke(S, p, action, rng, E) {
 export function createGame({ players = [], config = {}, seed = 1 } = {}) {
   const S = {
     mode: MODE,
-    config: { smallBlind: 5, bigBlind: 10, ...config, reveal: normReveal('holdem', config && config.reveal) },
+    config: { smallBlind: 5, bigBlind: 10, ...config, reveal: normReveal('holdem', config && config.reveal), omen: !!(config && config.omen) },
     seed: (Number(seed) >>> 0) || 1,
     ctr: 0,
     handNo: 0,
@@ -842,9 +864,9 @@ export function startHand(state, rng) {
   S.players = S.players.filter((p) => !p.left);
   S.handNo++;
   S.mods = defaultMods();
-  const omenId = ARCANA[Math.floor(rng() * ARCANA.length)].id;
-  S.omen = { id: omenId };
-  OMEN_H[omenId](S.mods);
+  const omenId = S.config.omen ? ARCANA[Math.floor(rng() * ARCANA.length)].id : null;
+  S.omen = omenId ? { id: omenId } : null;
+  if (omenId) OMEN_H[omenId](S.mods);
   S.fx = blankFxHand();
   S.board = [];
   S.board2 = null;
@@ -862,12 +884,11 @@ export function startHand(state, rng) {
     p.total = 0;
     p.acted = false;
     p.noReraise = false;
-    p.used = [];
+    tickRest(p, S.mods);
     p.lastAction = null;
     p.out = p.chips <= 0;
-    p.ether = Math.min(MAX_ETHER, p.ether + 1 + S.mods.etherAll);
   }
-  E('omen', `Presagio: ${BY_ID[omenId].name}. ${omenText(omenId, 'holdem')}`, { id: omenId });
+  if (omenId) E('omen', `Presagio: ${BY_ID[omenId].name}. ${omenText(omenId, 'holdem')}`, { id: omenId });
   const order = inHandPlayers(S).filter((p) => !p.out);
   if (order.length < 2) {
     S.phase = 'waiting';
@@ -901,8 +922,16 @@ export function startHand(state, rng) {
     const rich = order.slice().sort((a, b) => b.chips - a.chips)[0];
     payDead(S, rich, baseSb, E, 'equidad');
   }
-  if (m.pairEther) for (const p of order) if (p.cards[0].r === p.cards[1].r) { p.ether = Math.min(MAX_ETHER, p.ether + 1); E('effect', `${nm(p)} recibe pareja y gana 1 éter.`); }
-  if (m.suitedEther) for (const p of order) if (p.cards[0].s === p.cards[1].s) { p.ether = Math.min(MAX_ETHER, p.ether + 1); E('effect', `${nm(p)} recibe cartas del mismo palo y gana 1 éter.`); }
+  const bonusFromRivals = (p, why) => {
+    for (const q of order) {
+      if (q.id === p.id) continue;
+      const a = Math.max(0, Math.min(baseSb, q.chips - baseBb));
+      if (a > 0) { q.chips -= a; p.chips += a; }
+    }
+    E('effect', `${nm(p)} ${why} y cobra una ciega pequeña a cada rival.`, { playerId: p.id });
+  };
+  if (m.pairBonus) for (const p of order) if (p.cards[0].r === p.cards[1].r) bonusFromRivals(p, 'recibe pareja');
+  if (m.suitedBonus) for (const p of order) if (p.cards[0].s === p.cards[1].s) bonusFromRivals(p, 'recibe cartas del mismo palo');
   if (m.exposeHigh) for (const p of order) { S.fx.exposed[p.id] = [highIdx(p.cards)]; E('effect', `${nm(p)} muestra su carta más alta: ${cardStr(p.cards[highIdx(p.cards)])}.`, { playerId: p.id, card: p.cards[highIdx(p.cards)] }); }
   if (m.leftPeek) {
     order.forEach((p, i) => {
@@ -1089,14 +1118,17 @@ function finishPayouts(S, E, payout, contested) {
     E('effect', `${nm(p)} recupera parte de lo aportado.`, { playerId: p.id });
   }
   for (const p of S.players) p.chips += payout[p.id] || 0;
-  // Éter por victoria
-  for (const p of S.players) {
-    const net = (payout[p.id] || 0) - p.total;
-    if (net <= 0) continue;
-    let gain = S.fx.etherOnWin[p.id] || 0;
-    if (S.mods.etherWinner) gain += S.mods.etherWinner;
-    if (S.fx.worldWin && S.fx.worldWin.id === p.id) gain += S.fx.worldWin.ether;
-    if (gain) p.ether = Math.min(MAX_ETHER, p.ether + gain);
+  // Presagio del Juicio: el ganador cobra una ciega grande a cada rival.
+  if (S.mods.winnerBonus) {
+    for (const w of S.players) {
+      if ((payout[w.id] || 0) - w.total <= 0) continue;
+      for (const q of S.players) {
+        if (q.id === w.id || (payout[q.id] || 0) - q.total > 0) continue;
+        const a = Math.min(S.bb, q.chips);
+        if (a > 0) { q.chips -= a; w.chips += a; }
+      }
+      E('effect', `${nm(w)} cobra una ciega grande a cada rival.`, { playerId: w.id });
+    }
   }
   S.phase = 'showdown';
   S.turn = null;
@@ -1205,6 +1237,7 @@ export function legal(state, playerId) {
   if (!p) return null;
   const out = legalBase(state, p);
   out.arcana = p.arcana.map((slot) => arcanaState(state, p, slot));
+  out.arcanaLeft = Math.max(0, state.mods.maxArcana - p.used.length);
   return out;
 }
 
@@ -1455,7 +1488,6 @@ export function view(state, playerId) {
         chips: p.chips,
         bet: p.bet,
         total: p.total,
-        ether: p.ether,
         arcanaUsed: p.used.slice(),
         lastAction: p.lastAction,
         bot: p.bot,
@@ -1481,11 +1513,10 @@ export function view(state, playerId) {
     const foresight = until > S.board.length ? S.runout.slice(0, until - S.board.length) : [];
     youView = {
       id: me.id,
-      ether: me.ether,
       cards: me.cards.slice(),
       handName,
       best,
-      arcana: me.arcana.map((a) => ({ id: a.id, level: a.level, usedThisHand: me.used.includes(a.id), cost: costOf(S, a) })),
+      arcana: me.arcana.map((a) => ({ id: a.id, level: a.level, usedThisHand: me.used.includes(a.id), rest: me.rest[a.id] || 0 })),
       legal: legal(S, me.id),
       foresight,
       notes: (S.fx.notes[me.id] || []).slice(-6),
@@ -1495,7 +1526,7 @@ export function view(state, playerId) {
     mode: 'holdem',
     phase: S.phase,
     handNo: S.handNo,
-    omen: S.omen ? { id: S.omen.id, text: omenText(S.omen.id, 'holdem') } : null,
+    omen: S.config.omen && S.omen ? { id: S.omen.id, text: omenText(S.omen.id, 'holdem') } : null,
     turn: S.turn,
     deadline: S.deadline,
     log: S.log.slice(-30),
@@ -1509,7 +1540,7 @@ export function view(state, playerId) {
     winners: S.phase === 'showdown' ? S.winners : null,
     you: youView,
     blinds: { small: S.sb, big: S.bb },
-    config: { smallBlind: S.config.smallBlind, bigBlind: S.config.bigBlind, reveal: rule },
+    config: { smallBlind: S.config.smallBlind, bigBlind: S.config.bigBlind, reveal: rule, omen: !!S.config.omen },
     peekCard: S.mods.flopPeek && S.phase === 'preflop' && S.runout.length ? S.runout[0] : null,
   };
 }

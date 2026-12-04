@@ -1,14 +1,19 @@
 // Los 22 Arcanos Mayores de Toorband Casino.
-// Cada arcano tiene efectos propios (derecho = te beneficia; invertido = maldice a un rival o a la banca)
-// para Blackjack (bj) y Hold'em (holdem), más un Presagio global.
+// Cada arcano tiene UN SOLO efecto, la misma idea en Blackjack (bj) y Hold'em (holdem):
+//   Derecho   = el efecto te beneficia.
+//   Invertido = la contraparte mala de ese mismo efecto contra un rival o la banca.
+// Sin éter, sin costes: como máximo 1 arcano por mano y la carta usada descansa N manos (nivel I: 3, II: 2, III: 1).
+// El Presagio (regla global de la mano) es opcional: solo con config.omen.
 //
-// Plantillas de texto:
-//   {n}          -> parámetro numérico del nivel
-//   {n?uno|otros}-> singular si n==1, plural si no
-//   {L:a|b|c}    -> variante según el nivel (I|II|III)
+// Textos de UNA línea con marcado ligero (shared/arcana-markup.js): [25%] número, {rival} {banca} objetivo, *roba* verbo.
+// Plantillas:
+//   {n}           -> parámetro numérico del nivel
+//   {n?uno|otros} -> singular si n==1, plural si no
+//   {L:a|b|c}     -> variante según el nivel (I|II|III)
 // Los parámetros por nivel están en `params[modo][u|r] = [nI, nII, nIII]`.
 
-export const MAX_ETHER = 6;
+export const REST_BY_LEVEL = [3, 2, 1];
+export const MAX_PER_HAND = 1;
 
 export const RARITY = {
   comun: { label: 'Común', color: '#8d8472' },
@@ -19,13 +24,13 @@ export const RARITY = {
 
 const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX', 'XXI'];
 
-const D = (num, id, name, rarity, cost, texts, params, omen, flavor) => ({
+// texts = [bj derecho, bj invertido, holdem derecho, holdem invertido]; params en el mismo orden.
+const D = (num, id, name, rarity, texts, params, omen, flavor) => ({
   id,
   num,
   roman: ROMAN[num],
   name,
   rarity,
-  cost,
   upright: { bj: texts[0], holdem: texts[2] },
   reversed: { bj: texts[1], holdem: texts[3] },
   params: { bj: { u: params[0], r: params[1] }, holdem: { u: params[2], r: params[3] } },
@@ -34,246 +39,246 @@ const D = (num, id, name, rarity, cost, texts, params, omen, flavor) => ({
 });
 
 export const ARCANA = [
-  D(0, 'fool', 'El Loco', 'mitico', [4, 4, 3],
+  D(0, 'fool', 'El Loco', 'mitico',
     [
-      'Saltas al vacío: descartas tu mano y robas dos cartas nuevas. Si aun así pierdes, recuperas el {n}% de tu apuesta.',
-      'El Loco se burla de la banca: descarta sus cartas y roba dos nuevas; se queda con la peor de {n} manos posibles.',
-      'Salto de fe: cambias tus dos cartas ocultas por otras dos del mazo. Si son peores que las que tenías, ganas {n} éter.',
-      'Locura contagiosa: las cartas ocultas de un rival se cambian por la peor de {n} manos posibles.',
+      '*Cambia* tu mano por la mejor de [{n}] manos nuevas.',
+      '*Cambia* la mano de {banca} por la peor de [{n}] manos nuevas.',
+      '*Cambia* tus cartas ocultas por la mejor de [{n}] parejas nuevas.',
+      '*Cambia* las cartas ocultas de {rival} por la peor de [{n}] parejas nuevas.',
     ],
-    [[25, 40, 50], [2, 3, 4], [1, 2, 2], [2, 3, 4]],
+    [[2, 3, 4], [2, 3, 4], [2, 3, 4], [2, 3, 4]],
     ['El Loco desordena las reglas.', 'Las figuras (J, Q, K) valen 9.', 'Las ciegas se invierten: la pequeña paga la grande y la grande la pequeña.'],
     'Quien no teme caer descubre que el abismo también reparte cartas.'),
 
-  D(1, 'magician', 'El Mago', 'epico', [3, 3, 2],
+  D(1, 'magician', 'El Mago', 'epico',
     [
-      'Prestidigitación: robas {n} cartas del mazo y te quedas con la que mejor te encaje; las otras vuelven al mazo.',
-      'Truco sucio: sacas {n} cartas y obligas a la banca a tomar la peor para ella.',
-      'Cambias tu carta oculta más débil por la mejor de {n} cartas del mazo.',
-      'Hurto: tomas la mejor carta oculta de un rival y le das tu peor, si la suya es mejor. Además le robas {n} éter.',
+      '*Roba* [{n}] cartas y te quedas con la mejor.',
+      '{banca} *recibe* la peor de [{n}] cartas.',
+      '*Cambia* tu carta oculta más débil por la mejor de [{n}] del mazo.',
+      '*Cambia* tu carta más débil por la mejor carta oculta de {rival}.',
     ],
-    [[2, 3, 4], [2, 3, 4], [2, 3, 4], [1, 1, 2]],
+    [[2, 3, 4], [2, 3, 4], [2, 3, 4], [0, 0, 0]],
     ['El Mago prepara su truco.', 'Si sumas exactamente 21 con 3 o más cartas y ganas, cobras un 50% extra.', 'Al repartir el flop, su carta más baja se sustituye por otra del mazo.'],
     'Lo que ves es lo que él quiere que veas; lo que no ves es la mano verdadera.'),
 
-  D(2, 'high_priestess', 'La Sacerdotisa', 'raro', [2, 2, 1],
+  D(2, 'high_priestess', 'La Sacerdotisa', 'raro',
     [
-      'Ves la carta tapada de la banca y las próximas {n} {n?carta|cartas} del mazo.',
-      'Silencio de la Sacerdotisa: un rival pierde {n} éter y no puede invocar más arcanos esta mano.',
-      'Ves {L:una carta oculta|las dos cartas ocultas|las dos cartas ocultas} de un rival a tu elección.',
-      'Expones {n} {n?carta oculta|cartas ocultas} de un rival a toda la mesa.',
+      '*Ves* la carta tapada de {banca} y las próximas [{n}] del mazo.',
+      '{banca} *muestra* su carta tapada a toda la mesa.',
+      '*Ves* [{n}] {n?carta oculta|cartas ocultas} de {rival}.',
+      '*Expone* [{n}] {n?carta oculta|cartas ocultas} de {rival} a toda la mesa.',
     ],
-    [[1, 2, 3], [1, 1, 2], [1, 2, 2], [1, 1, 2]],
+    [[1, 2, 3], [0, 0, 0], [1, 2, 2], [1, 1, 2]],
     ['La Sacerdotisa susurra secretos.', 'Todos los jugadores ven la próxima carta del mazo.', 'Cada jugador ve una carta oculta del jugador a su izquierda.'],
     'Tras el velo las cartas hablan bajo; solo oyen quienes callan.'),
 
-  D(3, 'empress', 'La Emperatriz', 'comun', [2, 1, 1],
+  D(3, 'empress', 'La Emperatriz', 'comun',
     [
-      'Cosecha: si ganas esta mano, cobras un {n}% extra de tu apuesta.',
-      'Hambruna: si un rival gana esta mano, sus ganancias se reducen un {n}%.',
-      'Refugio: si pierdes la mano, recuperas el {n}% de lo que aportaste (lo pagan los ganadores).',
-      'Ofrenda forzosa: un rival añade {n} {n?ciega pequeña|ciegas pequeñas} al bote.',
+      'Si ganas, *cobras* un [{n}%] extra.',
+      'Si {rival} gana, *cobra* un [{n}%] menos.',
+      'Si pierdes, *recuperas* el [{n}%] de lo que aportaste.',
+      '{rival} *aporta* [{n}] {n?ciega pequeña|ciegas pequeñas} al bote.',
     ],
     [[25, 50, 75], [30, 50, 70], [20, 30, 40], [2, 3, 4]],
     ['La Emperatriz abre su mesa.', 'El blackjack natural paga 2 a 1.', 'Banquete: todos ponen una ciega pequeña de ante.'],
     'Toda abundancia es un préstamo de la tierra, y la tierra siempre cobra.'),
 
-  D(4, 'emperor', 'El Emperador', 'raro', [3, 2, 2],
+  D(4, 'emperor', 'El Emperador', 'raro',
     [
-      'Decreto: los empates con la banca te pagan el {n}% de tu apuesta.',
-      'Edicto: la banca debe plantarse con {n} o más.',
-      'Decreto: durante {n} {n?ronda|rondas} de apuestas solo tú puedes subir.',
-      'Tributo imperial: un rival te paga {n} {n?ciega pequeña|ciegas pequeñas} directamente.',
+      'Si empatas con {banca}, *cobras* el [{n}%] de tu apuesta.',
+      '{banca} se *planta* con [{n}] o más.',
+      'Solo tú puedes *subir* durante [{n}] {n?ronda|rondas}.',
+      '{rival} te *paga* [{n}] {n?ciega pequeña|ciegas pequeñas}.',
     ],
     [[50, 75, 100], [16, 15, 14], [1, 2, 3], [1, 2, 3]],
     ['El Emperador impone su ley.', 'La banca se planta con 16 o más.', 'Nadie puede subir más de 4 ciegas grandes sobre la apuesta actual.'],
     'El trono es frío, pero es el único asiento desde el que se ve toda la mesa.'),
 
-  D(5, 'hierophant', 'El Hierofante', 'raro', [3, 3, 2],
+  D(5, 'hierophant', 'El Hierofante', 'raro',
     [
-      'Indulgencia: las próximas {n} {n?vez|veces} que te pases de 21, descartas la carta culpable y sigues en juego.',
-      'Anatema: un rival no puede doblar y, si se pasa, pierde además un {n}% extra de su apuesta.',
-      'Ascensión: tu carta oculta más baja sube {n} puestos de rango (como máximo hasta el As).',
-      'Humillación: la carta oculta más alta de un rival desciende {n} puestos de rango.',
+      'Si te pasas de 21, *descartas* la carta culpable y sigues ([{n}] {n?vez|veces}).',
+      '{rival} no puede doblar y pierde un [{n}%] extra si se pasa.',
+      'Tu carta oculta más baja *sube* [{n}] puestos de rango.',
+      'La carta oculta más alta de {rival} *baja* [{n}] puestos de rango.',
     ],
     [[1, 2, 3], [25, 50, 100], [2, 3, 4], [2, 3, 4]],
-    ['El Hierofante bendice la tradición.', 'Se puede doblar con cualquier número de cartas.', 'Quien reciba pareja en las cartas ocultas gana 1 éter.'],
+    ['El Hierofante bendice la tradición.', 'Se puede doblar con cualquier número de cartas.', 'Quien reciba pareja en las cartas ocultas cobra una ciega pequeña a cada rival.'],
     'La doctrina es un puente; cruzarlo o quemarlo es cosa de fe.'),
 
-  D(6, 'lovers', 'Los Enamorados', 'raro', [3, 2, 2],
+  D(6, 'lovers', 'Los Enamorados', 'raro',
     [
-      'Pacto: eliges a un rival; si gana la mano, cobras el {n}% de su ganancia (la paga la banca).',
-      'Discordia: tú y un rival intercambiáis vuestras últimas {n} {n?carta|cartas}.',
-      'Afinidad: tu carta oculta más baja adopta el palo de la más alta y se acerca {n} {n?puesto|puestos} en rango a ella.',
-      'Ruptura: la carta oculta más baja de un rival cambia de palo y desciende {n} {n?puesto|puestos} de rango.',
+      'Eliges a {rival}: si gana, *cobras* el [{n}%] de su ganancia.',
+      '*Intercambias* tus últimas [{n}] {n?carta|cartas} con {rival}.',
+      'Tu carta oculta más baja *copia* el palo de la más alta y se acerca [{n}] {n?puesto|puestos} a ella.',
+      'La carta oculta más baja de {rival} *cambia* de palo y baja [{n}] {n?puesto|puestos}.',
     ],
     [[30, 50, 75], [1, 1, 2], [1, 2, 3], [1, 2, 3]],
-    ['Los Enamorados buscan su pareja.', 'Si tus dos primeras cartas son pareja y ganas, cobras un 50% extra.', 'Quien reciba cartas ocultas del mismo palo gana 1 éter.'],
+    ['Los Enamorados buscan su pareja.', 'Si tus dos primeras cartas son pareja y ganas, cobras un 50% extra.', 'Quien reciba cartas ocultas del mismo palo cobra una ciega pequeña a cada rival.'],
     'Dos mitades, una moneda: solo una puede caer de cara.'),
 
-  D(7, 'chariot', 'El Carro', 'epico', [4, 3, 3],
+  D(7, 'chariot', 'El Carro', 'epico',
     [
-      'Carga: robas hasta {n} cartas seguidas; el carro frena ante la carta que te haría pasarte y al llegar a 19 o más.',
-      'Embestida: obligas a un rival con 12 o más a pedir {n} {n?carta|cartas}.',
-      'La próxima carta comunitaria es la mejor para ti de entre {n} candidatas.',
-      'La próxima carta comunitaria es la peor para un rival de entre {n} candidatas.',
+      '*Roba* hasta [{n}] cartas seguidas sin pasarte; paras en 19 o más.',
+      'Obligas a {rival} (con 12 o más) a *pedir* [{n}] {n?carta|cartas}.',
+      'La próxima carta comunitaria es la mejor para ti de [{n}].',
+      'La próxima carta comunitaria es la peor para {rival} de [{n}].',
     ],
     [[2, 3, 4], [1, 2, 2], [2, 3, 4], [2, 3, 4]],
     ['El Carro arranca sin frenos.', 'La banca debe pedir carta hasta sumar 18.', 'Las ciegas se doblan.'],
     'Dos esfinges tiran en sentidos opuestos; gana quien sostiene las riendas.'),
 
-  D(8, 'strength', 'La Fuerza', 'comun', [2, 1, 1],
+  D(8, 'strength', 'La Fuerza', 'comun',
     [
-      'Aguante: subes tu apuesta un {n}% y sigues pudiendo pedir carta.',
-      'Doma: la banca cambia su carta tapada por la peor de {n} cartas.',
-      'Retirada honrosa: si te retiras esta ronda, recuperas el {n}% de lo que apostaste en ella.',
-      'Rugido: un rival no puede pasar (check) durante {n} {n?ronda|rondas}: debe apostar o retirarse.',
+      '*Subes* tu apuesta un [{n}%] y sigues pudiendo pedir.',
+      '*Cambia* la carta tapada de {banca} por la peor de [{n}].',
+      'Si te retiras esta ronda, *recuperas* el [{n}%] de lo que apostaste.',
+      '{rival} no puede *pasar* durante [{n}] {n?ronda|rondas}.',
     ],
     [[50, 75, 100], [2, 3, 4], [50, 75, 100], [1, 2, 3]],
     ['La Fuerza contiene al león.', 'Las victorias pagan un 25% extra.', 'Quien se retire recupera el 25% de lo que apostó en esa ronda.'],
     'La bestia no obedece al látigo, sino a la mano que no tiembla.'),
 
-  D(9, 'hermit', 'El Ermitaño', 'comun', [1, 1, 1],
+  D(9, 'hermit', 'El Ermitaño', 'comun',
     [
-      'Linterna: en las próximas {n} {n?carta|cartas} que pidas, si la carta te haría pasarte se descarta y robas otra.',
-      'Aislamiento: un rival solo puede pedir {n} {n?carta|cartas} más.',
-      'Linterna: ves las próximas {n} {n?carta comunitaria|cartas comunitarias}.',
-      'Soledad: un rival pierde {n} éter.',
+      'Tus próximas [{n}] {n?carta|cartas} que te harían pasarte se *cambian* por otra.',
+      '{rival} solo puede *pedir* [{n}] {n?carta|cartas} más.',
+      '*Ves* las próximas [{n}] {n?carta comunitaria|cartas comunitarias}.',
+      '{rival} *aporta* [{n}] {n?ciega pequeña|ciegas pequeñas} al bote.',
     ],
-    [[1, 2, 3], [3, 2, 1], [1, 2, 3], [1, 1, 2]],
+    [[1, 2, 3], [3, 2, 1], [1, 2, 3], [1, 2, 2]],
     ['El Ermitaño alza su linterna.', 'Quien pierde la mano recupera el 25% de su apuesta.', 'La primera carta del flop se conoce antes de que salga.'],
     'Camina solo quien ya conoce todos los caminos.'),
 
-  D(10, 'wheel', 'La Rueda de la Fortuna', 'raro', [3, 3, 2],
+  D(10, 'wheel', 'La Rueda de la Fortuna', 'raro',
     [
-      'Giro: sustituyes tus {n} {n?carta más baja|cartas más bajas} por cartas nuevas.',
-      'Rueda del infortunio: la última carta de un rival se cambia por la peor de {n} nuevas.',
-      'Rehaces el river: la última carta comunitaria se vuelve a sacar y te quedas la mejor para ti de entre {n} candidatas (incluida la actual).',
-      'Rehaces el river: la última carta comunitaria se vuelve a sacar y se queda la peor para un rival de entre {n} candidatas (incluida la actual).',
+      '*Cambia* tus [{n}] {n?carta más baja|cartas más bajas} por cartas nuevas.',
+      '*Cambia* la última carta de {rival} por la peor de [{n}] nuevas.',
+      '*Cambia* la última carta comunitaria por la mejor para ti de [{n}].',
+      '*Cambia* la última carta comunitaria por la peor para {rival} de [{n}].',
     ],
     [[1, 2, 3], [2, 3, 4], [2, 3, 4], [2, 3, 4]],
     ['La Rueda gira.', 'Solo te pasas si superas 22 (el blackjack sigue siendo 21).', 'El river se reparte dos veces y el bote se divide entre ambos tableros.'],
     'Lo que sube baja, y lo que baja jamás vuelve igual.'),
 
-  D(11, 'justice', 'La Justicia', 'comun', [2, 2, 1],
+  D(11, 'justice', 'La Justicia', 'comun',
     [
-      'Equilibrio: si pierdes la mano por {n} {n?punto|puntos} o menos, es un empate.',
-      'Tributo: si un rival gana esta mano, te paga el {n}% de su ganancia.',
-      'Balanza: comparas tu mano actual con la de {n} {n?rival|rivales} (el elegido y los de más fichas): sabes si la superas y, desde el nivel II, su clase de mano.',
-      'Veredicto: si tu mano supera ahora a la de un rival, este añade {n} {n?ciega pequeña|ciegas pequeñas} al bote.',
+      'Si pierdes por [{n}] {n?punto|puntos} o menos, *empatas*.',
+      'Si {rival} gana, te *paga* el [{n}%] de su ganancia.',
+      '*Ves* si tu mano supera a la de [{n}] {n?rival|rivales}.',
+      'Si tu mano supera a la de {rival}, *paga* [{n}] {n?ciega pequeña|ciegas pequeñas} al bote.',
     ],
     [[1, 2, 3], [20, 30, 40], [1, 2, 3], [2, 3, 4]],
     ['La Justicia pesa cada apuesta.', 'Los empates con la banca los ganan los jugadores.', 'El jugador con más fichas añade una ciega pequeña al bote.'],
     'La balanza no tiene ojos; tiene paciencia.'),
 
-  D(12, 'hanged_man', 'El Colgado', 'comun', [1, 1, 1],
+  D(12, 'hanged_man', 'El Colgado', 'comun',
     [
-      'Suspensión: te plantas ahora y, si sumas {n} o más, tu mano cuenta como 21.',
-      'Un rival queda suspendido: se planta y su mano vale {n} {n?punto|puntos} menos.',
-      'Sacrificio: te retiras de la mano y ganas {n} éter.',
-      'Un rival queda colgado: su clase de mano se hace pública{L:|, junto con una de sus cartas|, junto con sus dos cartas}.',
+      'Te *plantas* ya y, si sumas [{n}] o más, tu mano cuenta como 21.',
+      '{rival} se *planta* ya y su mano vale [{n}] {n?punto|puntos} menos.',
+      '*Ves* la clase de mano de {rival}.',
+      '*Expone* la clase de mano de {rival}{L:|, con una de sus cartas|, con sus dos cartas}.',
     ],
-    [[20, 19, 18], [1, 2, 3], [2, 3, 4], [0, 1, 2]],
+    [[20, 19, 18], [1, 2, 3], [0, 0, 0], [0, 1, 2]],
     ['El Colgado ve el mundo al revés.', 'La banca pide carta con 17 blando.', 'El botón paga una ciega pequeña de ante.'],
     'Pendiente de un hilo, descubrió que el hilo también lo sostenía.'),
 
-  D(13, 'death', 'La Muerte', 'epico', [3, 3, 2],
+  D(13, 'death', 'La Muerte', 'epico',
     [
-      'Cosecha de almas: si ganas esta mano, absorbes {n} éter.',
-      'La Muerte se lleva la carta visible de la banca; la reemplaza la peor de {n} cartas.',
-      'Quemas {n} {n?carta comunitaria|cartas comunitarias} (las que más ayudan a tus rivales); salen otras en su lugar.',
-      'Quemas {n} {n?carta comunitaria|cartas comunitarias} (las que más ayudan a un rival); salen otras en su lugar.',
+      'Si pierdes, *recuperas* el [{n}%] de tu apuesta.',
+      'La carta visible de {banca} se *destruye*; sale la peor de [{n}].',
+      '*Quema* [{n}] {n?carta comunitaria|cartas comunitarias} que no te ayudan; salen otras.',
+      '*Quema* [{n}] {n?carta comunitaria|cartas comunitarias} que más ayudan a {rival}; salen otras.',
     ],
-    [[1, 2, 3], [2, 3, 4], [1, 1, 2], [1, 1, 2]],
+    [[25, 40, 50], [2, 3, 4], [1, 1, 2], [1, 1, 2]],
     ['La Muerte no hace excepciones.', 'Pasarte por 1 o 2 puntos solo te cuesta la mitad de la apuesta.', 'Al repartir el turn, una carta del flop se quema y sale otra.'],
     'Nada termina: solo cambia de manos.'),
 
-  D(14, 'temperance', 'La Templanza', 'comun', [2, 2, 1],
+  D(14, 'temperance', 'La Templanza', 'comun',
     [
-      'Alquimia: tu suma se acerca {n} {n?punto|puntos} a 21 (sin pasarte).',
-      'La banca pierde {n} {n?punto|puntos} en su suma final.',
-      'Equilibrio: tomas el {n}% de la diferencia de fichas de un rival que tenga más que tú.',
-      'Diezmo: un rival aporta al bote el {n}% de sus fichas.',
+      'Tu suma *se acerca* [{n}] {n?punto|puntos} a 21 (sin pasarte).',
+      'La suma final de {banca} *baja* [{n}] {n?punto|puntos}.',
+      '*Tomas* el [{n}%] de la diferencia de fichas de {rival}, que tiene más que tú.',
+      '{rival} *aporta* al bote el [{n}%] de sus fichas.',
     ],
     [[1, 2, 3], [1, 2, 3], [10, 15, 20], [5, 8, 12]],
-    ['La Templanza mezcla las aguas.', 'Cinco cartas sin pasarte ganan automáticamente la mano.', 'Todos los arcanos cuestan 1 éter menos.'],
+    ['La Templanza mezcla las aguas.', 'Cinco cartas sin pasarte ganan automáticamente la mano.', 'Los arcanos descansan 1 mano menos.'],
     'Vierte de una copa a otra hasta que nadie recuerde cuál estaba llena.'),
 
-  D(15, 'devil', 'El Diablo', 'epico', [4, 3, 3],
+  D(15, 'devil', 'El Diablo', 'epico',
     [
-      'Pacto: pagas por adelantado el 25% de tu apuesta y, si ganas, cobras un {n}% extra.',
-      'Cadenas: un rival no puede plantarse hasta sumar {n} o más.',
-      'Trato infernal: pagas {n} {n?ciega grande|ciegas grandes} de dinero muerto y cambias tu carta oculta más baja por la mejor carta del mazo para tu mano.',
-      'Cadenas: un rival no puede retirarse durante {n} {n?ronda|rondas}.',
+      'Pagas el [25%] de tu apuesta y, si ganas, *cobras* un [{n}%] extra.',
+      '{rival} no puede *plantarse* hasta sumar [{n}] o más.',
+      'Pagas [{n}] {n?ciega grande|ciegas grandes} y *cambias* tu carta oculta más baja por la mejor del mazo.',
+      '{rival} no puede *retirarse* durante [{n}] {n?ronda|rondas}.',
     ],
     [[100, 150, 200], [14, 15, 16], [3, 2, 1], [1, 2, 3]],
     ['El Diablo ofrece un trato.', 'Si doblas y ganas, cobras un 50% extra.', 'Todos ponen una ciega grande de ante.'],
     'No te ata con cadenas: te las vende, y tú las pagas con gusto.'),
 
-  D(16, 'tower', 'La Torre', 'raro', [2, 2, 1],
+  D(16, 'tower', 'La Torre', 'raro',
     [
-      'Destruyes tus últimas {n} {n?carta|cartas} y robas otras tantas.',
-      'Destruyes la mejor carta visible de un rival{L:|, y también la siguiente|, y también la siguiente}.',
-      'Destruyes {n} {n?carta oculta|cartas ocultas} tuyas (las más débiles) y robas nuevas.',
-      'Destruyes {n} {n?carta oculta|cartas ocultas} de un rival (las más altas); recibe nuevas al azar.',
+      '*Destruye* {n?tu peor carta y *roba* otra|tus [{n}] peores cartas y *roba* otras}.',
+      '*Destruye* {n?la mejor carta|las [{n}] mejores cartas} de {rival}.',
+      '*Destruye* {n?tu peor carta oculta y *roba* otra|tus dos cartas ocultas y *roba* otras}.',
+      '*Destruye* {n?la mejor carta oculta|las dos cartas ocultas} de {rival}; recibe otras.',
     ],
-    [[1, 2, 3], [1, 2, 2], [1, 1, 2], [1, 1, 2]],
+    [[1, 2, 3], [1, 2, 2], [1, 2, 2], [1, 1, 2]],
     ['La Torre se estremece.', 'La carta visible de la banca se destruye y sale otra.', 'Al repartir el flop, su carta más alta se destruye y sale otra.'],
     'El rayo no pregunta quién construyó la torre ni a qué dios rezaba.'),
 
-  D(17, 'star', 'La Estrella', 'comun', [1, 1, 1],
+  D(17, 'star', 'La Estrella', 'comun',
     [
-      'Retirada estelar: abandonas la mano y recuperas el {n}% de tu apuesta.',
-      'Robas {n} éter a un rival.',
-      'Esperanza: si ganas el bote, ganas {n} éter.',
-      'Robas {n} éter a un rival.',
+      '*Te retiras* y recuperas el [{n}%] de tu apuesta.',
+      '{rival} *se retira* y solo recupera el [{n}%] de su apuesta.',
+      '*Te retiras* y recuperas el [{n}%] de lo que aportaste.',
+      '{rival} *se retira* y solo recupera el [{n}%] de lo que aportó.',
     ],
-    [[50, 60, 75], [1, 1, 2], [1, 2, 3], [1, 1, 2]],
-    ['La Estrella alumbra la noche.', 'Todos los jugadores ganan 1 éter.', 'Todos los jugadores ganan 1 éter.'],
+    [[50, 60, 75], [60, 50, 40], [50, 60, 75], [60, 50, 40]],
+    ['La Estrella alumbra la noche.', 'Todos los arcanos están listos: ninguno descansa esta mano.', 'Todos los arcanos están listos: ninguno descansa esta mano.'],
     'Vierte agua sobre la tierra y sobre el estanque; ninguno se agota.'),
 
-  D(18, 'moon', 'La Luna', 'comun', [2, 2, 1],
+  D(18, 'moon', 'La Luna', 'comun',
     [
-      'Marea cauta: robas {n} cartas y te quedas con la más baja; las otras vuelven al mazo.',
-      'Luna menguante: los ases de la banca valen siempre 1 y su próxima carta es la peor de {n}.',
-      'Espejismo: tu carta oculta más baja copia el valor de {L:la tercera carta más alta|la segunda carta más alta|la carta más alta} del tablero.',
-      'Marea baja: un rival no puede subir durante {n} {n?ronda|rondas}.',
+      '*Roba* [{n}] cartas y te quedas con la más baja.',
+      'Los ases de {banca} valen 1 y su próxima carta es la peor de [{n}].',
+      'Tu carta oculta más baja *copia* el valor de la carta {L:tercera|segunda|primera} más alta del tablero.',
+      '{rival} no puede *subir* durante [{n}] {n?ronda|rondas}.',
     ],
     [[2, 3, 4], [2, 3, 4], [3, 2, 1], [1, 2, 3]],
     ['La Luna miente con elegancia.', 'Los 2 y los 3 desaparecen del mazo.', 'La tercera carta del flop queda oculta hasta el turn.'],
     'Ladra el perro, aúlla el lobo; ninguno sabe a quién le habla la luz.'),
 
-  D(19, 'sun', 'El Sol', 'raro', [3, 2, 2],
+  D(19, 'sun', 'El Sol', 'raro',
     [
-      'Radiante: la carta tapada de la banca se revela a toda la mesa y, si ganas, cobras un {n}% extra.',
-      'Sol abrasador: la banca debe pedir carta hasta sumar {n}.',
-      'Tributo solar: durante esta mano, cada rival que se retire te paga {n} {n?ciega pequeña|ciegas pequeñas}.',
-      'Insolación: un rival añade al bote {n} {n?ciega pequeña|ciegas pequeñas} por cada carta comunitaria visible.',
+      'La carta tapada de {banca} se *revela* y, si ganas, *cobras* un [{n}%] extra.',
+      '{banca} pide carta hasta sumar [{n}].',
+      'Cada rival que se retire esta mano te *paga* [{n}] {n?ciega pequeña|ciegas pequeñas}.',
+      '{rival} *aporta* [{n}] {n?ciega pequeña|ciegas pequeñas} al bote por cada carta del tablero.',
     ],
     [[30, 50, 75], [18, 19, 20], [1, 2, 3], [1, 1, 2]],
     ['El Sol lo ilumina todo.', 'La banca juega con ambas cartas visibles.', 'Todos muestran su carta oculta más alta.'],
     'A mediodía no hay sombra donde esconder una mala mano.'),
 
-  D(20, 'judgement', 'El Juicio', 'epico', [4, 4, 3],
+  D(20, 'judgement', 'El Juicio', 'epico',
     [
-      'Veredicto: doblas tu apuesta y robas la mejor de {n} cartas; luego te plantas.',
-      'Condena: un rival debe doblar su apuesta y roba la peor de {n} cartas.',
-      'Resurrección: cambias tus dos cartas ocultas por la mejor mano de {n} candidatas.',
-      'Condena: la mejor carta oculta de un rival se sustituye por la peor de {n} cartas.',
+      '*Doblas* tu apuesta, robas la mejor de [{n}] cartas y te plantas.',
+      '{rival} *dobla* su apuesta y roba la peor de [{n}] cartas.',
+      '*Cambia* tus cartas ocultas por la mejor mano de [{n}] candidatas.',
+      '*Cambia* la mejor carta oculta de {rival} por la peor de [{n}].',
     ],
     [[2, 3, 4], [1, 2, 3], [2, 3, 4], [2, 3, 4]],
-    ['El Juicio llama a los vivos.', 'La primera vez que cada jugador se pasa, descarta la carta culpable.', 'Quien gane el bote gana 2 éter.'],
+    ['El Juicio llama a los vivos.', 'La primera vez que cada jugador se pasa, descarta la carta culpable.', 'Quien gane el bote cobra una ciega grande a cada rival.'],
     'La trompeta no despierta a los muertos: despierta a los que se hacían los dormidos.'),
 
-  D(21, 'world', 'El Mundo', 'mitico', [5, 5, 4],
+  D(21, 'world', 'El Mundo', 'mitico',
     [
-      'Totalidad: tu mano vale 21 y te plantas; si ganas, cobras un {n}% extra.',
-      'Cierre del mundo: la banca se planta con las cartas que tiene y su suma baja {n} {n?punto|puntos}.',
-      'Ves {L:una carta oculta|las dos cartas ocultas|las dos cartas ocultas y las próximas 2 cartas comunitarias} de cada rival.',
-      'Cierre del mundo: se reparten ya las cartas que faltan y hay showdown inmediato; si ganas, ganas {n} éter.',
+      'Tu mano *vale 21* y te plantas; si ganas, *cobras* un [{n}%] extra.',
+      '{banca} se planta ya y su suma *baja* [{n}] {n?punto|puntos}.',
+      '*Ves* {L:una carta oculta|las dos cartas ocultas|las dos cartas ocultas y 2 comunitarias} de cada rival.',
+      '*Showdown* inmediato: se reparten ya las cartas que faltan.',
     ],
-    [[25, 50, 100], [1, 2, 3], [1, 2, 2], [1, 1, 2]],
-    ['El Mundo se completa.', 'Todos los jugadores ganan 2 éter.', 'Todos los jugadores ganan 2 éter.'],
+    [[25, 50, 100], [1, 2, 3], [1, 2, 2], [0, 0, 0]],
+    ['El Mundo se completa.', 'Puedes invocar hasta 2 arcanos esta mano.', 'Puedes invocar hasta 2 arcanos esta mano.'],
     'Al final del camino no hay meta, sino una rueda que vuelve a empezar.'),
 ];
 
@@ -294,9 +299,9 @@ export function arcanaParam(id, mode, orientation, level = 1) {
   return a.params[MODE[mode]][ORIENT[orientation]][clampLevel(level) - 1];
 }
 
-export function arcanaCost(id, level = 1) {
-  const a = BY_ID[id];
-  return a ? a.cost[clampLevel(level) - 1] : 99;
+/** Manos que descansa un arcano tras usarlo (nivel I: 3, II: 2, III: 1). */
+export function arcanaRest(level = 1) {
+  return REST_BY_LEVEL[clampLevel(level) - 1];
 }
 
 /** Rellena una plantilla de texto para un nivel. */
@@ -304,11 +309,11 @@ export function fillText(tpl, n, level = 1) {
   const L = clampLevel(level);
   return String(tpl)
     .replace(/\{L:([^}]*)\}/g, (_, v) => v.split('|')[L - 1] ?? '')
-    .replace(/\{n\?([^|}]*)\|([^}]*)\}/g, (_, s, p) => (n === 1 ? s : p))
-    .replace(/\{n\}/g, String(n));
+    .replace(/\{n\}/g, String(n))
+    .replace(/\{n\?([^|}]*)\|([^}]*)\}/g, (_, s, p) => (n === 1 ? s : p));
 }
 
-/** Texto final del efecto de un arcano para modo/orientación/nivel. */
+/** Texto final (con marcado ligero) del efecto de un arcano para modo/orientación/nivel. */
 export function arcanaText(id, mode, orientation, level = 1) {
   const a = BY_ID[id];
   if (!a) return '';
@@ -318,7 +323,7 @@ export function arcanaText(id, mode, orientation, level = 1) {
   return fillText(a[o][m], n, level);
 }
 
-/** Texto del Presagio (global) para el modo dado. */
+/** Texto del Presagio (opcional, global) para el modo dado. */
 export function omenText(id, mode) {
   const a = BY_ID[id];
   if (!a) return '';

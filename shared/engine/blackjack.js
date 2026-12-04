@@ -1,13 +1,12 @@
-// Motor de Blackjack multijugador contra la banca, con éter, presagios y los 22 arcanos.
+// Motor de Blackjack multijugador contra la banca con los 22 arcanos (1 por mano, la carta usada descansa) y Presagio opcional.
 // Estado 100% serializable (JSON). Sin dependencias de Node. Sin Date.now(): el servidor pone state.deadline.
-import { ARCANA, BY_ID, MAX_ETHER, arcanaParam, arcanaCost, omenText } from '../arcana.js';
+import { ARCANA, BY_ID, MAX_PER_HAND, arcanaParam, arcanaRest, omenText } from '../arcana.js';
 import { newDeck, bjTotal, bjCardValue, cardStr, normReveal } from './cards.js';
 import { mulberry32, shuffle } from './rng.js';
 import { basicBlackjack, personality } from './bots.js';
 
 export const MODE = 'blackjack';
 const DECKS = 2;
-const START_ETHER = 1;
 
 // ───────────────────────── utilidades ─────────────────────────
 
@@ -38,7 +37,7 @@ function emitter(S) {
 
 const blankFx = () => ({
   winBonus: 0, winPenalty: 0, tiePct: 0, mercy: 0, lantern: 0, noDouble: false, bustExtra: 0,
-  pacts: [], tributes: [], balance: 0, etherOnWin: 0, refund: 0, silenced: false,
+  pacts: [], tributes: [], balance: 0, refund: 0,
   hitsLeft: null, mustReach: 0, surrendered: false, peek: null,
 });
 const blankHand = () => ({ cards: [], status: 'waiting', doubled: false, adj: 0, forced21: false, natural: false, redrawn: false, hangedMin: 0, pair: false });
@@ -46,7 +45,8 @@ const defaultMods = () => ({
   faceVal: 10, limit: 21, bjPay: 1.5, hitBelow: 17, softHit17: false, winMult: 1, lossRefund: 0,
   tieWins: false, doubleAny: false, fiveCard: false, bonus21: false, pairBonus: false, doubleBonus: false,
   bustHalf: false, showNext: false, dealerBoth: false, dealerNoSoft: false, dealerFrozen: false,
-  dealerPenalty: 0, holeRevealed: false, towerReroll: false, lowOut: false, etherAll: 0, mercyAll: false,
+  dealerPenalty: 0, holeRevealed: false, towerReroll: false, lowOut: false, mercyAll: false,
+  maxArcana: MAX_PER_HAND, restReset: false, restLess: 0,
 });
 
 function makePlayer(p) {
@@ -57,7 +57,7 @@ function makePlayer(p) {
     chips: Math.max(0, Math.floor(p.chips || 0)),
     bot: !!p.bot,
     arcana: (p.arcana || []).slice(0, 3).map((a) => ({ id: a.id, level: clampLevel(a.level) })).filter((a) => BY_ID[a.id]),
-    ether: START_ETHER,
+    rest: {},
     used: [],
     bet: 0,
     lastBet: 0,
@@ -185,11 +185,11 @@ const OMEN_BJ = {
   temperance: (m) => { m.fiveCard = true; },
   devil: (m) => { m.doubleBonus = true; },
   tower: (m) => { m.towerReroll = true; },
-  star: (m) => { m.etherAll = 1; },
+  star: (m) => { m.restReset = true; },
   moon: (m) => { m.lowOut = true; },
   sun: (m) => { m.dealerBoth = true; },
   judgement: (m) => { m.mercyAll = true; },
-  world: (m) => { m.etherAll = 2; },
+  world: (m) => { m.maxArcana = 2; },
 };
 
 // ───────────────────────── efectos de los arcanos ─────────────────────────
@@ -216,13 +216,18 @@ const FX = {
       ok: ({ p }) => playing(p),
       run({ S, p, n, rng, E }) {
         for (const c of p.hand.cards.splice(0)) burn(S, c);
+        const pairs = [];
+        for (let i = 0; i < n; i++) pairs.push([draw(S, rng), draw(S, rng)]);
+        let bi = 0;
+        const sc = (pr) => gainOf(S, { cards: [], adj: 0 }, pr, false);
+        for (let i = 1; i < pairs.length; i++) if (sc(pairs[i]) > sc(pairs[bi])) bi = i;
+        const chosen = pairs.splice(bi, 1)[0];
+        putBack(S, pairs.flat(), rng);
         p.hand.redrawn = true;
         p.hand.natural = false;
         p.hand.adj = 0;
         p.hand.hangedMin = 0;
-        dealCard(S, p, draw(S, rng), E);
-        dealCard(S, p, draw(S, rng), E);
-        p.fx.refund = Math.max(p.fx.refund, n);
+        for (const c of chosen) dealCard(S, p, c, E);
         afterCards(S, p, E);
       },
     },
@@ -264,12 +269,11 @@ const FX = {
       },
     },
     r: {
-      tgt: 'rival',
-      ok: ({ q }) => !q.out && q.bet > 0 && !q.fx.silenced,
-      run({ q, n, E }) {
-        q.ether = Math.max(0, q.ether - n);
-        q.fx.silenced = true;
-        E('effect', `${nm(q)} queda en silencio: no podrá invocar más arcanos esta mano.`);
+      tgt: 'dealer',
+      ok: ({ S }) => dealerReady(S) && !S.mods.holeRevealed,
+      run({ S, E }) {
+        S.mods.holeRevealed = true;
+        E('effect', 'La banca muestra su carta tapada a toda la mesa.');
       },
     },
   },
@@ -417,7 +421,7 @@ const FX = {
     },
   },
   death: {
-    u: { ok: ({ p }) => playing(p), run: ({ p, n }) => { p.fx.etherOnWin += n; } },
+    u: { ok: ({ p }) => playing(p), run: ({ p, n }) => { p.fx.refund = Math.max(p.fx.refund, n); } },
     r: {
       tgt: 'dealer',
       ok: ({ S }) => dealerReady(S),
@@ -463,7 +467,9 @@ const FX = {
       run({ S, p, n, rng, E }) {
         const k = Math.min(n, p.hand.cards.length);
         for (let i = 0; i < k; i++) {
-          const c = p.hand.cards.pop();
+          let bi = 0;
+          p.hand.cards.forEach((c, j) => { if (bjCardValue(c.r) < bjCardValue(p.hand.cards[bi].r)) bi = j; });
+          const c = p.hand.cards.splice(bi, 1)[0];
           burn(S, c);
           E('burn', `${nm(p)} pierde ${cardStr(c)} bajo el rayo.`, { playerId: p.id, card: c });
         }
@@ -492,7 +498,7 @@ const FX = {
   },
   star: {
     u: {
-      ok: ({ p }) => playing(p) && Math.floor((p.bet * 50) / 100) >= 0,
+      ok: ({ p }) => playing(p),
       run({ S, p, n, E }) {
         const back = Math.floor((p.bet * n) / 100);
         p.chips += back;
@@ -504,11 +510,14 @@ const FX = {
     },
     r: {
       tgt: 'rival',
-      ok: ({ q }) => !q.out && q.ether > 0,
-      run({ p, q, n }) {
-        const k = Math.min(n, q.ether);
-        q.ether -= k;
-        p.ether = Math.min(MAX_ETHER, p.ether + k);
+      ok: ({ q }) => targetable(q),
+      run({ S, q, n, E }) {
+        const back = Math.floor((q.bet * n) / 100);
+        q.chips += back;
+        S.bank -= back;
+        q.fx.surrendered = true;
+        q.hand.status = 'stand';
+        E('action', `${nm(q)} es obligado a retirarse y recupera ${back}.`, { playerId: q.id });
       },
     },
   },
@@ -577,6 +586,17 @@ const FX = {
 
 // ───────────────────────── invocación ─────────────────────────
 
+/** Al empezar una mano: los arcanos usados la mano anterior empiezan a descansar; el resto avanza un paso. */
+function tickRest(p, mods) {
+  for (const id of Object.keys(p.rest)) {
+    if (!p.used.includes(id)) p.rest[id] = Math.max(0, p.rest[id] - 1);
+    if (mods.restLess) p.rest[id] = Math.max(0, p.rest[id] - mods.restLess);
+    if (mods.restReset) p.rest[id] = 0;
+    if (!p.rest[id]) delete p.rest[id];
+  }
+  p.used = [];
+}
+
 function rivalsFor(S, p, fx, n, L) {
   return S.players.filter((q) => q.id !== p.id && fx.ok({ S, p, q, n, L }));
 }
@@ -585,10 +605,9 @@ function rivalsFor(S, p, fx, n, L) {
 function arcanaState(S, p, slot) {
   const a = BY_ID[slot.id];
   const used = p.used.includes(slot.id);
-  const cost = arcanaCost(slot.id, slot.level);
-  const base = { id: slot.id, level: slot.level, cost, usedThisHand: used, upright: false, reversed: false, targets: [], uprightTargets: [] };
+  const base = { id: slot.id, level: slot.level, rest: p.rest[slot.id] || 0, usedThisHand: used, upright: false, reversed: false, targets: [], uprightTargets: [] };
   if (!a) return base;
-  const can = S.phase === 'playing' && S.turn === p.id && p.hand.status === 'playing' && !used && !p.fx.silenced && p.ether >= cost;
+  const can = S.phase === 'playing' && S.turn === p.id && p.hand.status === 'playing' && !used && !base.rest && p.used.length < S.mods.maxArcana;
   if (!can) return base;
   for (const [orient, key] of [['upright', 'u'], ['reversed', 'r']]) {
     const fx = FX[slot.id][key];
@@ -615,11 +634,10 @@ function invoke(S, p, action, rng, E) {
   const slot = p.arcana.find((a) => a.id === action.id);
   if (!slot) return 'Ese arcano no está en tu Tirada.';
   if (p.used.includes(slot.id)) return 'Ya has invocado ese arcano en esta mano.';
-  if (p.fx.silenced) return 'La Sacerdotisa te ha silenciado: no puedes invocar más arcanos.';
+  if (p.rest[slot.id] > 0) return `Ese arcano descansa ${p.rest[slot.id]} ${p.rest[slot.id] === 1 ? 'mano' : 'manos'}.`;
+  if (p.used.length >= S.mods.maxArcana) return S.mods.maxArcana > 1 ? `Solo puedes invocar ${S.mods.maxArcana} arcanos por mano.` : 'Solo puedes invocar un arcano por mano.';
   const orient = action.orientation === 'reversed' ? 'reversed' : action.orientation === 'upright' ? 'upright' : null;
   if (!orient) return 'Orientación no válida.';
-  const cost = arcanaCost(slot.id, slot.level);
-  if (p.ether < cost) return 'No tienes éter suficiente.';
   const fx = FX[slot.id][orient === 'upright' ? 'u' : 'r'];
   const n = arcanaParam(slot.id, 'bj', orient, slot.level);
   const L = slot.level;
@@ -636,8 +654,8 @@ function invoke(S, p, action, rng, E) {
     if (!fx.ok({ S, p, n, L })) return 'Ese arcano no puede usarse ahora.';
     target = 'dealer';
   } else if (!fx.ok({ S, p, n, L })) return 'Ese arcano no puede usarse ahora.';
-  p.ether -= cost;
   p.used.push(slot.id);
+  p.rest[slot.id] = arcanaRest(slot.level);
   const a = BY_ID[slot.id];
   const tname = target === 'dealer' ? 'la banca' : q ? nm(q) : null;
   E('arcana', `${nm(p)} invoca ${a.name}${orient === 'reversed' ? ' invertido' : ''}${tname ? ' contra ' + tname : ''}.`, {
@@ -653,7 +671,7 @@ function invoke(S, p, action, rng, E) {
 export function createGame({ players = [], config = {}, seed = 1 } = {}) {
   const S = {
     mode: MODE,
-    config: { minBet: 10, maxBet: 100, ...config, reveal: normReveal('blackjack', config && config.reveal) },
+    config: { minBet: 10, maxBet: 100, ...config, reveal: normReveal('blackjack', config && config.reveal), omen: !!(config && config.omen) },
     seed: (Number(seed) >>> 0) || 1,
     ctr: 0,
     handNo: 0,
@@ -708,9 +726,9 @@ export function startHand(state, rng) {
   if (S.phase === 'betting' || S.phase === 'playing' || S.phase === 'dealer') return { state, events: [], error: 'La mano anterior no ha terminado.' };
   S.handNo++;
   S.mods = defaultMods();
-  const omenId = ARCANA[Math.floor(rng() * ARCANA.length)].id;
-  S.omen = { id: omenId };
-  OMEN_BJ[omenId](S.mods);
+  const omenId = S.config.omen ? ARCANA[Math.floor(rng() * ARCANA.length)].id : null;
+  S.omen = omenId ? { id: omenId } : null;
+  if (omenId) OMEN_BJ[omenId](S.mods);
   S.burned = [];
   S.dealer = { cards: [] };
   S.fx = { dealerWorst: 0 };
@@ -720,14 +738,13 @@ export function startHand(state, rng) {
     p.out = p.chips < S.config.minBet;
     p.fx = blankFx();
     p.hand = blankHand();
-    p.used = [];
+    tickRest(p, S.mods);
     p.bet = 0;
     p.result = null;
     p.lastAction = null;
-    p.ether = Math.min(MAX_ETHER, p.ether + 1 + S.mods.etherAll);
     if (S.mods.mercyAll) p.fx.mercy = 1;
   }
-  E('omen', `Presagio: ${BY_ID[omenId].name}. ${omenText(omenId, 'bj')}`, { id: omenId });
+  if (omenId) E('omen', `Presagio: ${BY_ID[omenId].name}. ${omenText(omenId, 'bj')}`, { id: omenId });
   if (S.players.every((p) => p.out)) {
     S.phase = 'settle';
     E('info', 'Nadie tiene fichas para apostar.');
@@ -921,7 +938,6 @@ function settle(S, E) {
   for (const row of rows) {
     const p = row.p;
     const won = row.outcome === 'win' && row.profit > 0;
-    if (won && p.fx.etherOnWin) p.ether = Math.min(MAX_ETHER, p.ether + p.fx.etherOnWin);
     p.lastBet = p.bet;
     const delta = p.chips - p.startChips;
     p.result = { delta };
@@ -957,6 +973,7 @@ export function legal(state, playerId) {
   if (!p) return null;
   const out = legalBase(state, p);
   out.arcana = p.arcana.map((slot) => arcanaState(state, p, slot));
+  out.arcanaLeft = Math.max(0, state.mods.maxArcana - p.used.length);
   return out;
 }
 
@@ -1165,7 +1182,6 @@ export function view(state, playerId) {
     const hiddenSome = shown.some((c) => c === null);
     const infoH = p.hand.cards.length && !hiddenSome ? info(S, p.hand) : { total: hiddenSome ? null : 0, soft: false };
     const marks = [];
-    if (p.fx.silenced) marks.push('silenced');
     if (p.fx.noDouble) marks.push('noDouble');
     if (p.fx.mustReach) marks.push('mustReach');
     if (p.fx.hitsLeft !== null) marks.push('hitLimit');
@@ -1176,7 +1192,6 @@ export function view(state, playerId) {
       avatarUrl: p.avatarUrl,
       chips: p.chips,
       bet: p.bet,
-      ether: p.ether,
       arcanaUsed: p.used.slice(),
       lastAction: p.lastAction,
       bot: p.bot,
@@ -1203,8 +1218,7 @@ export function view(state, playerId) {
     }
     youView = {
       id: me.id,
-      ether: me.ether,
-      arcana: me.arcana.map((a) => ({ id: a.id, level: a.level, usedThisHand: me.used.includes(a.id), cost: arcanaCost(a.id, a.level) })),
+      arcana: me.arcana.map((a) => ({ id: a.id, level: a.level, usedThisHand: me.used.includes(a.id), rest: me.rest[a.id] || 0 })),
       legal: legal(S, me.id),
       peek,
     };
@@ -1214,14 +1228,14 @@ export function view(state, playerId) {
     mode: 'blackjack',
     phase: S.phase,
     handNo: S.handNo,
-    omen: S.omen ? { id: S.omen.id, text: omenText(S.omen.id, 'bj') } : null,
+    omen: S.config.omen && S.omen ? { id: S.omen.id, text: omenText(S.omen.id, 'bj') } : null,
     turn: S.turn,
     deadline: S.deadline,
     log: S.log.slice(-30),
     players,
     dealer,
     you: youView,
-    config: { minBet: S.config.minBet, maxBet: S.config.maxBet, reveal: rule },
+    config: { minBet: S.config.minBet, maxBet: S.config.maxBet, reveal: rule, omen: !!S.config.omen },
     rules: { dealerHitBelow: m.hitBelow, limit: m.limit, bjPay: m.bjPay, faceVal: m.faceVal, dealerPenalty: m.dealerPenalty },
     nextCard: next,
     house: S.bank,
