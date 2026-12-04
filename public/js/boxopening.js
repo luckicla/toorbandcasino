@@ -217,7 +217,7 @@ function scene({ deckId, exotic, fromPack, isNew, dust, onEquip }) {
       const dupe = fromPack && (isNew === false);
       tags.append(...(exotic
         ? [dupe ? h('span.ep-tag.dupe', `+${dust ?? 500} polvo`) : h('span.ep-tag.new', 'Nueva'), h('span.ep-tag.exo', 'Exótica'),
-          morph && h('small', `También tienes «${baseName}» normal.`), dupe && h('small', 'Ya la tenías: se convierte en polvo.')]
+          morph && h('small', `También tienes «${baseName}» normal.`), dupe && h('small', 'Ya la tenías: se convierte en polvo.')].filter(Boolean)
         : [h('span.ep-tag.new', 'Nueva')]));
       textBox.classList.add('pop');
       btnSkip.hidden = true; btnDone.hidden = false;

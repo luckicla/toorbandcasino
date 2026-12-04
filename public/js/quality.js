@@ -193,3 +193,8 @@ export function mountQualityInSoundPanel() {
   setTimeout(() => mo.disconnect(), 20000);
 }
 if (hasDom) mountQualityInSoundPanel();
+// Si el navegador sirvió un index.html antiguo (caché), la hoja de calidad no está enlazada: se añade aquí.
+if (hasDom && !document.querySelector('link[href*="quality.css"]')) {
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../css/quality.css', import.meta.url).href;
+  document.head.append(l);
+}

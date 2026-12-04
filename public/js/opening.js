@@ -17,6 +17,7 @@ import { playBoxOpening, forceCloseBoxOpening } from './boxopening.js';
 import { store } from './store.js';
 import { createFx, rayTexture } from './openfx.js';
 import { svgImg } from '../shared/art/cache.js';
+import { quickOpening, forceCloseQuickOpening } from './quickopen.js';
 
 const RAR_ORDER = { comun: 0, raro: 1, epico: 2, mitico: 3 };
 const RC = { comun: '#cbc5b4', raro: '#5aa8ff', epico: '#b878ff', mitico: '#ffd35c' };
@@ -139,6 +140,8 @@ const dustOf = (it) => (it.kind === 'arcana' && !it.isNew && it.dupe ? Number(it
  */
 export async function playOpening(pack, rawItems, opts = {}) {
   if ((rawItems || []).some((it) => it.kind === 'deck')) { try { await loadDecks(); } catch { /* nombres por id */ } }
+  // La animación grande (openingScene) queda desactivada: iba fatal en equipos normales. Apertura ligera.
+  if (!opts.full) return quickOpening(pack, rawItems);
   return openingScene(pack, rawItems, opts);
 }
 
@@ -991,5 +994,6 @@ function openingScene(pack, rawItems) {
 
 export function forceCloseOpening() {
   forceCloseBoxOpening();
+  forceCloseQuickOpening();
   document.querySelectorAll('.opening').forEach((o) => o._close?.());
 }

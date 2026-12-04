@@ -3,7 +3,7 @@
    - Red primero (con tiempo límite) y caché de reserva para HTML/JS/CSS: nunca mezcla versiones viejas con nuevas
      y aun así arranca si la red va lenta o no hay.
    - Caché primero para fuentes y para los iconos. Nunca toca /api, /ws, POST ni otros orígenes (Supabase, etc.). */
-const VERSION = 'tbc-shell-v2';
+const VERSION = 'tbc-shell-v3';
 const SHELL = VERSION + '-shell';
 const ASSETS = VERSION + '-assets';
 const ROOT = new URL('./', self.location).href;
@@ -12,9 +12,9 @@ const NET_TIMEOUT = 2800;
 const PRECACHE = [
   './', 'index.html', 'manifest.webmanifest', 'favicon.svg',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
-  'css/base.css', 'css/mobile-shell.css', 'css/table.css', 'css/audio.css', 'css/contextmenu.css', 'css/opening.css', 'css/cosmetics.css', 'css/bg.css',
+  'css/base.css', 'css/mobile-shell.css', 'css/table.css', 'css/audio.css', 'css/contextmenu.css', 'css/opening.css', 'css/cosmetics.css', 'css/bg.css', 'css/quality.css', 'css/quickopen.css',
   'js/app.js', 'js/router.js', 'js/ui.js', 'js/api.js', 'js/store.js', 'js/icons.js', 'js/assets.js', 'js/config.js', 'js/socket.js',
-  'js/leaveguard.js', 'js/tooltip.js', 'js/contextmenu.js', 'js/cosmeticsui.js', 'js/mobileshell.js', 'js/bg/index.js', 'js/audio/music.js',
+  'js/leaveguard.js', 'js/quality.js', 'js/quickopen.js', 'js/tooltip.js', 'js/contextmenu.js', 'js/cosmeticsui.js', 'js/mobileshell.js', 'js/bg/index.js', 'js/audio/music.js',
   'js/views/login.js', 'js/views/home.js', 'js/views/play.js', 'js/views/rooms.js', 'js/views/shop.js', 'js/views/collection.js',
   'js/views/friends.js', 'js/views/profile.js', 'js/views/user.js',
 ];
@@ -41,7 +41,7 @@ async function networkFirst(req, { fallbackUrl } = {}) {
   const cache = await caches.open(SHELL);
   try {
     // cache:'no-cache' → siempre revalida con el servidor (ETag/304): nada de versiones viejas tras publicar.
-    const res = await withTimeout(fetch(req.mode === 'navigate' ? req : new Request(req, { cache: 'no-cache' })), NET_TIMEOUT);
+    const res = await withTimeout(fetch(req.mode === 'navigate' ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(req, { cache: 'no-cache' })), NET_TIMEOUT);
     if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});
     return res;
   } catch {

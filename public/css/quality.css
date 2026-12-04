@@ -11,6 +11,8 @@
 .qual-opt.on { background: linear-gradient(180deg, #f1d584, #b98f35); color: #1c1205; }
 .qual-opt:focus-visible { outline: 2px solid var(--gold-hi, #e8c56d); outline-offset: 1px; }
 .qual-hint { font-size: .62rem; line-height: 1.25; color: var(--text-faint, #7d7152); letter-spacing: .02em; }
+.music-panel .qual-seg { grid-template-columns: 1fr 1fr; }
+.music-panel .qual-head { flex-wrap: wrap; gap: .1rem .4rem; }
 .music-panel .qual-sec { padding-top: .45rem; border-top: 1px solid rgba(184, 145, 63, .25); }
 
 /* ═════════════ MEDIA ═════════════ Sin inclinación 3D continua, ambiente reducido, rayos gigantes quietos. */
