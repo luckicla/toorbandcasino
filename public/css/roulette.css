@@ -173,8 +173,9 @@
 .rl-panel { border-radius: 14px; padding: .7rem .8rem; background: linear-gradient(#1a1022e8, #0d0813e8); border: 1px solid var(--gold-deep); min-width: 0; display: grid; align-content: start; gap: .4rem; }
 .rl-ph { margin: 0; font: 700 .78rem var(--font-title); letter-spacing: .22em; text-transform: uppercase; color: var(--gold-hi); }
 .rl-players { display: grid; gap: 6px; }
-.rl-prow { display: flex; align-items: center; gap: .6rem; padding: .35rem .5rem; border-radius: 10px; background: rgba(255, 255, 255, .03); border-left: 3px solid var(--pc, var(--gold)); transition: background .3s; }
-.rl-prow.me { background: rgba(232, 197, 109, .08); } .rl-prow.won { background: rgba(232, 197, 109, .2); box-shadow: 0 0 16px rgba(232, 197, 109, .25); }
+.rl-prow { display: flex; align-items: center; gap: .6rem; padding: .35rem .5rem; border-radius: 4px; background: rgba(255, 255, 255, .03); transition: background .3s; }
+.rl-prow .avatar { box-shadow: none; border: 2px solid var(--pc, var(--gold)); }
+.rl-prow.me { background: rgba(232, 197, 109, .08); } .rl-prow.won { background: rgba(232, 197, 109, .16); }
 .rl-pname { display: grid; line-height: 1.15; min-width: 0; margin-right: auto; } .rl-pname b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .95rem; } .rl-pname small { color: var(--text-dim); }
 .rl-pchips { display: grid; text-align: right; line-height: 1.15; } .rl-pchips b { font: 700 1rem var(--font-title); font-variant-numeric: tabular-nums; color: #fff2c8; }
 .rl-pchips small.up { color: #8ee08a; font-weight: 700; } .rl-pchips small.down { color: #ff8b95; } .rl-pchips small.ok { color: #8ee08a; }

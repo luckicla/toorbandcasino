@@ -26,7 +26,7 @@ export function mount(root, { navigate }) {
   let mode = null;
   ensureExplainCss();
   const stage = h('div.play-stage');
-  const wrap = h('div.page', h('div.page-title', h('h1', 'Elige tu juego'), h('div.xhint', { style: 'justify-content:center' }, [['rounds', 'Descansa'], ['omen', 'Presagio opcional'], ['up', 'Derecho'], ['down', 'Invertido']].map(([i, t]) => h('span.xchip', icoEl(i, 14), h('span.xchip-t', t))))), stage);
+  const wrap = h('div.page', h('div.page-title', h('h1', 'Elige tu juego')), stage);
   root.append(wrap);
 
   const chipRow = (list) => h('div.xl-chips', list.map(([i, t]) => h('span.xchip.xl-chip', icoEl(i, 14), h('span.xchip-t', t))));
