@@ -99,7 +99,7 @@ export function quickOpening(pack, rawItems) {
       if (closed) return; closed = true;
       document.removeEventListener('keydown', onKey);
       overlay.classList.add('out');
-      setTimeout(() => { overlay.remove(); document.body.classList.remove('modal-open'); resolve({ ...result }); }, 200);
+      setTimeout(() => { overlay.remove(); document.body.classList.remove('modal-open', 'pk-bg'); resolve({ ...result }); }, 200);
     }
     function onKey(e) {
       if (e.key === 'Escape') { e.stopPropagation(); if (finished) close(); else revealAll(); }
@@ -171,7 +171,7 @@ export function quickOpening(pack, rawItems) {
     }
 
     document.body.append(overlay);
-    document.body.classList.add('modal-open');
+    document.body.classList.add('modal-open', 'pk-bg');
     document.addEventListener('keydown', onKey);
     requestAnimationFrame(() => {
       overlay.classList.add('in');

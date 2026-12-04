@@ -643,3 +643,10 @@
 .tbl .cast.quick { z-index: 3; }
 .tbl .cast.quick .cast-card { transform-origin: 50% 50%; }
 .tbl .cast.quick .cast-flash, .tbl .cast.quick .cast-runes { opacity: .7; }
+/* Ficha del arcano al invocarlo (misma caja que el tooltip, sin animación de texto): arriba en el centro de la mesa, no interactiva */
+.xtip.cast-info { width: min(420px, calc(100vw - 16px)); margin-left: calc(min(420px, calc(100vw - 16px)) / -2); pointer-events: none !important; z-index: 1090; }
+.xtip.cast-info.on { pointer-events: none !important; }
+.xtip.cast-info.rev { border-color: #c4485e; }
+.cast-info-ori { position: absolute; right: .7rem; top: .55rem; font-family: var(--f-title, serif); font-size: .62rem; letter-spacing: .22em; text-transform: uppercase; color: var(--gold-hi, #e8c56d); }
+.cast-info-ori.rev { color: #ff8da0; }
+.xtip.cast-info .xa-more, .xtip.cast-info .xa-flavor { display: none; }

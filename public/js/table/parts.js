@@ -458,6 +458,27 @@ function runeRing(color) {
   return `<svg viewBox="-110 -110 220 220" xmlns="${SVGNS}"><g fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"><circle r="104" stroke-width="1.4"/><circle r="70" stroke-width="1"/><circle r="66" stroke-width=".6" opacity=".6"/>${ticks}${g}<path d="M0 -66L57 33H-57Z M0 66L-57 -33H57Z" stroke-width=".9" opacity=".8"/></g></svg>`;
 }
 
+/** Caja de info del arcano (la misma ficha que el tooltip) que aparece al invocarse, en lugar del rótulo animado. */
+let castInfoEl = null, castInfoT = 0;
+function castInfo(table, id, rev, ms) {
+  import('../explain/arcana.js').then((lib) => {
+    if (!table.root?.isConnected) return;
+    if (!castInfoEl) { castInfoEl = document.createElement('div'); castInfoEl.className = 'xtip cast-info'; castInfoEl.setAttribute('role', 'status'); castInfoEl.setAttribute('aria-live', 'polite'); }
+    const body = document.createElement('div');
+    lib.renderArcanaExplainer(body, id, { mode: table.mode === 'blackjack' ? 'bj' : table.mode });
+    const tag = document.createElement('div'); tag.className = 'cast-info-ori' + (rev ? ' rev' : ''); tag.textContent = rev ? 'Invertido' : 'Derecho';
+    castInfoEl.replaceChildren(tag, body);
+    castInfoEl.classList.toggle('rev', rev);
+    if (!castInfoEl.isConnected) document.body.append(castInfoEl);
+    const r = (table.fx || table.root).getBoundingClientRect();
+    castInfoEl.style.left = Math.round(r.left + r.width / 2) + 'px';
+    castInfoEl.style.top = Math.round(Math.max(8, r.top + 12)) + 'px';
+    requestAnimationFrame(() => castInfoEl.classList.add('on'));
+    clearTimeout(castInfoT);
+    castInfoT = setTimeout(() => castInfoEl?.classList.remove('on'), ms);
+  }).catch(() => { /* sin ficha */ });
+}
+
 export function castFx(table, id, ori, fromEl, label, opts = {}) {
   const fx = table.fx;
   if (!fx) return;
@@ -473,8 +494,8 @@ export function castFx(table, id, ori, fromEl, label, opts = {}) {
   const runes = h('div', { class: 'cast-runes', html: runeRing(col) });
   const runes2 = h('div', { class: 'cast-runes r2', html: runeRing(col) });
   const card = h('div', { class: 'cast-card' }, h('div', { class: 'cast-card-in', html: table.art.arcana(id) }));
-  const cap = h('div', { class: 'cast-cap' }, h('b', {}, label || table.art.name(id)), h('i', {}, rev ? 'Invertido' : 'Derecho'));
-  wrap.append(flash, runes, runes2, card, cap);
+  wrap.append(flash, runes, runes2, card);
+  castInfo(table, id, rev, quick ? 3200 : 4200);
   wrap.style.left = cx - fr.left + 'px';
   wrap.style.top = cy - fr.top + 'px';
   fx.append(wrap);
@@ -491,8 +512,6 @@ export function castFx(table, id, ori, fromEl, label, opts = {}) {
   A(flash, [{ transform: 'scale(.1)', opacity: 0 }, { transform: 'scale(.4)', opacity: 0, offset: 0.34 }, { transform: 'scale(1.1)', opacity: 1, offset: 0.46 }, { transform: 'scale(3.4)', opacity: 0 }], { duration: 1500 * T, delay: 250 * T, easing: 'ease-out' });
   A(runes, [{ transform: 'scale(.3) rotate(0)', opacity: 0 }, { transform: 'scale(1) rotate(60deg)', opacity: 0.95, offset: 0.35 }, { transform: 'scale(1.25) rotate(150deg)', opacity: 0 }], { duration: 2000 * T, delay: 200 * T, easing: 'ease-out' });
   A(runes2, [{ transform: 'scale(.2) rotate(0)', opacity: 0 }, { transform: 'scale(.62) rotate(-90deg)', opacity: 0.8, offset: 0.4 }, { transform: 'scale(.8) rotate(-200deg)', opacity: 0 }], { duration: 2000 * T, delay: 260 * T, easing: 'ease-out' });
-  const capA = A(cap, [{ opacity: 0, transform: 'translate(-50%,10px)' }, { opacity: 1, transform: 'translate(-50%,0)', offset: 0.2 }, { opacity: 1, offset: 0.75 }, { opacity: 0, transform: 'translate(-50%,-8px)' }], { duration: 2300 * T, delay: 500 * T });
-  capA.onfinish = () => wrap.remove();
   if (!quick) {
     table.stage.classList.remove('cast-up', 'cast-rev'); void table.stage.offsetWidth;
     table.stage.classList.add(rev ? 'cast-rev' : 'cast-up');
