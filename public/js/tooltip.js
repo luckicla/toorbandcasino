@@ -54,7 +54,7 @@ function cardLike(box, svgBox) {
 }
 export function findAnchor(t) {
   if (!(t instanceof Element)) return null;
-  if (t.closest('.xtip,.xa,[data-notip],.tbl-fx,.cast,.op-cards .dim')) return null;
+  if (t.closest('.xtip,.xa,[data-notip],.tbl-fx,.cast,.op-cards .dim,.oc:not(.flipped),.cz-card:not(.revealed),[aria-hidden="true"]')) return null; // nada de spoilers en cartas sin revelar
   const q = t.closest('[data-arcana]');
   if (q && IDS.has(q.dataset.arcana)) return { el: q, id: q.dataset.arcana, rectEl: q };
   let el = t.closest('svg[role="img"][aria-label]') || t; // las escenas del arte anidan muchos <g>
