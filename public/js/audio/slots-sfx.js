@@ -1,5 +1,5 @@
 // Sonido de la tragaperras «El Oráculo». Se suma a los efectos del motor (SFX de stingers.js) sin tocar sus archivos:
-//   import { registerSlotsSfx } from '../audio/slots-sfx.js'; registerSlotsSfx();  → sfx.play('slotLever') …
+//   import { registerSlotsSfx } from '../audio/slots-sfx.js'; registerSlotsSfx();  → sfx.play('slotSpin') …
 // Todo es síntesis + foley del motor, en Re menor y por los buses 'fx' (seco) y 'fxw' (con reverb), así empasta con la música.
 // Reglas de diseño responsable: lo que no llega a 1× la apuesta NO suena a premio (silencio); el crescendo de la anticipación
 // es el mismo para cualquier resultado que lo dispare; nada de «casi».
@@ -98,14 +98,6 @@ const LEVELS = {
 };
 
 const DESIGNS = {
-  /** Palanca: roce grave, trinquete descendente y golpe de resorte. */
-  slotLever(E, t) {
-    foley(E, 'fx', 'slide', t, { gain: 0.5, rate: 0.55 });
-    for (let k = 0; k < 7; k++) blip(E, 'fx', t + 0.02 + k * 0.034, 1500 - k * 90, 0.03, 0.004, 'square');
-    foley(E, 'fx', pickKey(E, 'tap', 3), t + 0.26, { gain: 0.7, rate: 0.55 });
-    blip(E, 'fx', t + 0.26, 110, 0.3, 0.05, 'sine', 55);
-    return 0.5;
-  },
   /** Arranque de los rodillos: whoosh creciente + resorte (dura lo mismo que el giro más largo, tiempos fijos). */
   slotSpin(E, t, o = {}) {
     const stops = o.stops || [0.9, 1.2, 1.5, 1.8, 2.1], end = stops[stops.length - 1];
@@ -169,7 +161,7 @@ const DESIGNS = {
   slotRest(E, t) { play(E, 'fxw', 'celesta', t, 74, 2, 0.3, { ring: true }); play(E, 'fxw', 'celesta', t + 0.3, 69, 2.4, 0.3, { ring: true }); play(E, 'fxw', 'bell', t + 0.3, 57, 3, 0.2); return 3; },
 };
 
-const COOL = { slotLever: 0.4, slotSpin: 0.6, slotStop: 0.05, slotWheel: 0.2, slotAnticipate: 0.8, slotWin: 0.5, slotCoin: 0.02, slotTick: 0.025, slotBet: 0.05, slotCard: 0.2, slotBonusIn: 2, slotBonusEnd: 1, slotRest: 5 };
+const COOL = { slotSpin: 0.6, slotStop: 0.05, slotWheel: 0.2, slotAnticipate: 0.8, slotWin: 0.5, slotCoin: 0.02, slotTick: 0.025, slotBet: 0.05, slotCard: 0.2, slotBonusIn: 2, slotBonusEnd: 1, slotRest: 5 };
 
 let done = false;
 /** Idempotente: añade los efectos de la tragaperras a los del motor. */

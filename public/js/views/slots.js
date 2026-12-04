@@ -1,5 +1,5 @@
-// #/slots — «El Oráculo»: tragaperras 2.5D de un jugador. El SERVIDOR sortea, cobra y paga (A.slotSpin); aquí solo se anima.
-// Rodillos cilíndricos en un canvas, palanca arrastrable, anticipación visible (opcional), celebraciones por niveles, Tirada del
+// #/slots — «El Oráculo»: tragaperras de un jugador. El SERVIDOR sortea, cobra y paga (A.slotSpin); aquí solo se anima.
+// Rodillos cilíndricos en un canvas, máquina estable (sin inclinación), anticipación visible (opcional), celebraciones por niveles, Tirada del
 // Destino (bonus con elección real), Bote de los Amigos, historial, estadísticas, misiones y límites voluntarios.
 import { h, fmt, toast, toastError, sleep, clamp, reducedMotion } from '../ui.js';
 import { A } from '../api.js';
@@ -42,6 +42,7 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'n-' + Math.random
 const LS = 'tbc_slots_';
 const lsGet = (k, d) => { try { const v = localStorage.getItem(LS + k); return v === null ? d : JSON.parse(v); } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } };
+const IDLE_MSG = 'Premio de la tirada · pulsa GIRAR';
 const NAME = Object.fromEntries(S.SYMBOLS.map((s) => [s.code, s.name]));
 
 export async function mount(root) {
@@ -120,8 +121,6 @@ export async function mount(root) {
     if (lastGrid) reels.setStops(lastStops || [0, 0, 0, 0, 0]); else reels.setStops([3, 11, 19, 7, 25]);
     paintBet(); paintJackpot(); paintMute();
     if (wasBusy) setBusy(true);
-    M.lever.addEventListener('pointerdown', leverDown);
-    M.lever.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); autoPull(); } });
   }
   let lastStops = null;
 
@@ -138,8 +137,10 @@ export async function mount(root) {
   /* ───────── controles de la bandeja ───────── */
   function stepper(label, onMinus, onPlus, w = 150) {
     const val = h('b.val', { style: 'font-size:22px;min-width:44px;text-align:center' });
-    const minus = h('button.sl-step', { type: 'button', 'aria-label': 'Menos ' + label, onClick: onMinus }, '−');
-    const plus = h('button.sl-step', { type: 'button', 'aria-label': 'Más ' + label, onClick: onPlus }, '+');
+    // tras un clic de ratón/tacto se suelta el foco (e.detail > 0): así la barra espaciadora gira en vez de repetir el botón; con teclado se conserva
+    const press = (fn) => (e) => { fn(); if (e.detail > 0) e.currentTarget.blur?.(); };
+    const minus = h('button.sl-step', { type: 'button', 'aria-label': 'Menos ' + label, onClick: press(onMinus) }, '−');
+    const plus = h('button.sl-step', { type: 'button', 'aria-label': 'Más ' + label, onClick: press(onPlus) }, '+');
     const box = h('div.sl-lcd', { style: { position: 'absolute', width: w + 'px' } }, h('span.lab', label), h('div.sl-stepper', { style: 'justify-content:center' }, minus, val, plus));
     return { box, val, minus, plus };
   }
@@ -148,17 +149,17 @@ export async function mount(root) {
     const lines = stepper('Líneas', () => setBet({ lines: bet.lines - 1 }), () => setBet({ lines: bet.lines + 1 }), L.mob ? c.lines.w : L.tall ? 230 : 150);
     const per = stepper('Por línea', () => stepPer(-1), () => stepPer(1), L.mob ? c.per.w : L.tall ? 230 : 150);
     Object.assign(lines.box.style, { left: c.lines.x + 'px', top: c.lines.y + 'px' }); Object.assign(per.box.style, { left: c.per.x + 'px', top: c.per.y + 'px' });
-    const tot = h('div.sl-lcd', { style: { position: 'absolute', left: c.total.x + 'px', top: c.total.y + 'px', width: L.mob ? c.total.w + 'px' : L.tall ? '170px' : '100px' } }, h('span.lab', 'Apuesta'), h('b.val'));
-    const win = h('div.sl-lcd.win', { style: { position: 'absolute', left: c.win.x + 'px', top: c.win.y + 'px', width: c.win.w + 'px', height: c.win.h + 'px', display: 'flex', flexDirection: 'column', justifyContent: 'center' } }, h('span.lab', { style: 'font-size:11px;letter-spacing:.18em;text-transform:none;font-family:var(--font-body);font-style:italic;min-height:16px' }, 'Haz girar el destino'), h('div.sl-valrow', h('b.val', '0'), h('span.sl-unit', h('span', { html: coin(14) }), 'Óbolos')));
+    const tot = h('div.sl-lcd', { style: { position: 'absolute', left: c.total.x + 'px', top: c.total.y + 'px', width: L.mob ? c.total.w + 'px' : L.tall ? '170px' : '100px' } }, h('span.lab', 'Apuesta total'), h('b.val'));
+    const win = h('div.sl-lcd.win', { style: { position: 'absolute', left: c.win.x + 'px', top: c.win.y + 'px', width: c.win.w + 'px', height: c.win.h + 'px', display: 'flex', flexDirection: 'column', justifyContent: 'center' } }, h('span.lab', { style: 'font-size:11px;letter-spacing:.18em;text-transform:none;font-family:var(--font-body);font-style:italic;min-height:16px' }, IDLE_MSG), h('div.sl-valrow', h('b.val', '0'), h('span.sl-unit', h('span', { html: coin(14) }), 'Óbolos')));
     const bal = c.bal && L.tall ? h('div.sl-lcd', { style: { position: 'absolute', left: c.bal.x + 'px', top: c.bal.y + 'px', width: '230px' } }, h('span.lab', 'Óbolos'), h('b.val', fmt(ST.shownBal))) : null;
     const spin = h('button.sl-spin.ready', { type: 'button', style: { left: c.spin.x + 'px', top: c.spin.y + 'px', ...(L.mob ? { width: c.spin.w + 'px', height: c.spin.h + 'px' } : L.tall ? { width: '180px', height: '186px' } : {}) }, 'aria-label': 'Girar', onClick: () => onSpinPress() },
       h('img', { src: url(buttonSVG('red')), alt: '', draggable: 'false' }), h('span.cap', { style: L.mob ? { top: Math.round(c.spin.h * 0.36) + 'px', fontSize: Math.round(c.spin.w * 0.145) + 'px' } : L.tall ? { top: '56px', fontSize: '22px' } : {} }, 'GIRAR', h('small', 'espacio')));
     tray.append(lines.box, per.box, tot, win, spin);
     if (bal) tray.append(bal);
     // utilidades
-    const u = L.util, names = [['pay', 'Pagos', 'pay', 'Tabla de pagos'], ['odds', 'Cifras', 'odds', 'Probabilidades'], ['history', 'Historial', 'history', 'Historial y bestiario'], ['quests', 'Misiones', 'quests', 'Misiones diarias'], ['shield', 'Juego sano', 'shield', 'Juego sano: límites y descansos']];
+    const u = L.util, names = [['pay', 'Pagos', 'pay', 'Tabla de pagos'], ['odds', 'Cifras', 'odds', 'Probabilidades'], ['history', 'Historial', 'history', 'Historial y bestiario'], ['quests', 'Misiones', 'quests', 'Misiones diarias'], ['shield', u.icons ? 'Sano' : 'Juego sano', 'shield', 'Juego sano: límites y descansos']];
     const util = h('div.sl-util' + (u.dir === 'col' ? '.col' : ''), { style: { left: u.x + 'px', top: u.y + 'px', ...(u.dir === 'row' ? { width: (u.w || L.cab.w - 20) + 'px', justifyContent: 'space-between' } : {}) } },
-      names.map(([g, label, key, ttl]) => h('button.sl-btn', { type: 'button', title: ttl, 'aria-label': ttl, onClick: () => openPanel(key), style: u.dir === 'col' ? 'width:120px;justify-content:flex-start' : u.icons ? 'flex:1;padding:0' : 'flex:1;padding:0 4px;font-size:10px' }, h('span', { html: M.glyph(g, u.icons ? 24 : 18) }), u.icons ? null : label)));
+      names.map(([g, label, key, ttl]) => h('button.sl-btn', { type: 'button', title: ttl, 'aria-label': ttl, onClick: () => openPanel(key), style: u.dir === 'col' ? 'width:120px;justify-content:flex-start' : u.icons ? 'flex:1;padding:0 2px;gap:4px;font-size:9.5px;letter-spacing:.04em' : 'flex:1;padding:0 4px;font-size:10px' }, h('span', { html: M.glyph(g, u.icons ? 20 : 18) }), label)));
     M.stage.append(util);
     ui = { lines, per, tot, win, bal, spin, util, winVal: win.querySelector('.val'), winLab: win.querySelector('.lab'), totVal: tot.querySelector('.val') };
   }
@@ -167,7 +168,7 @@ export async function mount(root) {
     if (ST.busy) return;
     const nb = { ...bet, ...p };
     nb.lines = clamp(nb.lines, 1, cfg.maxLines);
-    if (nb.lines * nb.per > ST.shownBal && (p.lines !== undefined && p.lines > bet.lines)) { sfxSafe('slotBet', { k: 0 }); return nudge(ui.lines.plus); }
+    if (nb.lines * nb.per > ST.shownBal && (p.lines !== undefined && p.lines > bet.lines)) { sfxSafe('slotBet', { k: 0 }); setMsg(`Con ${fmt(ST.shownBal)} Óbolos no llega para ${nb.lines} líneas de ${nb.per}`, true); return nudge(ui.lines.plus); }
     bet = nb; lsSet('lines', bet.lines); lsSet('per', bet.per);
     sfxSafe('slotBet', { k: bet.lines }); paintBet();
   }
@@ -175,7 +176,7 @@ export async function mount(root) {
     if (ST.busy) return;
     const i = cfg.betSteps.indexOf(bet.per), ni = clamp(i + d, 0, cfg.betSteps.length - 1);
     if (ni === i) return;
-    if (cfg.betSteps[ni] * bet.lines > ST.shownBal && d > 0) { sfxSafe('slotBet', { k: 0 }); return nudge(ui.per.plus); }
+    if (cfg.betSteps[ni] * bet.lines > ST.shownBal && d > 0) { sfxSafe('slotBet', { k: 0 }); setMsg(`Con ${fmt(ST.shownBal)} Óbolos no llega para ${bet.lines} líneas de ${cfg.betSteps[ni]}`, true); return nudge(ui.per.plus); }
     bet.per = cfg.betSteps[ni]; lsSet('per', bet.per); sfxSafe('slotBet', { k: ni }); paintBet();
   }
   const nudge = (el) => { el?.animate?.([{ transform: 'translateX(0)' }, { transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(0)' }], { duration: 220 }); };
@@ -193,7 +194,6 @@ export async function mount(root) {
     ST.busy = b;
     ui.spin.disabled = false;
     ui.spin.classList.toggle('ready', !b);
-    M.lever.style.pointerEvents = b ? 'none' : '';
     paintBet();
   }
   const sfxSafe = (n, o) => { try { sfx.play(n, o); } catch { /* sin audio */ } };
@@ -213,36 +213,14 @@ export async function mount(root) {
   offs.push(socket.on?.('jackpot', (m) => { addFeed(`<b>${esc(m.name || m.username)}</b> se ha llevado el Bote de los Amigos: <b>${fmt(m.amount)}</b>`); pollJackpot(); }));
   offs.push(socket.on?.('bigwin', (m) => { addFeed(`<b>${esc(m.name || m.username)}</b> ha ganado <b>${fmt(m.amount)}</b> (${m.mult}×)`); }));
 
-  /* ───────── palanca ───────── */
-  let drag = null;
-  function leverDown(e) {
-    if (ST.busy) return;
-    e.preventDefault();
-    drag = { y: e.clientY, id: e.pointerId, moved: 0 };
-    M.lever.classList.add('drag');
-    M.lever.setPointerCapture?.(e.pointerId);
-    const mv = (ev) => { if (!drag) return; const d = clamp((ev.clientY - drag.y) / scale, 0, 120); drag.moved = d; setPull(d / 120); };
-    const up = () => {
-      M.lever.removeEventListener('pointermove', mv); M.lever.removeEventListener('pointerup', up); M.lever.removeEventListener('pointercancel', up);
-      const d = drag?.moved || 0; drag = null; M.lever.classList.remove('drag');
-      if (d > 56) { setPull(1); later(() => setPull(0), 120); onSpinPress(true); }
-      else if (d < 6) autoPull();
-      else setPull(0);
-    };
-    M.lever.addEventListener('pointermove', mv); M.lever.addEventListener('pointerup', up); M.lever.addEventListener('pointercancel', up);
-  }
-  const setPull = (k) => { M.lever.style.setProperty('--pull', (k * -64).toFixed(1) + 'deg'); M.lever.style.setProperty('--pull-k', k.toFixed(2)); };
-  function autoPull() { if (ST.busy) return; M.lever.classList.add('snap'); setPull(1); later(() => { M.lever.classList.remove('snap'); setPull(0); }, 170); onSpinPress(true); }
-
   /* ───────── tirada ───────── */
   const pt = (n) => `${fmt(n)}`;
   function setMsg(t, dull) { ui.winLab.textContent = t; ui.win.classList.toggle('dull', !!dull); }
   function setWin(n, dull) { ui.winVal.textContent = fmt(n); ui.win.classList.toggle('dull', !!dull); }
   let skipFn = null;
-  async function onSpinPress(fromLever) {
+  async function onSpinPress() {
     if (ST.busy) { skipFn?.(); return; }
     if (ST.modal > 0 || ST.bonusOpen) return;
-    void fromLever;
     await doSpin();
   }
 
@@ -254,7 +232,7 @@ export async function mount(root) {
     setWin(0); setMsg('Girando…');
     ST.shownBal -= tot; ST.wagered += tot; paintBet();
     M.tabs.forEach((t) => t.classList.remove('on'));
-    sfxSafe('slotLever'); sfxSafe('slotSpin', { stops: cfg.stopTimes });
+    sfxSafe('slotSpin', { stops: cfg.stopTimes });
     const t0 = reels.now();
     reels.start();
     const nonce = uuid();
@@ -496,7 +474,7 @@ export async function mount(root) {
     fitBet(); paintBet();
     M.tabs.forEach((t) => t.classList.remove('on'));
     setBulbs('idle'); setBusy(false);
-    if (!ui.winLab.textContent || ui.winLab.textContent === 'Girando…') setMsg('Haz girar el destino');
+    if (!ui.winLab.textContent || ui.winLab.textContent === 'Girando…') setMsg(IDLE_MSG);
     checkRest();
   }
   function updateMissions(ms) { if (ms) ST.missions = ms; }
@@ -531,7 +509,7 @@ export async function mount(root) {
     try { await P.openPanel(kind, ctx); } catch (e) { ST.modal = Math.max(0, ST.modal - 1); toastError(e); }
   }
 
-  /* ───────── teclado y paralaje ───────── */
+  /* ───────── teclado ───────── */
   const onKey = (e) => {
     if (e.target?.closest?.('input, textarea, select')) return;
     if (document.body.classList.contains('modal-open') || ST.modal > 0 || ST.bonusOpen) return;
@@ -542,13 +520,7 @@ export async function mount(root) {
     else if (e.key === 'ArrowLeft') stepPer(-1);
   };
   document.addEventListener('keydown', onKey);
-  let par = 0;
-  const onMove = (e) => {
-    if (reducedMotion() || e.pointerType === 'touch' || par) return;
-    par = requestAnimationFrame(() => { par = 0; if (!M) return; const x = e.clientX / window.innerWidth - 0.5, y = e.clientY / window.innerHeight - 0.5; M.rig.style.setProperty('--ry', (x * 5).toFixed(2) + 'deg'); M.rig.style.setProperty('--rx', (-y * 2.6).toFixed(2) + 'deg'); });
-  };
-  view.addEventListener('pointermove', onMove);
-  view.addEventListener('pointerdown', (e) => { if (ST.busy && skipFn && !e.target.closest('button, .sl-lever')) skipFn(); });
+  view.addEventListener('pointerdown', (e) => { if (ST.busy && skipFn && !e.target.closest('button')) skipFn(); });
 
   /* ───────── arranque ───────── */
   build();

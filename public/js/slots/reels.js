@@ -221,14 +221,15 @@ export function createReels({ canvas, over, cellW, cellH, gap, symSize, imgs, on
   function clearHighlight() { hl = null; octx.clearRect(0, 0, over.width, over.height); }
 
   /* ───────── bucle ───────── */
-  let raf = 0, last = 0;
+  let raf = 0, last = 0, drewMoving = true;
   const now = () => performance.now() / 1000;
   function frame() {
     raf = 0;
     const t = now(), dt = Math.min(0.05, last ? t - last : 0.016); last = t;
     let moving = false;
     for (const r of reels) { r.tease = !!r.teaseAt && t >= r.teaseAt && r.mode !== 'idle' && r.mode !== 'settle'; step(r, t, dt); if (r.mode !== 'idle') moving = true; r.glow += ((r.tease ? 1 : 0) - r.glow) * clamp(dt * 7, 0, 1); }
-    draw();
+    if (moving || drewMoving) draw();                  // quieto: los rodillos no se repintan (solo el resaltado)
+    drewMoving = moving;
     drawOverlay(t);
     onFrame?.(t, dt);
     if (moving || hl || reels.some((r) => r.glow > 0.01)) raf = requestAnimationFrame(frame); else last = 0;

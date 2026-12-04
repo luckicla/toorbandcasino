@@ -170,22 +170,6 @@ export const candleSVG = memoArt(function candleSVG() {
   return svg(80, 200, defs(d) + b);
 });
 
-/** Palanca: base (placa) y brazo con bola. Se montan por separado para poder tirar del brazo en 3D. */
-export const leverBaseSVG = memoArt(function leverBaseSVG() {
-  const d = [lg('lb', [[0, G_HI], [0.3, G_1], [0.65, G_2], [1, G_3]], 0, 0, 1, 1), rg('lr', [[0, '#5a4630'], [1, '#1a1008']], 0.4, 0.36, 0.7)];
-  let b = `<path d="M10,150Q10,140 22,138H78Q90,140 90,150V190Q90,200 78,202H22Q10,200 10,190Z" fill="url(#lb)" stroke="${G_4}" stroke-width="2"/>`;
-  b += `<path d="M18,148H82M18,192H82" stroke="${G_4}" stroke-width="1" opacity=".6"/>` + star4(50, 170, 13, '#fff0b8', G_4, 0.8);
-  b += `<ellipse cx="50" cy="144" rx="27" ry="12" fill="url(#lb)" stroke="${G_4}" stroke-width="1.6"/><ellipse cx="50" cy="143" rx="17" ry="7" fill="url(#lr)" stroke="${G_4}" stroke-width="1"/>`;
-  return svg(100, 210, defs(d) + b);
-});
-export const leverArmSVG = memoArt(function leverArmSVG() {
-  const d = [lg('ls', [[0, '#5a6a80'], [0.3, '#f4f8ff'], [0.55, '#b6c4d6'], [1, '#3f4d63']], 0, 0, 1, 0), rg('lk', [[0, '#ffb0b0'], [0.25, '#e2263a'], [0.75, '#8e0a1a'], [1, '#3a0408']], 0.36, 0.32, 0.75)];
-  let b = `<rect x="43" y="52" width="14" height="150" rx="6" fill="url(#ls)" stroke="#222c3c" stroke-width="1.4"/>`;
-  b += `<rect x="40" y="186" width="20" height="14" rx="4" fill="${G_2}" stroke="${G_4}" stroke-width="1.2"/>`;
-  b += `<circle cx="50" cy="38" r="34" fill="url(#lk)" stroke="#2a0408" stroke-width="2.4"/><ellipse cx="40" cy="24" rx="12" ry="8" fill="#fff" opacity=".6" transform="rotate(-30 40 24)"/><circle cx="50" cy="38" r="33" fill="none" stroke="#fff" stroke-width="1" opacity=".2"/>`;
-  return svg(100, 210, defs(d) + b);
-});
-
 /** Botón redondo del panel (tamaño libre): disco dorado con tapa de color. kind: gold | red | teal | violet */
 export const buttonSVG = memoArt(function buttonSVG(kind = 'gold') {
   const cols = { gold: ['#fff0b8', '#e8b94a', '#8a5a10', '#3a2505'], red: ['#ffb0b8', '#d3243c', '#6e0a18', '#2a0408'], teal: ['#c8fff4', '#2ec9b4', '#0b6a60', '#04201e'], violet: ['#e6c8ff', '#8a46d6', '#3c1670', '#14062a'] }[kind] || [];
@@ -193,15 +177,6 @@ export const buttonSVG = memoArt(function buttonSVG(kind = 'gold') {
   const b = `<circle cx="60" cy="64" r="56" fill="#000" opacity=".5"/><circle cx="60" cy="60" r="56" fill="url(#br)" stroke="${G_4}" stroke-width="2"/><circle cx="60" cy="60" r="46" fill="url(#bb)" stroke="${G_4}" stroke-width="1.6"/><ellipse cx="48" cy="38" rx="22" ry="12" fill="#fff" opacity=".42" transform="rotate(-24 48 38)"/><circle cx="60" cy="60" r="44" fill="none" stroke="#fff" stroke-width="1" opacity=".2"/>`;
   return svg(120, 124, defs(d) + b);
 }, { key: (k) => k });
-
-/** Muro lateral (pared de la máquina vista en escorzo): estrecha, con trama y filo. w×h */
-export const sideWallSVG = memoArt(function sideWallSVG(w, h) {
-  const d = [lg('sw', [[0, '#3a2252'], [0.5, '#1b0f2c'], [1, '#08040f']], 0, 0, 1, 0), hatch('sp', '#e8c56d', 0.14), lg('se', [[0, G_HI], [0.5, G_2], [1, G_3]], 0, 0, 0, 1)];
-  let b = `<rect width="${w}" height="${h}" fill="url(#sw)"/><rect width="${w}" height="${h}" fill="url(#sp)"/>`;
-  for (let k = 0; k < 8; k++) b += `<path d="M${w * 0.15},${f1(h * (0.1 + k * 0.115))}H${w * 0.85}" stroke="#e8c56d" stroke-width="1" opacity=".25"/>`;
-  b += `<rect x="0" y="0" width="${w}" height="${h}" fill="none" stroke="url(#se)" stroke-width="5"/>`;
-  return svg(w, h, defs(d) + b);
-});
 
 /** Llave de los iconos del panel (24×24, trazo dorado): paytable, odds, history, missions, sound, shield. */
 export const GLYPHS = {
@@ -227,9 +202,7 @@ export function gallery(sec) {
   put(d, 'panel', trayChassisSVG(900, 130), 'width:640px;background:#111');
   put(d, 'cuerpo', cabinetSVG(980, 790, { x: 70, y: 170, w: 838, h: 480 }, 160), 'width:300px;background:#111');
   put(d, 'vela', candleSVG(), 'width:90px');
-  put(d, 'palanca base', leverBaseSVG(), 'width:100px'); put(d, 'palanca brazo', leverArmSVG(), 'width:100px');
   for (const k of ['gold', 'red', 'teal', 'violet']) put(d, k, buttonSVG(k), 'width:80px');
   put(d, 'foco off', bulbSVG(false), 'width:40px'); put(d, 'foco on', bulbSVG(true), 'width:40px');
   put(d, 'sala', roomSVG(), 'width:640px');
-  put(d, 'muro', sideWallSVG(120, 400), 'width:80px');
 }

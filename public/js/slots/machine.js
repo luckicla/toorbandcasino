@@ -1,8 +1,8 @@
-// Construcción de la máquina 2.5D «El Oráculo»: capas con perspectiva CSS, marquesina con focos, ventana de rodillos, bandeja de
-// controles, palanca, velas. Dos disposiciones de diseño (ancha y alta) con tamaño fijo en píxeles de diseño; el escenario se escala.
+// Construcción de la máquina «El Oráculo»: capas planas y estables (sin inclinación ni perspectiva), marquesina con focos, ventana de
+// rodillos, bandeja de controles, velas. Dos disposiciones de diseño (ancha y alta) con tamaño fijo en píxeles de diseño; el escenario se escala.
 import { h } from '../ui.js';
 import { svgImageUrl } from '../../shared/art/cache.js';
-import { roomSVG, cabinetSVG, windowFrameSVG, trayChassisSVG, marqueeSVG, bulbSVG, candleSVG, leverBaseSVG, leverArmSVG, buttonSVG, sideWallSVG, glyph } from '../../shared/art/slots/cabinet.js';
+import { roomSVG, cabinetSVG, windowFrameSVG, trayChassisSVG, marqueeSVG, bulbSVG, candleSVG, buttonSVG, glyph } from '../../shared/art/slots/cabinet.js';
 import { LINES } from '../../shared/slots.js';
 
 const url = (svg) => svgImageUrl(svg, { allowText: true });
@@ -17,7 +17,6 @@ export const LAYOUTS = {
     win: { x: 71, y: 192, w: 838, h: 482, pad: 24 },
     cell: { w: 150, h: 144, gap: 10, sym: 134 },
     tray: { x: 40, y: 686, w: 900, h: 108 },
-    lever: { x: 1150, y: 400 },
     candles: [[48, 572, 1.0], [1182, 620, 1.0], [50, 64, 0.8], [1176, 64, 0.8]],
     util: { x: 18, y: 364, dir: 'col', labels: true },   // entre las dos velas izquierdas (la de arriba cuelga hasta y≈345), sin taparlas
     // controles dentro de la bandeja (coordenadas locales)
@@ -34,7 +33,6 @@ export const LAYOUTS = {
     win: { x: 21, y: 236, w: 658, h: 382, pad: 20 },
     cell: { w: 118, h: 114, gap: 7, sym: 106 },
     tray: { x: 20, y: 630, w: 660, h: 400 },
-    lever: { x: 612, y: 640 },
     candles: [[14, 1070, 1.1], [650, 1070, 1.1]],
     util: { x: 100, y: 1052, dir: 'row', labels: true, w: 520 },   // centrada entre las dos velas (x 14 y 650), sin taparlas
     ctl: { win: { x: 20, y: 18, w: 420, h: 100 }, lines: { x: 20, y: 134 }, per: { x: 20, y: 214 }, total: { x: 276, y: 150 }, bal: { x: 20, y: 300 }, spin: { x: 466, y: 134 } },
@@ -61,7 +59,7 @@ export function mobileLayout(vw, vh) {
       key: 'mobp', mob: 'p', W: vw, H: vh, cab: { x: 0, y: 0, w: vw, h: vh },
       marq: { x: 14, y: 14, w: vw - 28, h: mh }, win: { x: wx, y: winY, w: vw - 2 * wx, h: winH, pad },
       cell: { w: cwf, h: ch, gap, sym: Math.max(40, Math.min(cwf, ch) - 6) },
-      tray: { x: 10, y: trayY, w: tw, h: trayH }, lever: { x: -200, y: 0 }, candles: [],
+      tray: { x: 10, y: trayY, w: tw, h: trayH }, candles: [],
       util: { x: 10, y: utilY, dir: 'row', icons: true, w: tw },
       ctl: { win: { x: 12, y: 10, w: tw - 24, h: 72 }, lines: { x: 12, y: 92, w: half }, per: { x: 24 + half, y: 92, w: half },
         total: { x: 12, y: 166 + Math.max(0, Math.floor((trayH - 166 - sp * 1.03 - 12) / 2)) + Math.max(0, (sp - 66) / 2), w: tw - sp - 36 }, spin: { x: tw - sp - 12, y: 166 + Math.max(0, Math.floor((trayH - 166 - sp * 1.03 - 12) / 2)), w: sp, h: Math.round(sp * 1.03) } },
@@ -76,7 +74,7 @@ export function mobileLayout(vw, vh) {
     key: 'mobl', mob: 'l', W: vw, H: vh, cab: { x: 0, y: 0, w: vw, h: vh },
     marq: { x: 14, y: 6, w: winW - 12, h: mh }, win: { x: 8, y: winY, w: winW, h: winH, pad },
     cell: { w: cw, h: ch, gap, sym: Math.max(40, Math.min(cw, ch) - 6) },
-    tray: { x: rx, y: 6, w: rw, h: th }, lever: { x: -200, y: 0 }, candles: [],
+    tray: { x: rx, y: 6, w: rw, h: th }, candles: [],
     util: { x: rx + 6, y: 12, dir: 'row', icons: true, w: rw - 12 },
     ctl: { win: { x: 8, y: 56, w: rw - 16, h: 56 }, lines: { x: 8, y: 120, w: Math.floor((rw - 24) / 2) }, per: { x: 16 + Math.floor((rw - 24) / 2), y: 120, w: Math.floor((rw - 24) / 2) },
       total: { x: 8, y: 204 + Math.max(0, (sp - 56) / 2), w: rw - sp - 28 }, spin: { x: rw - sp - 8, y: 204, w: sp, h: Math.round(sp * 1.03) } },
@@ -117,19 +115,12 @@ export function buildMachine(L) {
   const bulbVars = `--on:url("${url(on)}");--off:url("${url(off)}")`;
 
   const stage = h('div.sl-stage.sl-' + L.key, { style: { width: L.W + 'px', height: L.H + 'px' } });
-  const scene = h('div.sl-scene'); const rig = h('div.sl-rig'); const sway = h('div.sl-sway');
-  rig.append(sway); scene.append(rig); stage.append(scene);
-  R.stage = stage; R.rig = rig; R.sway = sway;
+  const scene = h('div.sl-scene'); const sway = h('div.sl-sway');   // sl-sway: contenedor plano (la máquina no se inclina ni se mueve)
+  scene.append(sway); stage.append(scene);
+  R.stage = stage; R.sway = sway;
 
   // suelo/sombra bajo la máquina
   sway.append(h('div.sl-shadow', { style: { left: L.cab.x - 30 + 'px', top: L.cab.y + L.cab.h - 40 + 'px', width: L.cab.w + 60 + 'px', height: '70px' } }));
-
-  // muros laterales (se ven al inclinar la cámara)
-  const wallW = 130;
-  sway.append(
-    h('div.sl-wall.l', { style: { left: L.cab.x - wallW + 'px', top: L.cab.y + 10 + 'px', width: wallW + 'px', height: L.cab.h - 20 + 'px', backgroundImage: `url("${url(sideWallSVG(wallW, 400))}")` } }),
-    h('div.sl-wall.r', { style: { left: L.cab.x + L.cab.w + 'px', top: L.cab.y + 10 + 'px', width: wallW + 'px', height: L.cab.h - 20 + 'px', backgroundImage: `url("${url(sideWallSVG(wallW, 400))}")` } }),
-  );
 
   // cuerpo
   const cab = h('div.sl-cab', { style: { left: L.cab.x + 'px', top: L.cab.y + 'px', width: L.cab.w + 'px', height: L.cab.h + 'px' } });
@@ -193,17 +184,12 @@ export function buildMachine(L) {
 
   // bandeja
   const t = L.tray;
-  const tray = h('div.sl-tray', { style: { left: t.x + 'px', top: t.y + 'px', width: t.w + 'px', height: t.h + 'px', transform: L.mob ? 'none' : `translateZ(${Math.round(26 + Math.max(0, t.h - 108) * 0.17)}px) rotateX(-9deg)` } });
+  const tray = h('div.sl-tray', { style: { left: t.x + 'px', top: t.y + 'px', width: t.w + 'px', height: t.h + 'px' } });
   tray.append(h('div.chassis', img(trayChassisSVG(t.w, t.h), 'sl-img', `width:${t.w}px;height:${t.h}px`)));
   cab.append(tray);
   R.tray = tray;
 
-  // palanca y velas fuera del cuerpo
-  const lever = h('div.sl-lever', { style: { left: L.lever.x + 'px', top: L.lever.y + 'px' }, role: 'button', tabindex: '0', 'aria-label': 'Palanca: tira para girar' },
-    h('div.base', img(leverBaseSVG(), 'sl-img', 'width:100px;height:210px')), h('div.arm', img(leverArmSVG(), 'sl-img', 'width:100px;height:210px')), h('div.hit'));
-  sway.append(lever);
-  R.lever = lever;
-  if (L.tall || L.mob) { lever.style.display = 'none'; } // en vertical el botón GIRAR hace de palanca
+  // velas fuera del cuerpo
   for (const [x, y, s] of L.candles) {
     const c = h('div.sl-candle', { style: { left: x + 'px', top: y + 'px', transform: `scale(${s})`, transformOrigin: '50% 100%' } }, img(candleSVG(), 'sl-img'), h('i.sl-flame'));
     sway.append(c);
