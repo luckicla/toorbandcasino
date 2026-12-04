@@ -215,7 +215,11 @@ const ROUTES = [
   R('POST', /^api\/slots\/mission\/claim$/, (_m, b = {}) => rpc('slots_claim_mission', { p_id: String(b.id || '') })),
   R('GET', /^api\/bestiary$/, () => rpc('get_bestiary')),
   R('GET', /^api\/play-limits$/, () => rpc('get_play_limits')),
-  R('PUT', /^api\/play-limits$/, (_m, b = {}) => rpc('set_play_limits', { p_daily_wager: b.dailyWager ?? null, p_break_minutes: b.breakMinutes ?? null })),
+  R('PUT', /^api\/play-limits$/, async (_m, b = {}) => {
+    // la RPC trata null como «sin tope»: si el cliente solo cambia el descanso, se conserva el tope actual
+    const dw = b.dailyWager === undefined ? ((await rpc('get_play_limits'))?.limits?.dailyWager ?? null) : (b.dailyWager === '' ? null : b.dailyWager);
+    return rpc('set_play_limits', { p_daily_wager: dw, p_break_minutes: b.breakMinutes ?? null });
+  }),
 ];
 
 /** Equivalente a api(method, path, body) de api.js. `path` es lógico: 'api/me', 'api/users?q=x'… */

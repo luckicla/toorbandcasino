@@ -39,10 +39,30 @@ export function mount(root, { navigate }) {
       h('span.caps.dim.small', m.tag), h('h2', m.name), modeIllustration(key), chipRow(m.chips));
   };
 
+  // Tragaperras «El Oráculo» (un jugador): entra directo a #/slots, que enseña su propia pantalla de entrada (modeintro).
+  const slotsCard = () => {
+    if (!document.querySelector('link[data-slots]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.dataset.slots = '1'; l.href = new URL('../../css/slots.css', import.meta.url).href; document.head.append(l); }
+    const art = h('div.mode-art.sl-art', ['fool', 'wheel', 'sun'].map((id) => h('img', { alt: '', width: 64, height: 64, draggable: 'false' })));
+    import('../../shared/art/slots/symbols.js').then(async ({ slotSymbolSVG }) => {
+      const { svgImageUrl } = await import('../../shared/art/cache.js');
+      ['fool', 'wheel', 'sun'].forEach((id, i) => { art.children[i].src = svgImageUrl(slotSymbolSVG.raw(id), { allowText: true }); });
+    }).catch(() => {});
+    return h('button.mode-card.noir', { type: 'button', onClick: () => navigate('/slots') },
+      art, h('span.caps.dim.small', 'Un jugador'), h('h2', 'Tragaperras'), h('p', 'El Oráculo: cinco rodillos de arcanos, la Tirada del Destino y el Bote de los Amigos.'),
+      chipRow([['coin', 'Bote compartido'], ['omen', 'Tirada del Destino'], ['solo', 'Sin prisa']]));
+  };
+
+  // Ruleta «La Rueda del Destino» (agente G): tarjeta y explicación propias en public/js/roulette/playcard.js.
+  let rlMod = null;
+  import('../roulette/playcard.js').then((m) => { rlMod = m; render(); }).catch((e) => console.warn('[jugar] ruleta no disponible', e));
+  const rouletteEl = () => (rlMod ? rlMod.rouletteCard({ selected: mode === 'roulette', onPick: () => { mode = 'roulette'; render(); setTimeout(() => stage.querySelector('.how')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); } }) : h('div'));
+  const rouletteHowEl = () => rlMod.rouletteHow({ navigate });
+
   function render() {
     const modes = h('div.modes', modeCard('blackjack'), modeCard('holdem'));
-    const out = [modes];
-    if (mode) {
+    const out = [modes, h('div.modes.modes-solo', rouletteEl(), slotsCard())];
+    if (mode === 'roulette') out.push(h('div.divider', h('i')), rouletteHowEl());
+    else if (mode) {
       const m = MODES[mode];
       out.push(
         h('div.divider', h('i')),

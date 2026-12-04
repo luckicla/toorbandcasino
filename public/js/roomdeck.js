@@ -32,9 +32,9 @@ export const roomDeckOf = (room) => normDeck(room?.deck);
 export const deckLabel = (deck) => { const d = normDeck(deck); return deckName(d.id, d.exotic); };
 
 /** <img> del SVG (blob cacheado, sin ids repetidos); si el SVG lleva texto o no hay Blob, cae a SVG en línea. */
-function artEl(svgRaw, svgLive, className, alt) {
+function artEl(svgRaw, svgLive, className, alt, allowText = false) {
   try {
-    const img = svgImg(svgRaw(), { className, alt: '' });
+    const img = svgImg(svgRaw(), { className, alt: '', allowText });
     if (img) { img.setAttribute('aria-hidden', 'true'); return img; }
   } catch { /* cae al SVG en línea */ }
   const d = document.createElement('span');
@@ -43,7 +43,7 @@ function artEl(svgRaw, svgLive, className, alt) {
   return d;
 }
 const boxFront = (id, exotic) => (boxArt ? artEl(() => boxArt.raw(id, { exotic, face: 'front', noSeal: true }), () => boxArt(id, { exotic, face: 'front', noSeal: true }), 'rdeck-box', '') : document.createElement('span'));
-const backEl = (id, exotic) => (backArt ? artEl(() => backArt.raw(id, { exotic }), () => backArt(id, { exotic }), 'rdeck-back', '') : null);
+const backEl = (id, exotic) => (backArt ? artEl(() => backArt.raw(id, { exotic }), () => backArt(id, { exotic }), 'rdeck-back', '', true) : null); // miniatura de 12 px: como imagen aunque el texto use otra tipografía
 
 const CSS = `
 .rdeck-pick { display: flex; gap: .5rem; overflow-x: auto; padding: .15rem .1rem .55rem; margin: 0; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }

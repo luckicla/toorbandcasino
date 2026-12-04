@@ -11,14 +11,14 @@ const img = (svg, cls = 'sl-img', style = '') => h('img', { class: cls, src: url
 /** Disposiciones de diseño. Todas las medidas en píxeles de diseño. */
 export const LAYOUTS = {
   wide: {
-    key: 'wide', W: 1280, H: 800,
-    cab: { x: 150, y: 4, w: 980, h: 792 },
-    marq: { x: 28, y: 16, w: 924, h: 146 },
-    win: { x: 71, y: 176, w: 838, h: 482, pad: 24 },
+    key: 'wide', W: 1280, H: 814,
+    cab: { x: 150, y: 4, w: 980, h: 806 },
+    marq: { x: 28, y: 14, w: 924, h: 170 },
+    win: { x: 71, y: 192, w: 838, h: 482, pad: 24 },
     cell: { w: 150, h: 144, gap: 10, sym: 134 },
-    tray: { x: 40, y: 670, w: 900, h: 112 },
-    lever: { x: 1146, y: 392 },
-    candles: [[44, 560, 1.0], [1176, 618, 1.0], [96, 120, 0.8], [1124, 120, 0.8]],
+    tray: { x: 40, y: 686, w: 900, h: 108 },
+    lever: { x: 1150, y: 400 },
+    candles: [[48, 572, 1.0], [1182, 620, 1.0], [50, 64, 0.8], [1176, 64, 0.8]],
     util: { x: 18, y: 214, dir: 'col', labels: true },
     // controles dentro de la bandeja (coordenadas locales)
     ctl: {

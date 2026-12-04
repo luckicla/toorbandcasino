@@ -12,20 +12,24 @@ import { showModeIntro, showModeOutro } from '../modeintro.js';
 import { setLeaveGuard } from '../leaveguard.js';
 import * as S from '../../shared/slots.js';
 import { slotSymbolSVG } from '../../shared/art/slots/symbols.js';
-import { buttonSVG } from '../../shared/art/slots/cabinet.js';
+import { buttonSVG, glyph } from '../../shared/art/slots/cabinet.js';
 import { coin } from '../icons.js';
 import { buildMachine, LAYOUTS, img, url } from '../slots/machine.js';
 import { createReels, loadImg } from '../slots/reels.js';
 import { createFx } from '../slots/fx.js';
+import { overlayFx } from '../slots/bonus.js';
 
 export const title = 'Tragaperras';
 export const fullscreen = true;
 
-let cssDone = false;
 function ensureCss() {
-  if (cssDone) return; cssDone = true;
-  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../../css/slots.css', import.meta.url).href;
-  document.head.append(l);
+  const have = document.querySelector('link[data-slots]');
+  if (have) return have.sheet ? Promise.resolve() : new Promise((r) => { have.addEventListener('load', r, { once: true }); have.addEventListener('error', r, { once: true }); setTimeout(r, 3000); });
+  return new Promise((res) => {
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.dataset.slots = '1'; l.href = new URL('../../css/slots.css', import.meta.url).href;
+    l.addEventListener('load', res, { once: true }); l.addEventListener('error', res, { once: true }); setTimeout(res, 3000);
+    document.head.append(l);
+  });
 }
 let symImgs = null;
 async function loadSymbols() {
@@ -41,9 +45,10 @@ const lsSet = (k, v) => { try { localStorage.setItem(LS + k, JSON.stringify(v));
 const NAME = Object.fromEntries(S.SYMBOLS.map((s) => [s.code, s.name]));
 
 export async function mount(root) {
-  ensureCss();
+  const cssReady = ensureCss();
   registerSlotsSfx();
   document.body.classList.add('slots-on');
+  await cssReady;
   const done = showModeIntro('slots', { label: 'Tragaperras' });
   let dead = false;
   const timers = new Set();
@@ -80,7 +85,7 @@ export async function mount(root) {
   const balNum = h('b', fmt(ST.shownBal));
   const muteBtn = h('button.sl-iconbtn', { type: 'button', 'aria-label': 'Sonido', onClick: () => { music.toggleMute?.(); paintMute(); } });
   const paintMute = () => { let m = false; try { m = music.isMuted?.(); } catch { /* */ } muteBtn.innerHTML = M ? M.glyph(m ? 'mute' : 'sound', 20) : ''; };
-  const backBtn = h('button.sl-iconbtn', { type: 'button', 'aria-label': 'Volver a Jugar', title: 'Volver', onClick: () => { showModeOutro(() => { location.hash = '#/play'; }, { mode: 'slots' }); } });
+  const backBtn = h('button.sl-iconbtn', { type: 'button', 'aria-label': 'Volver a Jugar', title: 'Volver', html: glyph('back', 22), onClick: () => { showModeOutro(() => { location.hash = '#/play'; }, { mode: 'slots' }); } });
   const top = h('div.sl-top', backBtn, h('div.sl-title', 'El Oráculo · Tragaperras'), h('div.sl-bal', h('span.coin-ico', { html: coin(22) }), balNum), muteBtn);
   view.append(roomEl, viewport, top, feed, live);
   root.append(view);
@@ -97,11 +102,8 @@ export async function mount(root) {
     M = buildMachine(L);
     roomEl.style.backgroundImage = `url("${M.room}")`;
     viewport.append(M.stage);
-    const rect = { cell: L.cell };
-    fx = createFx(h('canvas.sl-fx'), { W: L.W, H: L.H });
-    const fxCanvas = fx ? null : null; void fxCanvas; void rect;
-    // canvas del fx por encima de todo en el escenario
-    const fxEl = h('canvas.sl-fx'); M.stage.append(fxEl); fx.destroy(); fx = createFx(fxEl, { W: L.W, H: L.H });
+    // canvas de partículas por encima de todo en el escenario
+    const fxEl = h('canvas.sl-fx'); M.stage.append(fxEl); fx = createFx(fxEl, { W: L.W, H: L.H });
     fx.setFloor(L.H - 26);
     M.over2 = h('div.sl-over'); M.stage.append(M.over2);
     M.rays = h('div.sl-rays'); M.stage.insertBefore(M.rays, fxEl);
@@ -123,6 +125,7 @@ export async function mount(root) {
     const vw = view.clientWidth, vh = view.clientHeight - 44;
     scale = Math.min(vw / L.W, vh / L.H);
     scale = clamp(scale, 0.2, 1.7);
+    M.stage.style.left = (vw - L.W) / 2 + 'px'; M.stage.style.top = 44 + (vh - L.H) / 2 + 'px';
     M.stage.style.transform = `scale(${scale})`;
     ratio = clamp(scale * (window.devicePixelRatio || 1), 0.6, 2.4);
   }
@@ -148,9 +151,9 @@ export async function mount(root) {
     tray.append(lines.box, per.box, tot, win, spin);
     if (bal) tray.append(bal);
     // utilidades
-    const u = L.util, names = [['pay', 'Pagos', 'pay'], ['odds', 'Probabilidades', 'odds'], ['history', 'Historial', 'history'], ['quests', 'Misiones', 'quests'], ['shield', 'Juego sano', 'shield']];
+    const u = L.util, names = [['pay', 'Pagos', 'pay', 'Tabla de pagos'], ['odds', 'Cifras', 'odds', 'Probabilidades'], ['history', 'Historial', 'history', 'Historial y bestiario'], ['quests', 'Misiones', 'quests', 'Misiones diarias'], ['shield', 'Juego sano', 'shield', 'Juego sano: límites y descansos']];
     const util = h('div.sl-util' + (u.dir === 'col' ? '.col' : ''), { style: { left: u.x + 'px', top: u.y + 'px', ...(u.dir === 'row' ? { width: L.cab.w - 20 + 'px', justifyContent: 'space-between' } : {}) } },
-      names.map(([g, label, key]) => h('button.sl-btn', { type: 'button', title: label, onClick: () => openPanel(key), style: u.dir === 'col' ? 'width:120px;justify-content:flex-start' : 'flex:1;padding:0 4px;font-size:10px' }, h('span', { html: M.glyph(g, 18) }), label)));
+      names.map(([g, label, key, ttl]) => h('button.sl-btn', { type: 'button', title: ttl, 'aria-label': ttl, onClick: () => openPanel(key), style: u.dir === 'col' ? 'width:120px;justify-content:flex-start' : 'flex:1;padding:0 4px;font-size:10px' }, h('span', { html: M.glyph(g, 18) }), label)));
     M.stage.append(util);
     ui = { lines, per, tot, win, bal, spin, util, winVal: win.querySelector('.val'), winLab: win.querySelector('.lab'), totVal: tot.querySelector('.val') };
   }
@@ -292,18 +295,14 @@ export async function mount(root) {
     resState = { res, tease: [] };
     if (ST.anticipation && !reducedMotion()) {
       // Anticipación basada SOLO en lo ya visible (las Ruedas de los rodillos anteriores): si hay 2 o más, los siguientes giran
-      // despacio con halo. Los tiempos son fijos para cualquier resultado (no depende de lo que caiga en ese rodillo).
-      let extra = 0;
+      // despacio con halo y se detienen 1 s después del anterior. Los tiempos no dependen de lo que caiga en ese rodillo.
       for (let k = 3; k < 5; k++) {
-        if (wheelsIn(k) >= 2 && res.wheelCells.length >= 0) {
-          const base = Math.max(times[k], times[k - 1] + 0.2);
-          extra += 0; times[k] = base + 1.0 * (k === 3 || !resState.tease.includes(3) ? 1 : 1) + (k === 4 && resState.tease.includes(3) ? 0.2 : 0);
-          teaseAts[k] = times[k - 1] > times[k] - 1.3 ? times[k] - 1.45 : times[k - 1] - 0.35;
+        if (wheelsIn(k) >= 2) {
+          times[k] = Math.max(times[k], times[k - 1] + 1.0);
+          teaseAts[k] = Math.max(reels.now(), times[k - 1] - 0.4);
           resState.tease.push(k);
         }
       }
-      for (let k = 1; k < 5; k++) if (times[k] <= times[k - 1] + 0.15) times[k] = times[k - 1] + 0.3;
-      void extra;
     }
     resState.times = times;
     reels.schedule(res.stops, times, teaseAts);
@@ -433,34 +432,36 @@ export async function mount(root) {
     music.stinger?.('mitica'); sfxSafe('slotWin', { level: 'jackpot' });
     const ov = h('div.sl-bonus.jackpot', { style: { zIndex: 58 } });
     const stg = h('div.bx-stage');
-    const crest = h('div.bx-wheel', { style: { margin: '-300px 0 0 -300px', width: '600px', height: '600px' } }, img(slotSymbolSVG.raw('world') && slotSymbolSVG('world', {}), 'sl-img', 'width:100%;height:100%'));
-    crest.firstChild.src = url(slotSymbolSVG.raw('world'));
-    stg.append(crest, h('div.bx-total', h('span.t', { style: 'display:block;font:900 54px var(--font-title);letter-spacing:.12em;color:#fff;text-shadow:0 0 30px #ffd36a,0 4px 0 #5a3a08' }, 'BOTE DE LOS AMIGOS'), h('span.a', { style: 'display:block;margin-top:8px;font:900 96px var(--font-title);color:#fff3c4;text-shadow:0 0 40px #ffd36a,0 5px 0 #5a3a08' }, '0')));
+    const jfx = overlayFx(stg, 1000, 760);
+    const crest = h('div.bx-wheel', { style: { margin: '-300px 0 0 -300px', width: '600px', height: '600px', opacity: 0, transform: 'scale(.2)', transition: 'transform 1.4s cubic-bezier(.2,.9,.3,1.2), opacity .6s' } }, h('img', { src: url(slotSymbolSVG.raw('world')), alt: '' }));
+    const tot = h('div.bx-total', { style: { top: '80%' } },
+      h('span.t', { style: 'display:block;font:900 54px var(--font-title);letter-spacing:.12em;color:#fff;text-shadow:0 0 30px #ffd36a,0 4px 0 #5a3a08' }, 'BOTE DE LOS AMIGOS'),
+      h('span.a', { style: 'display:block;margin-top:8px;font:900 96px var(--font-title);color:#fff3c4;text-shadow:0 0 40px #ffd36a,0 5px 0 #5a3a08' }, '0'));
+    stg.append(crest, tot);
     ov.append(stg);
     document.body.append(ov);
     fitOverlay(ov, stg, 1000, 760);
     requestAnimationFrame(() => ov.classList.add('on'));
-    const num = stg.querySelector('.bx-total .a');
-    crest.style.opacity = 1; crest.style.transform = 'scale(1)'; crest.style.transition = 'transform 1.2s cubic-bezier(.2,.9,.3,1.2), opacity .6s';
-    crest.style.transform = 'scale(.2)'; await sleep(30); crest.style.transform = 'scale(1)';
-    stg.querySelector('.bx-total').classList.add('on'); stg.querySelector('.bx-total').style.top = '78%';
-    M.flash.classList.add('go');
-    fxBig(true);
+    await sleep(60);
+    crest.style.opacity = 1; crest.style.transform = 'scale(1)';
+    tot.classList.add('on');
+    jfx.fountain(200, 700, 90, { span: 3.4, power: 1.2 }); jfx.fountain(800, 700, 90, { span: 3.4, power: 1.2 }); jfx.fountain(500, 720, 140, { span: 4.4, power: 1.3 });
+    jfx.rain(220, { span: 5, x0: 20, x1: 980 }); jfx.stars(120);
+    M.flash.classList.add('go'); shake('l');
     await sleep(900);
-    await countTo(num, 0, amount, 5200, (k) => sfxSafe('slotTick', { k }));
-    const btn = h('button.bx-btn.bx-end', { type: 'button', style: 'bottom:-40px' }, 'Continuar');
+    await countTo(tot.querySelector('.a'), 0, amount, 5200, (k) => sfxSafe('slotTick', { k }));
+    const btn = h('button.bx-btn.bx-end', { type: 'button', style: 'bottom:-30px;z-index:7' }, 'Continuar');
     stg.append(btn);
     await new Promise((r) => { btn.addEventListener('click', r); skipFn = r; later(r, 14000); });
-    ov.classList.remove('on'); await sleep(500); ov.remove();
+    ov.classList.remove('on'); await sleep(500); jfx.destroy(); ov.remove();
     ST.shownBal += amount; paintBet(); M.jp.classList.remove('hit'); setBulbs('idle');
     ST.pool = Math.max(ST.pool - amount, cfg.jackpot.seed); pollJackpot();
   }
-  function fitOverlay(ov, stg, w, hgt) { const f = () => { const s = Math.min(window.innerWidth / w, window.innerHeight / hgt, 1.5); stg.style.transform = `scale(${s})`; }; f(); const ro = () => f(); window.addEventListener('resize', ro); ov._ro = ro; ov.addEventListener('remove', () => window.removeEventListener('resize', ro)); }
-  function fxBig() {
-    const fyy = L.cab.y + L.win.y + L.win.h;
-    fx.fountain(L.cab.x + 120, fyy, 80, { span: 3, power: 1.2 }); fx.fountain(L.cab.x + L.cab.w - 120, fyy, 80, { span: 3, power: 1.2 }); fx.fountain(L.W / 2, fyy, 120, { span: 4, power: 1.3 });
-    fx.rain(260, { span: 5 }); fx.stars(120);
-    shake('l');
+  function fitOverlay(ov, stg, w, hgt) {
+    const f = () => { const sc = Math.min(window.innerWidth / w, window.innerHeight / hgt, 1.5); stg.style.transform = `scale(${sc})`; };
+    f(); window.addEventListener('resize', f);
+    const mo = new MutationObserver(() => { if (!ov.isConnected) { window.removeEventListener('resize', f); mo.disconnect(); } });
+    mo.observe(document.body, { childList: true });
   }
 
   /* ───────── Tirada del Destino ───────── */
@@ -515,10 +516,14 @@ export async function mount(root) {
   async function openPanel(kind) {
     const P = await import('../slots/panels.js');
     ST.modal++;
-    const ctx = { cfg, ST, A, S, lineGlyph: null, M, bet, onAnticipation: (v) => { ST.anticipation = v; lsSet('anticipation', v); }, refresh: async () => { try { const s = await A.slots(); ST.missions = s.missions; ST.limits = s.limits; ST.stats = s.stats; } catch { /* */ } }, claim: async (id) => { const r = await A.slotClaim(id); ST.balance = r.balance; ST.shownBal = r.balance; store.setBalance?.(r.balance); fitBet(); paintBet(); sfxSafe('slotWin', { level: 'small' }); return r; }, state: () => ST, syms };
-    const modal = await P.openPanel(kind, ctx);
-    modal?.onClose?.(() => { ST.modal = Math.max(0, ST.modal - 1); });
-    if (!modal) ST.modal = Math.max(0, ST.modal - 1);
+    ST.bet = bet;
+    const ctx = {
+      cfg, A, M, syms, state: () => ST, onClose: () => { ST.modal = Math.max(0, ST.modal - 1); },
+      onAnticipation: (v) => { ST.anticipation = v; lsSet('anticipation', v); },
+      refresh: async () => { try { const s = await A.slots(); ST.missions = s.missions; ST.limits = s.limits; ST.stats = s.stats; } catch { /* sin red */ } },
+      claim: async (id) => { const r = await A.slotClaim(id); ST.balance = r.balance; ST.shownBal = r.balance; store.setBalance?.(r.balance); fitBet(); paintBet(); sfxSafe('slotWin', { level: 'small' }); return r; },
+    };
+    try { await P.openPanel(kind, ctx); } catch (e) { ST.modal = Math.max(0, ST.modal - 1); toastError(e); }
   }
 
   /* ───────── teclado y paralaje ───────── */
@@ -545,6 +550,7 @@ export async function mount(root) {
   let rsz = 0, lastKey = L.key;
   const onResize = () => { cancelAnimationFrame(rsz); rsz = requestAnimationFrame(() => { const nl = pickLayout(); if (nl.key !== lastKey && !ST.busy && !ST.bonusOpen) { lastKey = nl.key; build(); } else { fitStage(); reels.resize(ratio); fx.resize(ratio); } }); };
   window.addEventListener('resize', onResize);
+  const ro = new ResizeObserver(onResize); ro.observe(view);
   fx.resize(ratio);
   setLeaveGuard(null);
   setBulbs('idle');
@@ -559,7 +565,7 @@ export async function mount(root) {
     for (const t of timers) clearTimeout(t);
     offs.forEach((f) => { try { f?.(); } catch { /* */ } });
     document.removeEventListener('keydown', onKey);
-    window.removeEventListener('resize', onResize);
+    window.removeEventListener('resize', onResize); ro.disconnect();
     reels?.destroy(); fx?.destroy();
     document.querySelectorAll('.sl-bonus, .sl-rest').forEach((n) => n.remove());
     store.setBalance?.(ST.balance);

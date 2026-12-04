@@ -51,8 +51,8 @@ export function createReels({ canvas, over, cellW, cellH, gap, symSize, imgs, on
     shade = document.createElement('canvas'); shade.width = Math.round(cellW * ratio); shade.height = Math.round(H * ratio);
     const s = shade.getContext('2d');
     const g = s.createLinearGradient(0, 0, 0, shade.height);
-    g.addColorStop(0, 'rgba(6,3,12,.86)'); g.addColorStop(0.17, 'rgba(6,3,12,.42)'); g.addColorStop(0.34, 'rgba(6,3,12,.05)');
-    g.addColorStop(0.5, 'rgba(255,240,200,.0)'); g.addColorStop(0.66, 'rgba(6,3,12,.05)'); g.addColorStop(0.83, 'rgba(6,3,12,.42)'); g.addColorStop(1, 'rgba(6,3,12,.88)');
+    g.addColorStop(0, 'rgba(6,3,12,.8)'); g.addColorStop(0.1, 'rgba(6,3,12,.42)'); g.addColorStop(0.22, 'rgba(6,3,12,.12)'); g.addColorStop(0.34, 'rgba(6,3,12,.02)');
+    g.addColorStop(0.5, 'rgba(255,240,200,.0)'); g.addColorStop(0.66, 'rgba(6,3,12,.02)'); g.addColorStop(0.78, 'rgba(6,3,12,.12)'); g.addColorStop(0.9, 'rgba(6,3,12,.42)'); g.addColorStop(1, 'rgba(6,3,12,.82)');
     s.fillStyle = g; s.fillRect(0, 0, shade.width, shade.height);
     // brillo especular vertical en el cilindro
     const sp = s.createLinearGradient(0, 0, shade.width, 0);
