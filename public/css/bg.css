@@ -40,3 +40,20 @@ body.tbc-bg-on .view-login, body.tbc-bg-on .view-full { background: transparent;
 .tbc-flash { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; mix-blend-mode: screen; }
 @keyframes tbc-spin { to { transform: rotate(360deg); } }
 @keyframes tbc-drift { from { transform: translate3d(-6%, -3%, 0) rotate(-8deg) scale(1.05); } to { transform: translate3d(6%, 4%, 0) rotate(10deg) scale(1.2); } }
+
+/* El fondo místico también dentro de los juegos: tapete y barras translúcidos para que se vea el remolino. */
+body.tbc-bg-on .tbl-felt {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, .014) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(-45deg, rgba(0, 0, 0, .1) 0 1px, transparent 1px 5px),
+    radial-gradient(ellipse at 50% 40%, rgba(84, 18, 42, .62) 0%, rgba(52, 9, 26, .6) 38%, rgba(26, 5, 13, .7) 68%, rgba(11, 3, 6, .82) 100%);
+}
+body.tbc-bg-on .tbl-holdem .tbl-felt {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, .014) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(-45deg, rgba(0, 0, 0, .1) 0 1px, transparent 1px 5px),
+    radial-gradient(ellipse at 50% 40%, rgba(16, 52, 52, .58) 0%, rgba(10, 34, 36, .58) 38%, rgba(6, 18, 20, .7) 68%, rgba(3, 8, 9, .82) 100%);
+}
+body.tbc-bg-on .tbl-top { background: linear-gradient(rgba(14, 7, 9, .78), rgba(8, 4, 6, .55)); }
+body.tbc-bg-on .tbl-side { background: linear-gradient(rgba(12, 7, 9, .86), rgba(7, 4, 5, .8)); }
+body.tbc-bg-on .tbl-dock { background: linear-gradient(transparent, rgba(6, 3, 5, .55) 45%, rgba(6, 3, 5, .75)); }
