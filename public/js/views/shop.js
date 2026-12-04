@@ -4,7 +4,8 @@ import { store } from '../store.js';
 import { packImg } from '../assets.js';
 import { whenVisible } from '../lazy.js';
 import { playOpening, forceCloseOpening } from '../opening.js';
-import { h, fromHTML, tilt, gyroTilt, toast, toastError, loading, errorState, fmt, obolos } from '../ui.js';
+import { confirmBuyPack } from '../quickopen.js';
+import { h, fromHTML, tilt, gyroTilt, toast, toastError, loading, errorState, fmt, obolos, openModal } from '../ui.js';
 import { icon, coin } from '../icons.js';
 import { packRig } from '../tiltrig.js';
 import { loadDecks, DECKS, DEFAULT_DECK, DECK_BOX_EXOTIC_ODDS, equippedDeck, equipDeck, normDeck, pct } from '../decks.js';
@@ -227,10 +228,11 @@ export async function mount(root, { query = {} } = {}) {
   cleanups.push(store.subscribe(() => { if (rendered) { paintButtons(); refreshDecks(); const w = host.querySelector('.shop-wallet'); if (w) w.replaceChildren(h('span.dim', 'Tienes'), obolos(store.user?.balance ?? 0, { size: 24 })); } }));
 
   let buying = false;
-  async function buy(p) {
+  async function buy(p, confirmed = false) {
     if (buying) return;
     if ((store.user?.balance ?? 0) < p.price) { toast(`Te faltan ${fmt(p.price - (store.user?.balance ?? 0))} Óbolos para este sobre.`, 'warn'); return; }
     buying = true;
+    if (!confirmed && !(await confirmBuyPack(p, store.user?.balance ?? 0, openModal))) { buying = false; return; }
     const entry = buyBtns.get(p.id);
     entry?.btn.classList.add('is-busy');
     let again = false;
@@ -247,7 +249,7 @@ export async function mount(root, { query = {} } = {}) {
       buying = false;
       if (rendered) paintButtons();
     }
-    if (again && rendered) setTimeout(() => buy(p), 80);
+    if (again && rendered) setTimeout(() => buy(p, true), 80);
   }
 
   load();
