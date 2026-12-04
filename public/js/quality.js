@@ -22,7 +22,7 @@ export const MODES = ['auto', ...LEVELS];
 export const LABELS = { auto: 'Automática', high: 'Alta', mid: 'Media', low: 'Baja' };
 
 export const FX = {
-  high: { tilt: true, float: true, solids3d: true, bg: 'gl', bgScale: 1, bgFps: 60, particles: 1, coins: 1, ambient: 1, flip3d: true, glow: true, blend: true },
+  high: { tilt: true, float: true, solids3d: true, bg: 'gl', bgScale: 0.7, bgFps: 30, particles: 1, coins: 1, ambient: 1, flip3d: true, glow: true, blend: true },
   mid:  { tilt: false, float: true, solids3d: true, bg: 'gl', bgScale: 0.6, bgFps: 30, particles: 0.4, coins: 0.5, ambient: 0.4, flip3d: true, glow: true, blend: false },
   low:  { tilt: false, float: false, solids3d: false, bg: 'static', bgScale: 0, bgFps: 0, particles: 0, coins: 0.2, ambient: 0, flip3d: false, glow: false, blend: false },
 };
