@@ -3,7 +3,7 @@
    - Red primero (con tiempo límite) y caché de reserva para HTML/JS/CSS: nunca mezcla versiones viejas con nuevas
      y aun así arranca si la red va lenta o no hay.
    - Caché primero para fuentes y para los iconos. Nunca toca /api, /ws, POST ni otros orígenes (Supabase, etc.). */
-const VERSION = 'tbc-shell-v1';
+const VERSION = 'tbc-shell-v2';
 const SHELL = VERSION + '-shell';
 const ASSETS = VERSION + '-assets';
 const ROOT = new URL('./', self.location).href;
@@ -40,7 +40,8 @@ const withTimeout = (p, ms) => new Promise((res, rej) => { const t = setTimeout(
 async function networkFirst(req, { fallbackUrl } = {}) {
   const cache = await caches.open(SHELL);
   try {
-    const res = await withTimeout(fetch(req), NET_TIMEOUT);
+    // cache:'no-cache' → siempre revalida con el servidor (ETag/304): nada de versiones viejas tras publicar.
+    const res = await withTimeout(fetch(req.mode === 'navigate' ? req : new Request(req, { cache: 'no-cache' })), NET_TIMEOUT);
     if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});
     return res;
   } catch {
