@@ -21,7 +21,6 @@ let tipEl = null, cur = null, showT = 0, hideT = 0, lib = null, cssP = null;
 let gen = 0, pendingEl = null, watchT = 0; // gen: invalida aperturas asíncronas; pendingEl: carta con apertura en espera
 let swallowNext = false, lpTimer = 0, lpStart = null, lastLP = 0;
 let levels = null, levelsAt = 0, levelsBusy = false;
-let shadow = null; // zona que ocupaba la ficha: mientras el ratón siga dentro, no se abre otra (para no tapar cartas)
 const inRect = (r, x, y) => !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 // Móvil táctil: la ficha fijada es una hoja inferior (CSS .xtip.sheet) con las acciones del menú contextual (mismo MQ que css/mobile-shop.css)
@@ -57,8 +56,9 @@ function cardLike(box, svgBox) {
 export function findAnchor(t) {
   if (!(t instanceof Element)) return null;
   if (t.closest('.xtip,.xa,[data-notip],.tbl-fx,.cast,.op-cards .dim,.oc:not(.flipped),.cz-card:not(.revealed)')) return null; // nada de spoilers en cartas sin revelar
-  const q = t.closest('[data-arcana]');
-  if (q && IDS.has(q.dataset.arcana)) return { el: q, id: q.dataset.arcana, rectEl: q };
+  const q = t.closest('[data-arcana],.ctile[data-arc]');
+  const qid = q && (q.dataset.arcana || q.dataset.arc);
+  if (q && IDS.has(qid)) return { el: q, id: qid, rectEl: q };
   let el = t.closest('svg[role="img"][aria-label]') || t; // las escenas del arte anidan muchos <g>
   for (let d = 0; el && el !== document.body && d < 8; d++, el = el.parentElement) {
     let svg = el.matches?.('svg[role="img"][aria-label]') ? el : el.querySelector?.('svg[role="img"][aria-label]');
@@ -287,12 +287,6 @@ export function installTooltips() {
     if (!fine(e)) return;
     const t = e.target;
     if (t instanceof Element && t.closest('.xtip')) { if (cur?.pinned) clearTimeout(hideT); return; }
-    // Si el ratón entra en la zona de la ficha sin estar en su carta, se quita y no se abre la de la carta de debajo.
-    if (cur && !cur.pinned && tipEl?.classList.contains('on') && !cur.el.contains(t)) {
-      const r = tipEl.getBoundingClientRect();
-      if (inRect(r, e.clientX, e.clientY)) { shadow = r; cancelShow(); hide(); return; }
-    }
-    if (shadow) { if (inRect(shadow, e.clientX, e.clientY)) { cancelShow(); return; } shadow = null; }
     const a = findAnchor(t);
     if (!a) { cancelShow(); if (cur && !cur.pinned) scheduleHide(); return; }
     if (cur && cur.el === a.el) { clearTimeout(hideT); return; }
@@ -301,7 +295,20 @@ export function installTooltips() {
     scheduleShow(a);
   }, true);
 
-  document.addEventListener('pointermove', (e) => { if (shadow && !inRect(shadow, e.clientX, e.clientY)) { shadow = null; const a = findAnchor(e.target); if (a) scheduleShow(a); } }, { capture: true, passive: true });
+  // Comprobación geométrica en cada movimiento: si el ratón ya no está dentro de la carta de la ficha (aunque la ficha la tape
+  // o tape otra carta), la ficha se quita al momento y, si debajo hay otra carta, se abre la suya tras la espera normal.
+  let mvRaf = 0, mv = null;
+  const checkMove = () => {
+    mvRaf = 0;
+    if (!mv || !cur || cur.pinned || cur.src !== 'mouse') return;
+    const { x, y } = mv;
+    if (inRect(cur.el.getBoundingClientRect(), x, y)) return;
+    hide();
+    const under = document.elementFromPoint(x, y);
+    const a = under && !under.closest('.xtip') ? findAnchor(under) : null;
+    if (a) scheduleShow(a);
+  };
+  document.addEventListener('pointermove', (e) => { if (!fine(e)) return; mv = { x: e.clientX, y: e.clientY }; if (!mvRaf) mvRaf = requestAnimationFrame(checkMove); }, { capture: true, passive: true });
 
   // Salir de la carta: cancela la apertura pendiente y programa el cierre (salvo que el puntero pase a la ficha o a otra parte de la carta).
   document.addEventListener('pointerout', (e) => {
