@@ -3,7 +3,7 @@
 import { ARCANA, BY_ID, MAX_PER_HAND, arcanaParam, arcanaRest, omenText } from '../arcana.js';
 import { newDeck, bjTotal, bjCardValue, cardStr, normReveal } from './cards.js';
 import { mulberry32, shuffle } from './rng.js';
-import { basicBlackjack, personality } from './bots.js';
+import { basicBlackjack, botMayInvoke, personality } from './bots.js';
 
 export const MODE = 'blackjack';
 const DECKS = 2;
@@ -56,6 +56,7 @@ function makePlayer(p) {
     avatarUrl: p.avatarUrl || null,
     chips: Math.max(0, Math.floor(p.chips || 0)),
     bot: !!p.bot,
+    since: 0,
     arcana: (p.arcana || []).slice(0, 3).map((a) => ({ id: a.id, level: clampLevel(a.level) })).filter((a) => BY_ID[a.id]),
     rest: {},
     used: [],
@@ -655,6 +656,7 @@ function invoke(S, p, action, rng, E) {
     target = 'dealer';
   } else if (!fx.ok({ S, p, n, L })) return 'Ese arcano no puede usarse ahora.';
   p.used.push(slot.id);
+  if (p.bot) S.botInvoked = (S.botInvoked | 0) + 1;
   p.rest[slot.id] = arcanaRest(slot.level);
   const a = BY_ID[slot.id];
   const tname = target === 'dealer' ? 'la banca' : q ? nm(q) : null;
@@ -698,6 +700,7 @@ export function addPlayer(state, p) {
   const S = clone(state);
   if (byId(S, p.id)) return S;
   const np = makePlayer(p);
+  np.since = S.handNo;
   np.out = !(S.phase === 'betting' || S.phase === 'settle');
   S.players.push(np);
   return S;
@@ -725,6 +728,7 @@ export function startHand(state, rng) {
   const { events, E } = emitter(S);
   if (S.phase === 'betting' || S.phase === 'playing' || S.phase === 'dealer') return { state, events: [], error: 'La mano anterior no ha terminado.' };
   S.handNo++;
+  S.botInvoked = 0;
   S.mods = defaultMods();
   const omenId = S.config.omen ? ARCANA[Math.floor(rng() * ARCANA.length)].id : null;
   S.omen = omenId ? { id: omenId } : null;
@@ -1131,20 +1135,21 @@ export function botAction(state, playerId, rng) {
   const upC = S.dealer.cards[0];
   const up = upC ? (upC.r === 'A' ? 11 : bjCardValue(upC.r, S.mods.faceVal)) : 10;
 
-  // Arcanos: a veces.
-  const avail = lg.arcana.filter((a) => a.upright || a.reversed);
-  if (avail.length && r() < 0.4) {
-    const a = avail[Math.floor(r() * avail.length)];
-    const useUp = a.upright && botWants(S, p, a.id, 'upright', cur.total, cur.soft, up) && (!a.reversed || r() < 0.6);
-    if (useUp) {
+  // Arcanos: como mucho un bot por mano en la mesa, ~20 % por bot y solo si el efecto sirve ahora.
+  if (botMayInvoke(S, p)) {
+    const avail = lg.arcana.filter((a) => a.upright || a.reversed);
+    const ups = avail.filter((a) => a.upright && botWants(S, p, a.id, 'upright', cur.total, cur.soft, up));
+    if (ups.length) {
+      const a = ups[Math.floor(r() * ups.length)];
       const act = { type: 'arcana', id: a.id, orientation: 'upright' };
       if (a.uprightTargets.length) act.target = a.uprightTargets[Math.floor(r() * a.uprightTargets.length)];
       return act;
     }
-    if (a.reversed && r() < 0.5) {
-      const act = { type: 'arcana', id: a.id, orientation: 'reversed' };
-      if (a.targets.length) act.target = a.targets[Math.floor(r() * a.targets.length)];
-      return act;
+    // Invertido (contra rival/banca): solo con mano hecha y objetivo válido.
+    const revs = cur.total >= 17 ? avail.filter((a) => a.reversed && a.targets.length) : [];
+    if (revs.length && r() < 0.5) {
+      const a = revs[Math.floor(r() * revs.length)];
+      return { type: 'arcana', id: a.id, orientation: 'reversed', target: a.targets[Math.floor(r() * a.targets.length)] };
     }
   }
 

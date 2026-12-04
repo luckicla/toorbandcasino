@@ -108,7 +108,7 @@ export function mountMobile(t) {
       else { setTirada(false); setRaise(true); }
     };
     t.row.append(trig);
-    const sl = t.raiseGrp.querySelector('.sl');
+    const sl = t.raiseGrp.querySelector('.tbl-sl');
     const [mi, pl] = stepper(() => t.raise, (v) => t.setRaise(v), () => t.step());
     sl.insertBefore(mi, t.slider); sl.append(pl);
     t.bAll.addEventListener('click', () => setRaise(false));
@@ -117,7 +117,7 @@ export function mountMobile(t) {
     const rc = t.renderControls.bind(t);
     t.renderControls = (v) => { rc(v); if (t.bRaise.disabled) setRaise(false); syncTrig(); };
   } else if (t.betGrp && t.mode === 'blackjack') {
-    const sl = t.betGrp.querySelector('.sl');
+    const sl = t.betGrp.querySelector('.tbl-sl');
     const [mi, pl] = stepper(() => t.bet, (v) => t.setBet(v), () => Math.max(1, Math.round(t.rng.min / 2)));
     sl.insertBefore(mi, t.slider); sl.append(pl);
   }

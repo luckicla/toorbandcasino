@@ -2,6 +2,7 @@
 // con efectos según su rareza (el mítico oscurece la sala). Escena propia: no depende de opening.js.
 // playCosmeticOpening(pack, items, {onEquip}) → Promise<{again:boolean}>. items: [{kind:'cosmetic', id, isNew, dupe?, dust?}]
 import { h, sleep, reducedMotion, fmt } from './ui.js';
+import { quality } from './quality.js';
 import { cosmeticThumb } from './cosmeticsui.js';
 import { loadCosmeticsArt, cosmeticById, KIND_NAMES, RARITY_NAMES, COSMETIC_DUPE_DUST, packSVG, packRawSVG, svgUrl } from './cosmeticsart.js';
 
@@ -9,6 +10,18 @@ const RC = { comun: '#cfd6de', raro: '#4a90d9', epico: '#a45be0', mitico: '#f0bd
 const SPARK = { comun: ['#ffffff', '#cfd6de', '#e6ecf5'], raro: ['#bfe0ff', '#4a90d9', '#ffffff'], epico: ['#e2c4ff', '#a45be0', '#ffffff', '#7a3dc2'], mitico: ['#fff3cf', '#f0bd45', '#ffe08a', '#ffffff', '#ff9a4a'] };
 const ORDER = { comun: 0, raro: 1, epico: 2, mitico: 3 };
 let current = null;
+
+/* ── sonido: mismo sistema que opening.js (música atenuada + stingers por rareza) y los cristales de audio/sfx.js. Todo falla en silencio. ── */
+let musicRef = (typeof window !== 'undefined' && (window.music || window.toorbandMusic)) || null;
+let sfxRef = null;
+if (typeof window !== 'undefined') {
+  if (!musicRef) import('./audio/music.js').then((m) => { musicRef = m.music || m.default || null; }).catch(() => { /* sin música */ });
+  import('./audio/sfx.js').then((m) => { sfxRef = m.sfx || m.default || null; }).catch(() => { /* sin efectos */ });
+}
+const mus = () => (typeof window !== 'undefined' && (window.music || window.toorbandMusic)) || musicRef;
+const sting = (name, opts) => { try { const m = mus(); if (m && typeof m.stinger === 'function') m.stinger(name, opts); } catch { /* ignore */ } };
+const drown = (on) => { try { const m = mus(); if (m && typeof m.drown === 'function') m.drown(on); } catch { /* ignore */ } };
+const snd = (name, opts) => { try { sfxRef?.play(name, opts); } catch { /* ignore */ } };
 
 export function forceCloseCosmeticOpening() { current?.(); }
 
@@ -34,6 +47,8 @@ function scene(pack, items, onEquip, resolve) {
     return a.finished.catch(() => {});
   };
   const wait = (ms) => (skipped || reduce ? Promise.resolve() : sleep(ms));
+  const dly = (s) => (skipped || reduce ? 0 : s);   // retardo de sonido: con la animación saltada suena todo de golpe
+  drown(true);                                       // la música baja mientras dura la apertura
   let kick = () => {};
   const skip = () => { skipped = true; kick(); for (const a of [...active]) { try { a.finish(); } catch { /* ya terminada */ } } };
 
@@ -66,6 +81,7 @@ function scene(pack, items, onEquip, resolve) {
   const centerOf = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
   function burst(cx, cy, n, colors, power = 1, o = {}) {
     if (reduce) return;
+    n = Math.round(n * quality.fx.particles);   // calidad: Alta todas · Media ~40 % · Baja ninguna (son nodos DOM animados)
     for (let k = 0; k < n; k++) {
       const s = (3 + Math.random() * 6) * Math.min(1.6, power), col = colors[k % colors.length];
       const el = h('i.cso-spark' + (Math.random() < 0.4 ? '.star' : ''), { style: { width: s + 'px', height: s + 'px', background: col, left: cx + 'px', top: cy + 'px', boxShadow: `0 0 ${s * 2}px ${col}` } });
@@ -115,8 +131,9 @@ function scene(pack, items, onEquip, resolve) {
       for (let s = 0; s < 4; s++) { const aa = a + (Math.random() - 0.5) * 0.7; x += Math.cos(aa) * len / 4; y += Math.sin(aa) * len / 4 * 1.4; d += `L${x.toFixed(1)},${y.toFixed(1)}`; }
       lines.push(d);
     }
+    snd('tension', { gain: 0.9 });
     cracks.innerHTML = lines.map((d) => `<path d="${d}" fill="none" stroke="#fff" stroke-width=".9" stroke-linecap="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/>`).join('');
-    cracks.querySelectorAll('path').forEach((p, k) => A(p, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 420, delay: k * 40, easing: 'ease-out' }));
+    cracks.querySelectorAll('path').forEach((p, k) => { snd('grieta', { i: k, delay: dly(k * 0.04), gain: 0.65 + k * 0.06 }); A(p, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 420, delay: k * 40, easing: 'ease-out' }); });
   }
 
   /* ── cartas ── */
@@ -135,7 +152,7 @@ function scene(pack, items, onEquip, resolve) {
     const back = h('div.cso-back', h('i.cso-back-orn'), h('i.cso-back-eye'));
     const flip = h('div.cso-flip', back, front);
     const el = h('div.cso-card.r-' + rar, { tabindex: '-1', role: 'button', 'aria-label': 'Revelar reflejo ' + (i + 1), style: { '--i': i } }, flip, h('i.cso-card-shadow'));
-    const card = { it, el, flip, front, equipBtn, revealed: false };
+    const card = { it, el, flip, back, front, equipBtn, revealed: false };
     const act = () => reveal(card);
     el.addEventListener('click', act);
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
@@ -149,6 +166,13 @@ function scene(pack, items, onEquip, resolve) {
     card.el.classList.add('revealed'); card.el.tabIndex = -1;
     const rar = card.it.c.rarity, [cx, cy] = centerOf(card.el);
     card.el.classList.add('pulling');
+    // sonido por rareza: el stinger cae justo cuando estalla el efecto (común→mítico), con el tintineo de cristal debajo
+    const R = ORDER[rar];
+    if (rar === 'mitico') sting('mitica');                       // sube 1,5 s y golpea con el canto de la carta
+    else if (rar === 'epico') sting('epica', { delay: dly(0.4) });
+    else if (rar === 'raro') sting('rara', { delay: dly(0.5) });
+    else sting('comun', { delay: dly(0.3) });
+    snd('reflejo', { r: R, delay: dly(rar === 'mitico' ? 1.46 : rar === 'epico' ? 0.88 : rar === 'raro' ? 0.6 : 0.36), gain: 0.8 + R * 0.12 });
     if (rar === 'mitico') {
       overlay.classList.add('mythic');
       await Promise.all([A(veil, [{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' }), shake(card.el, 5, 700)]);
@@ -157,7 +181,10 @@ function scene(pack, items, onEquip, resolve) {
     else if (rar === 'raro') { await wait(240); }
     card.el.classList.remove('pulling');
     const front = card.front;
-    const done = A(card.flip, [{ transform: 'rotateY(0deg) scale(1)' }, { transform: 'rotateY(90deg) scale(1.12)', offset: 0.5 }, { transform: 'rotateY(180deg) scale(1)' }], { duration: rar === 'mitico' ? 1100 : 760, easing: 'cubic-bezier(.3,.8,.3,1)' });
+    // Baja calidad: sin giro 3D, fundido entre el dorso y la cara (el CSS quita la perspectiva; ver css/quality.css)
+    const done = quality.fx.flip3d
+      ? A(card.flip, [{ transform: 'rotateY(0deg) scale(1)' }, { transform: 'rotateY(90deg) scale(1.12)', offset: 0.5 }, { transform: 'rotateY(180deg) scale(1)' }], { duration: rar === 'mitico' ? 1100 : 760, easing: 'cubic-bezier(.3,.8,.3,1)' })
+      : Promise.all([A(card.back, [{ opacity: 1 }, { opacity: 0 }], { duration: 520, easing: 'ease-out' }), A(front, [{ opacity: 0 }, { opacity: 1 }], { duration: 520, easing: 'ease-out' })]);
     await wait(rar === 'mitico' ? 520 : 360);
     const col = RC[rar];
     if (rar === 'comun') { burst(cx, cy, 14, SPARK.comun, 0.8); }
@@ -198,6 +225,7 @@ function scene(pack, items, onEquip, resolve) {
   function close(result) {
     if (closed) return; closed = true;
     document.removeEventListener('keydown', onKey);
+    drown(false);                                           // la música vuelve al cerrar
     for (const a of [...active]) { try { a.cancel(); } catch { /* ya cancelada */ } }
     overlay.classList.remove('in'); overlay.classList.add('out');
     document.body.classList.remove("pk-open"); setTimeout(() => overlay.remove(), 320);
@@ -223,7 +251,7 @@ function scene(pack, items, onEquip, resolve) {
     shake(packEl, 3, 520); await wait(380);
     shake(packEl, 7, 600); A(glow, [{ opacity: 0.55 }, { opacity: 1 }], { duration: 640, easing: 'ease-in', fill: 'forwards' }); await wait(560);
     const [cx, cy] = centerOf(packEl);
-    shatter(); flashOn(0.95, 900); ring(cx, cy, '#d9c9ff', 520, 1000);
+    snd('estallido'); shatter(); flashOn(0.95, 900); ring(cx, cy, '#d9c9ff', 520, 1000);
     packWrap.style.visibility = 'hidden';
     shake(overlay, 8, 520);
     await wait(520);

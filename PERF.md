@@ -203,3 +203,48 @@ Arcano a 300 px nativos: 0,07 % de píxeles con diferencia >32/255; a 160 px: 2,
 ## F2.6 Verificación
 - `node --test`: **204 de 204 pasan** (suite completa, incluye `splitSvgText`).
 - Build de Pages (public/ + shared/ montados como `_site` y servidos bajo `/toorbandcasino/`): carga el login con las 29 `modulepreload` sin ningún 404 de módulos; los únicos fallos son `/api/me` (no hay backend en un servidor estático) y Google Fonts (sin salida por el proxy). Captura `/home/claude/shots/perf2-pages-login.png`. Además todas las mediciones se hicieron contra el servidor Node.
+
+# Fase 3 — Hover de sobres/cajas y sistema de calidad (Alta / Media / Baja / Auto)
+
+## F3.0 Cómo se midió y límites
+Python Playwright + CDP, CPU 6×, `PORT=4302 DATA_DIR=/tmp/q1 node server/index.js`, fondo WebGL off salvo donde se indica. 30 `PointerEvent` sintéticos en círculo (1 por rAF) sobre un sobre de la Tienda o una caja de baraja; métricas: fps, CPU de hilo y de GPU-process por evento (`Performance.getMetrics` / `cpuTime`), nº de Paint y RasterTask por traza, capas (`LayerTree`), nodos, long tasks. Scripts en `/home/claude/perf3/` (`hover.py`, `syn.js`, `final*.sh`). **El entorno no tiene GPU (render por software)**: los fps absolutos no son los de un portátil real, solo valen las razones y los contadores (repintados, capas, nodos). Estado antes = `git archive HEAD` en `/tmp/tbc-before`. La máquina estaba compartida con otros agentes: se repitió cada caso (r1/r2).
+
+## F3.1 Diagnóstico del hover
+Cada `pointermove` escribía `--rx --ry --mx --my --gx --gy --dist` en el sobre; todo lo que lee `var()` de esas propiedades (máscara `mask: var(--pack-mask)`, capas con `filter`, brillo con `mix-blend-mode`) se **re-pintaba entero por evento** (≈160 Paint por cada 20 eventos en el sobre; 213 en cajas). Además el `drop-shadow` sobre la cara animada y una transición de opacidad reiniciada en cada evento forzaban más pintado.
+
+## F3.2 Arreglo (Alta, mismo aspecto)
+- `public/js/tiltrig.js` (`packRig`, `boxRig`): escribe **solo `transform`/`opacity` inline** en cara, brillo, holo y banda; sin variables CSS en el ancestro.
+- Brillo/holo/banda = hijo `<i>` con el degradado ya pintado que se mueve con `translate3d` (pintado una vez); `isolation:isolate` para el blend; sombra = silueta estática difuminada (`.pack3d-dshadow`) en vez de `filter` sobre la cara; capas con `color-mix` por `--k`; `will-change` solo con `.is-tilting`; sin transición mientras se inclina.
+- `ui.js tilt()`: rect cacheado al entrar, un rAF, salta valores sin cambio, invalida con scroll/resize; solo activo si `quality.fx.tilt`.
+- `deckui.js boxArtEl()`: Alta = SVG en línea; Media/Baja = un único `<img>` blob (en Baja sin `<style>`, exóticas estáticas).
+
+## F3.3 Sistema de calidad (`public/js/quality.js`, `public/css/quality.css`, `test/quality.test.js`)
+- Niveles `q-high`/`q-mid`/`q-low` en `<html>`; API `quality.level/mode/fx/set()/onChange()`, evento `tbc:quality`; `localStorage tbc.quality`.
+- **Auto** (por defecto): pista de hardware (`hardwareConcurrency`, `deviceMemory`, `prefers-reduced-motion`), último nivel medido (7 días) y monitor de fps por rAF (ventanas de 2 s, 2 malas seguidas): solo baja dentro de la sesión (alta→media <42 fps, media→baja <28 fps).
+- Selector «Calidad gráfica» en el panel de sonido (se monta con MutationObserver, sin tocar `audio/ui.js`) y en el Perfil.
+- **Alta** = como antes. **Media**: WebGL a 0,6× y 30 fps, partículas ×0,4, monedas ×0,5, ambiente ×0,4, sin tilt continuo (pose de hover estática), sin `backdrop-filter`, arte en `<img>`. **Baja**: sin WebGL (degradado estático `.tbc-static`), sin partículas, sin ambiente animado, sin auras/brillos infinitos, sin 3D (sobres y cajas planos; giros de cartas y aperturas como fundidos), arte siempre imagen; sigue 100 % jugable.
+- Aplicado en: fondo (`bg/index.js`), ambiente (`app.js`), Tienda/sobres/cajas (`shop.js`, `shopcosmetics.js`, `deckui.js`), aperturas (`openfx.js`, `opening`, `boxopening.js`, `cosmeticopening.js`), mesa (solo reglas CSS `.q-low`/`.q-mid` en `quality.css`, sin tocar `public/js/table/*`), ruleta y tragaperras (`fx.js`).
+
+## F3.4 Resultados (CPU 6×, fondo off, hover circular, 30 eventos)
+| Caso | fps | CPU hilo ms/ev | CPU GPU-proc ms/ev | Paint/ev | Raster ms/ev | Capas | Long tasks |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Antes, sobre | 7,8 / 8,7 | 175 / 149 | 253 / 213 | 5,8 | 100–116 | 183 | 45 / 40 |
+| **Alta**, sobre | 13,0 / 16,1 | 106 / 83 | 130 / 104 | 0,1 | ~5 | 193 | 31 / 28 |
+| Media, sobre | 60–68 | 25 | 28 | 0 | 0 | 54 | 0–1 |
+| **Baja**, sobre | 87–91 | 20 | 1–2 | 0 | 0 | 28 | 0 |
+| Antes, caja | 9,9 | 208 | 279 | 7,7 | 34 | 471 | 62 (9,9 s) |
+| **Alta**, caja | 11,8 | 108 | 127 | 0,2 | 0,5 | 517 | 36 (4,6 s) |
+| Media, caja | 98 | – | – | – | – | – | – |
+| **Baja**, caja | 95 | 20 | 2 | 0 | – | 92 | 0 |
+
+- Nodos: pantalla de barajas antes 6926, Alta 7015, Media 1509, Baja 1463; sobre antes 721, Alta 750, Baja 636.
+- En reposo (sin hover) Alta ≈ antes (sobre 22–25 fps vs 25–26; barajas 21,7 vs 21,9): el +8–10 capas de Alta quedó compensado al limitar `will-change` a `.is-tilting`.
+- Con el fondo WebGL activo, sobre: antes 4,8 fps / 302 ms GPU-proc por evento / 103 capas; Alta 9,9 fps / 165 / 119; Baja 83,8 fps / 2 / 28 (fondo estático).
+
+## F3.5 Decisiones y límites
+- Alta sigue pagando el ambiente CSS animado (~240 elementos de estilo por frame, ~230 en reposo): se dejó tal cual por petición («en Alta todo como ahora»); la mejora en Alta es el hover (repintados 5,8 → 0,1 por evento; CPU ~−40 %), no el ambiente. Probar WAAPI para el ambiente no dio ganancia.
+- Las cifras absolutas son de render por software; en un portátil con GPU se espera que Alta ya sea fluida y Media/Baja den margen amplio para integradas.
+- El arte/DOM se construye al navegar: un cambio de calidad se aplica al arte ya construido al cambiar de pantalla (el CSS y el fondo sí cambian al instante).
+- La apertura de caja (giro/tapa 3D) se mantiene en Alta/Media; en Baja solo el revelado de cartas es fundido.
+- `bg/renderer.js` sigue con `powerPreference:'low-power'` (posible causa de tirones en GPU híbrida como la Quadro de Lluc); no se cambió porque no es de este ámbito, pero conviene probar `'high-performance'` en esa máquina.
+- `sw.js` (precache) no se tocó; `quality.js`/`quality.css` se sirven por red normal. Sin commit.

@@ -1,0 +1,163 @@
+/* Calidad gráfica (fase 3). La clase q-high / q-mid / q-low la pone js/quality.js en <html>.
+   Alta = todo como siempre (no hay reglas aquí salvo el selector). Se carga después de todas las demás hojas. */
+
+/* ───────── Selector «Calidad gráfica» (panel del botón de sonido y perfil) ───────── */
+.qual-sec { display: grid; gap: .35rem; }
+.qual-head { display: flex; justify-content: space-between; align-items: baseline; font-size: .68rem; letter-spacing: .22em; text-transform: uppercase; color: var(--gold, #b8913f); }
+.qual-cur { letter-spacing: .04em; color: var(--text-dim, #a8996f); font-size: .66rem; text-transform: none; }
+.qual-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 2px; border: 1px solid var(--gold-lo, #7a5f2a); background: #08060b; }
+.qual-opt { padding: .38rem .1rem; font: inherit; font-size: .6rem; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim, #a8996f); background: transparent; border: 0; cursor: pointer; min-width: 0; }
+.qual-opt:hover { color: var(--gold-hi, #e8c56d); }
+.qual-opt.on { background: linear-gradient(180deg, #f1d584, #b98f35); color: #1c1205; }
+.qual-opt:focus-visible { outline: 2px solid var(--gold-hi, #e8c56d); outline-offset: 1px; }
+.qual-hint { font-size: .62rem; line-height: 1.25; color: var(--text-faint, #7d7152); letter-spacing: .02em; }
+.music-panel .qual-sec { padding-top: .45rem; border-top: 1px solid rgba(184, 145, 63, .25); }
+
+/* ═════════════ MEDIA ═════════════ Sin inclinación 3D continua, ambiente reducido, rayos gigantes quietos. */
+/* hover estático: una pose fija con transición (nada que seguir con el ratón) y el brillo se enciende */
+.q-mid .pack3d:hover .pack3d-glare { opacity: .6; }
+.q-mid .pack3d:hover .pack3d-holo { opacity: .42; }
+.q-mid .bx3d:hover .bx-glare { opacity: .55; }
+.q-mid .bx3d:hover .bx-band { opacity: .7; }
+.q-mid .pack3d:hover .pack3d-tilt { transform: rotateX(-5deg) rotateY(9deg); }
+.q-mid .bx3d:hover .bx3d-tilt { transform: rotateX(calc(var(--bx, -11deg) - 3deg)) rotateY(calc(var(--by, 24deg) - 9deg)); }
+.q-mid .pack3d-tilt, .q-mid .bx3d-tilt { will-change: auto; }
+/* las rejillas largas de cajas no flotan (decenas de capas 3D animadas a la vez) */
+.q-mid :is(.deck-card, .dtile) .bx3d-float, .q-mid :is(.deck-card, .dtile) .bx3d-shadow { animation: none; }
+/* capas de luz gigantes que giran sin parar: quietas */
+.q-mid :is(.login-rays i, .play-rays, .pk-mandala, .pk-rays, .ep-rays::before, .bxo-rays::before, .mh-rays::before, .cso-rays::before, .mi-rays) { animation: none !important; }
+.q-mid .amb-glow { animation: none; opacity: .85; }
+.q-mid .amb-stars i { animation: none; box-shadow: none; opacity: var(--o); }
+.q-mid .amb-stars i:nth-child(2n), .q-mid .amb-dust i:nth-child(3n + 1) { display: none; }
+.q-mid .amb-noise { display: none; }
+
+/* ═════════════ BAJA ═════════════ «Tostadora»: sin 3D, sin ambiente animado, sin auras ni brillos animados. */
+/* ── fondo: gradiente estático (js/bg monta .tbc-static en lugar del WebGL) y nada del ambiente CSS ── */
+.q-low #ambient > :is(.amb-noise, .amb-glow, .amb-stars, .amb-dust) { display: none; }
+.q-low #ambient { background:
+  radial-gradient(ellipse 70% 50% at 50% 18%, rgba(110, 48, 140, .38), transparent 70%),
+  radial-gradient(ellipse 55% 40% at 14% 94%, rgba(255, 140, 52, .12), transparent 72%),
+  radial-gradient(ellipse 55% 40% at 88% 98%, rgba(196, 43, 56, .13), transparent 72%),
+  radial-gradient(ellipse 90% 70% at 50% 45%, #170d22 0%, #0a0610 58%, #030204 100%); }
+.tbc-static { position: absolute; inset: 0; background:
+  radial-gradient(ellipse 72% 52% at var(--fb-x, 50%) 20%, color-mix(in srgb, var(--fb-c2) 58%, transparent), transparent 72%),
+  radial-gradient(ellipse 58% 42% at 14% 96%, color-mix(in srgb, var(--fb-gold) 15%, transparent), transparent 72%),
+  radial-gradient(ellipse 58% 42% at 88% 98%, color-mix(in srgb, var(--fb-c1) 60%, transparent), transparent 72%),
+  radial-gradient(ellipse 100% 80% at 50% 45%, color-mix(in srgb, var(--fb-c1) 70%, var(--fb-c0)) 0%, var(--fb-c0) 62%, #020104 100%); }
+.q-low .tbc-veil { background: radial-gradient(ellipse 58% 82% at 50% 52%, rgba(4, 2, 8, .4), transparent 100%); }
+/* la sombra gaussiana de los HUD/paneles también cuesta: lo imprescindible */
+.q-low #hud { backdrop-filter: none; background: rgba(6, 4, 8, .96); }
+
+/* ── sobres: una imagen plana (sin capas de grosor, sin holo ni brillo, sin flotación, sin perspectiva) ── */
+.q-low .pack3d { perspective: none; }
+.q-low .pack3d-float, .q-low .pack3d-shadow { animation: none; }
+.q-low .pack3d-layer, .q-low .pack3d-holo, .q-low .pack3d-glare { display: none; }
+.q-low .pack3d-tilt { transform: none !important; will-change: auto; transition: transform .2s ease-out; }
+.q-low .pack3d-face { transform: none; }
+.q-low .pack3d-dshadow { transform: translateY(8px); }
+.q-low .pack3d:hover .pack3d-tilt { transform: translateY(-5px) scale(1.03) !important; }
+
+/* ── cajas de baraja en rejillas, confirmación y colección: solo el frente, plano ── */
+.q-low :is(.deck-card, .dtile, .dc-fan, .dv-exo-fan) .bx3d { perspective: none; }
+.q-low :is(.deck-card, .dtile, .dc-fan, .dv-exo-fan) .bx3d-float, .q-low :is(.deck-card, .dtile, .dc-fan, .dv-exo-fan) .bx3d-shadow, .q-low :is(.deck-card, .dtile, .dc-fan, .dv-exo-fan) .bx3d.exo::before { animation: none; }
+.q-low :is(.deck-card, .dtile, .dc-fan, .dv-exo-fan) .bx3d-tilt { transform: none !important; will-change: auto; transition: transform .2s ease-out; }
+.q-low :is(.deck-card, .dtile, .dc-fan, .dv-exo-fan) .bx3d-box { --bw: 80cqw; }
+.q-low :is(.deck-card, .dtile, .dc-fan, .dv-exo-fan) :is(.bx-back, .bx-left, .bx-right, .bx-bottom, .bx-hinge, .bx-hole, .bx-glare, .bx-card) { display: none; }
+.q-low :is(.deck-card, .dtile, .dc-fan, .dv-exo-fan) .bx-front { transform: none; }
+.q-low :is(.deck-card, .dtile, .dc-fan, .dv-exo-fan) .bx-band { display: none; }
+.q-low :is(.deck-card, .dtile, .dc-fan, .dv-exo-fan) .bx-seal { transform: none; }
+.q-low :is(.deck-card, .dtile) .bx3d:hover .bx3d-tilt { transform: translateY(-5px) scale(1.03) !important; }
+/* abanicos de cartas y carta grande (colección): sin perspectiva ni brillo móvil */
+.q-low .deck3d, .q-low .big-card, .q-low .big-tilt { perspective: none; }
+.q-low :is(.deck3d-float, .deck3d-shadow, .deck3d-sheen) { animation: none; }
+.q-low :is(.deck3d-tilt, .big-tilt) { transform: none !important; will-change: auto; }
+.q-low :is(.dk3-glare, .big-glare, .big-foil) { display: none; }
+
+/* ── auras, rayos, brillos y partículas decorativas CSS: quietos (solo lo que da información sigue animado) ── */
+.q-low :is(.login-rays i, .login-logo, .home-logo, .mode-art::before, .daily-glow, .ctile-foil,
+  .bx-seal.glow, .bx3d.sil .bx-front::before, .deck3d-sheen,
+  .ep-rays::before, .ep-embers i, .ep.revealed .ep-sheen, .bx-card.shine .bx-csheen, .bxo-rays::before,
+  .pk-rays, .pk-glint, .pk-aura .n1, .pk-aura .n2, .pk-aura .n3, .pk.ready .oc:not(.flipped) .oc-tilt,
+  .mh-rays::before, .cso-rays::before, .cso-motes i, .cso-pack-art, .cso-pack-glow, .cso-back::after, .cs-card .cs-shine, .cso-card.r-mitico .cso-front.shown,
+  .play-rays, .play-glow, .play-shine, .pk-mandala, .mi-rays, .mh-motes, .install-card::after) { animation: none !important; }
+.q-low .daily.ready { animation: none; }
+.q-low .ep-embers, .q-low .cso-motes, .q-low .pk-sparks { display: none; }
+/* resplandores de box-shadow animados */
+.q-low .tbl .ctl-msg.hot::before, .q-low .tbl .ctl-msg.hot::after { animation: none; }
+.q-low .tbl .ctl-msg.hot::after { opacity: 0; }
+
+/* ── mesa (sin tocar table.css): crupier y adornos quietos, rayos de espera parados ── */
+.q-low .tbl :is(.dl-torso, .dl-eyes, .dl-halo, .dl-halo-c, .dl-aura, .dl-candle, .dl-flame, .dl-tw, .dl-fcard, .dl-arm-l, .dl-arm-r) { animation: none !important; }
+.q-low .tbl :is(.omen.mini .omen-card, .omen.reveal::before, .fc.ready, .pc.hl-core .pc-sheen::after, .pc.hl-core .pc-sh::after) { animation: none !important; }
+.q-low .tbl.my-turn .ctl .btn:not(:disabled), .q-low .tbl.mob.my-turn .ctl .grp .btn.primary:not(:disabled) { animation: none !important; }
+.q-low .tbl .banner::before { animation: none; }
+
+/* ── ruleta y tragaperras ── */
+.q-low .sl-rays.on { animation: slRaysIn .6s ease-out forwards !important; }
+.q-low :is(.sl-sway, .sl-flame, .sl-flame::after, .sl-spin.ready::after, .sl-bulbs.m-idle .sl-bulb::after) { animation: none !important; }
+.q-low .sl-rig, .q-low .sl-sway { transform: none; }
+.q-low .rl-cell.hit::before, .q-low .rl-mark.win::after { animation: none; opacity: .7; }
+.q-low .mi-roulette .mi-fan::before { animation: none !important; }
+/* mezcla y desenfoques decorativos fuera */
+.q-low :is(.amb-noise, .ctile-foil, .big-foil) { mix-blend-mode: normal; }
+.q-low :is(.modal-backdrop, .ctx-shield, .rl-top, .has-banner .pf-custom) { backdrop-filter: none; }
+
+/* selector dentro del perfil: ancho completo y letra normal */
+.pf-quality .qual-sec { max-width: 420px; }
+.pf-quality .qual-opt { font-size: .72rem; padding: .55rem .2rem; letter-spacing: .1em; }
+.pf-quality .qual-hint { font-size: .8rem; }
+.pf-quality .qual-head { font-size: .75rem; }
+
+/* arte de las cajas como imagen (Media/Baja): ocupa la cara entera */
+.bx-art > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.bx3d.sil .bx-art > img { filter: brightness(0) contrast(2); opacity: .92; }
+
+/* ───────── Baja: giros de cartas como fundidos (aperturas) ───────── */
+/* sobres: la rotación WAAPI/inline de .oc-inner y .oc-tilt queda anulada; al voltear (clase .flipped) se funden dorso y cara */
+.q-low .pk .oc { perspective: none; }
+.q-low .pk :is(.oc-inner, .oc-tilt) { transform: none !important; transform-style: flat; transition: none; }
+.q-low .pk .oc-face { backface-visibility: visible; -webkit-backface-visibility: visible; }
+.q-low .pk .oc-front { transform: none; opacity: 0; transition: opacity .35s ease-out; }
+.q-low .pk .oc.flipped .oc-front { opacity: 1; }
+.q-low .pk .oc-back { transition: opacity .35s ease-out; }
+.q-low .pk .oc.flipped .oc-back { opacity: 0; }
+.q-low .pk .pk-glare, .q-low .pk .pk-foil { display: none; }
+.q-low :is(.pk-mandala, .pk-rays) { display: none; }
+/* reflejos del Sobre del Espejo: el fundido lo hace cosmeticopening.js (flip3d = false); aquí solo se quita el 3D */
+.q-low .cso-flip { transform: none !important; transform-style: flat; transition: none; }
+.q-low .cso-back, .q-low .cso-front { backface-visibility: visible; -webkit-backface-visibility: visible; }
+.q-low .cso-front { transform: none; opacity: 0; }
+.q-low .cso-front.shown { opacity: 1; }
+/* aperturas: modal con desenfoque → opaco */
+.q-low :is(.pk, .cso, .bxo) { backdrop-filter: none; }
+
+/* ── mesa, Baja: las cartas se voltean con un fundido (la clase .down ya marca el estado; no se toca table.css) ── */
+.q-low .tbl .pc { perspective: none; }
+.q-low .tbl .pc-in { transform: none !important; transform-style: flat; }
+.q-low .tbl :is(.pc-face, .pc-back) { backface-visibility: visible; -webkit-backface-visibility: visible; transition: opacity .28s ease-out; }
+.q-low .tbl .pc-back { transform: none; opacity: 0; }
+.q-low .tbl .pc.down .pc-back { opacity: 1; }
+.q-low .tbl .pc.down .pc-face { opacity: 0; }
+.q-low .tbl .omen-card { perspective: none; }
+.pf-quality .qual-lbl { display: none; }
+.pf-quality .qual-head { justify-content: flex-start; }
+.pf-quality .qual-cur { font-size: .85rem; }
+.pf-quality .qual-sec { max-width: 520px; margin: 0 auto; }
+
+/* Media: sin capas de grosor ni brillos permanentes en los sobres (menos capas compuestas); el brillo aparece solo con :hover */
+.q-mid .pack3d-layer { display: none; }
+.q-mid .pack3d-glare, .q-mid .pack3d-holo { visibility: hidden; will-change: auto; }
+.q-mid .pack3d:hover :is(.pack3d-glare, .pack3d-holo) { visibility: visible; }
+.q-mid .pack3d-glare > i, .q-mid .pack3d-holo > i { will-change: auto; }
+
+/* Media: desenfoques de fondo (se recalculan con cada fotograma del WebGL de detrás) → fondo opaco */
+.q-mid #hud { backdrop-filter: none; background: rgba(6, 4, 8, .94); }
+.q-mid :is(.modal-backdrop, .ctx-shield, .rl-top) { backdrop-filter: none; }
+
+/* apertura de caja de baraja, Baja: las cartas salen y se funden (boxopening.js hace el fundido cuando flip3d = false) */
+.q-low .bxo .bx-card-in { transform: none !important; transform-style: flat; }
+.q-low .bxo .bx-cf { backface-visibility: visible; -webkit-backface-visibility: visible; }
+.q-low .bxo .bx-cback { transform: none; }
+.q-low .bxo .bx-cfront { opacity: 0; }
+/* Media: la mitad de las brasas de las aperturas */
+.q-mid .ep-embers i:nth-child(n + 17) { display: none; }

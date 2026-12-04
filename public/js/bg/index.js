@@ -8,9 +8,13 @@
 //   bg.setFocus(x, y) | setFocus(element) | setFocus(null)   centro del remolino (0..1 o px)
 //   bg.configure({ scale, pixel, crt, fps, adaptive })        calidad
 //
+// Calidad gráfica (js/quality.js): Alta = como siempre · Media = ~60 % de resolución y 30 fps · Baja = sin WebGL, gradiente estático
+// con los colores de la escena (mode 'static'). Cambia en caliente al cambiar el nivel.
+//
 // Se monta solo al importarse. Ajustes: localStorage 'tbc.bg' = 'gl' | 'css' | 'off', o window.__TBC_BG = { mode, scale, pixel, crt, fps, adaptive }.
 import { SCENES, DEFAULT_SCENE, NUMERIC, cloneParams, lerpParams, smootherstep, sceneForHash, resolveScene, parseColor } from './scenes.js';
 import { createRenderer } from './renderer.js';
+import { quality } from '../quality.js';
 
 const DUR = 2000;                       // transición entre escenas (ms)
 const hasDom = typeof document !== 'undefined' && typeof window !== 'undefined';
@@ -28,6 +32,7 @@ function readPrefs() {
 
 function createBg() {
   const cfg = hasDom ? readPrefs() : { mode: 'off' };
+  const base = { scale: cfg.scale, fps: cfg.fps, maxPixels: cfg.maxPixels, minScale: cfg.minScale };   // valores de la pantalla (antes de aplicar el nivel de calidad)
   const listeners = { frame: new Set() };
   const reduced = hasDom && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
@@ -41,6 +46,7 @@ function createBg() {
   const focus = [0.5, 0.5], focusTo = [0.5, 0.5];
   let pulse = 0, pulseR = 1.5, pulseRate = 1.7; const pulseC = [1, 0.8, 0.4];
   let raf = 0, last = 0, lastDraw = 0, interval = 1000 / cfg.fps, paused = false, born = 0, tableTimer = 0;
+  let stat = null;     // .tbc-static (Baja): degradado estático
   let scale = cfg.scale, slow = 0, frames = 0, cooldown = 40, fpsEma = 60, drawMs = 0;
   let lost = 0, ready = false;
   let low = false;     // con un modal / apertura encima el fondo apenas se ve: menos resolución y 30 fps (se restaura al cerrar)
@@ -54,7 +60,7 @@ function createBg() {
     twDur = snap ? 0 : (duration ?? DUR);
     tw = twDur <= 0 ? 1 : 0;
     if (tw === 1) { cur = cloneParams(to); }
-    if (mode === 'css') paintFallback();
+    if (mode === 'css' || mode === 'static') paintFallback();
     return true;
   }
 
@@ -150,15 +156,72 @@ function createBg() {
 
   /* ───────── fallback CSS ───────── */
   function paintFallback() {
-    if (!fb) return;
+    const el = fb || stat;
+    if (!el) return;
     const p = to;
-    const st = fb.style;
+    const st = el.style;
     st.setProperty('--fb-c0', rgb(p.c0)); st.setProperty('--fb-c1', rgb(p.c1)); st.setProperty('--fb-c2', rgb(p.c2)); st.setProperty('--fb-gold', rgb(p.gold));
     st.setProperty('--fb-gold-a', (0.1 + 0.32 * p.goldAmt).toFixed(2));
     st.setProperty('--fb-int', p.intensity.toFixed(2));
     st.setProperty('--fb-spin', clamp(6.283 / Math.max(p.spin, 0.02) / (reduced.matches ? 0.12 : 1), 30, 900).toFixed(0) + 's');
     st.setProperty('--fb-flow', clamp(28 / Math.max(p.flow, 0.1) / (reduced.matches ? 0.12 : 1), 12, 600).toFixed(0) + 's');
     st.setProperty('--fb-center', p.center.toFixed(2));
+  }
+
+  function dropGL() { stop(); canvas?.remove(); renderer?.destroy(); renderer = null; canvas = null; }
+  function dropLayers() { fb?.remove(); fb = null; stat?.remove(); stat = null; document.body.classList.remove('tbc-bg-css', 'tbc-bg-static'); }
+
+  /** Baja: gradiente estático con los colores de la escena (sin WebGL, sin animaciones, sin transiciones). */
+  function mountStatic() {
+    dropGL(); dropLayers();
+    mode = 'static';
+    stat = document.createElement('div');
+    stat.className = 'tbc-static';
+    host.prepend(stat);
+    host.prepend(veil);
+    paintFallback();
+    ready = true;
+    document.body.classList.add('tbc-bg-on', 'tbc-bg-static');
+  }
+
+  /** Alta/Media: WebGL (o, si no hay GL y la calidad es Alta, el fondo CSS animado de siempre). */
+  function mountGL() {
+    dropGL(); dropLayers();
+    mode = 'off'; ready = false;
+    if (cfg.mode !== 'css') {
+      canvas = document.createElement('canvas');
+      canvas.className = 'tbc-bg';
+      host.prepend(canvas);
+      renderer = createRenderer(canvas, {
+        strict: cfg.mode !== 'gl', preserve: !!cfg.preserve,
+        onLost: () => { stop(); if (++lost > 3) fallbackNow(); },
+        onRestored: () => { resize(); start(); },
+      });
+      if (renderer) { mode = 'webgl'; resize(); }
+      else { canvas.remove(); canvas = null; }
+    }
+    if (mode !== 'webgl') fallbackNow(); else { document.body.classList.remove('tbc-bg-css'); start(); }
+    host.prepend(veil);
+  }
+  const fallbackNow = () => (quality.fx.bg === 'static' || !quality.is('high') ? mountStatic() : mountFallback());
+
+  /** Aplica los parámetros del nivel de calidad (resolución y fps del WebGL). */
+  function tune() {
+    const fx = quality.fx;
+    const k = Math.min(1, fx.bgScale || 1);
+    cfg.scale = scale = base.scale * k;
+    cfg.minScale = Math.min(base.minScale, scale * 0.8);
+    cfg.maxPixels = k < 1 ? Math.min(base.maxPixels, 360000) : base.maxPixels;
+    cfg.fps = Math.min(base.fps, fx.bgFps || base.fps);
+    interval = 1000 / cfg.fps; slow = 0; frames = 0;
+  }
+  function applyQuality() {
+    if (!host || cfg.mode === 'off') return;
+    tune();
+    if (quality.fx.bg === 'static') { if (mode !== 'static') mountStatic(); return; }
+    if (mode === 'static') { mountGL(); return; }
+    if (mode === 'css' && quality.fx.bg === 'gl' && !quality.is('high')) { mountStatic(); return; }
+    resize();
   }
 
   function mountFallback() {
@@ -222,6 +285,7 @@ function createBg() {
       const W = window.innerWidth || 1, H = window.innerHeight || 1;
       focusTo[0] = clamp(x > 1.5 ? x / W : x, -0.2, 1.2); focusTo[1] = clamp(y > 1.5 ? y / H : y, -0.2, 1.2);
       if (mode === 'css' && fb) { fb.style.setProperty('--fb-x', (focusTo[0] * 100).toFixed(1) + '%'); fb.style.setProperty('--fb-y', (focusTo[1] * 100).toFixed(1) + '%'); }
+      else if (mode === 'static' && stat) stat.style.setProperty('--fb-x', (focusTo[0] * 100).toFixed(1) + '%');
     },
     configure(o = {}) {
       for (const k of ['scale', 'pixel', 'crt', 'fps', 'adaptive', 'minScale', 'maxPixels']) if (o[k] !== undefined) cfg[k] = o[k];
@@ -237,11 +301,11 @@ function createBg() {
     get scene() { return sceneName; },
     get scenes() { return Object.keys(SCENES); },
     get mode() { return mode; },
-    get ready() { return ready || mode === 'css'; },
+    get ready() { return ready || mode === 'css' || mode === 'static'; },
     /** Diagnóstico: fps medios, escala interna, tamaño del canvas y ms de CPU por frame. */
-    stats() { return { mode, scene: sceneName, fps: +fpsEma.toFixed(1), scale: +scale.toFixed(3), width: renderer?.width || 0, height: renderer?.height || 0, drawMs: +drawMs.toFixed(3), interval: +interval.toFixed(1), reduced: reduced.matches }; },
+    stats() { return { mode, quality: quality.level, scene: sceneName, fps: +fpsEma.toFixed(1), scale: +scale.toFixed(3), width: renderer?.width || 0, height: renderer?.height || 0, drawMs: +drawMs.toFixed(3), interval: +interval.toFixed(1), reduced: reduced.matches }; },
     params: () => cloneParams(cur),
-    destroy() { stop(); clearInterval(tableTimer); renderer?.destroy(); host?.querySelectorAll('.tbc-fb, canvas.tbc-bg, .tbc-veil').forEach((e) => e.remove()); document.body.classList.remove('tbc-bg-on', 'tbc-bg-css'); mode = 'off'; },
+    destroy() { stop(); clearInterval(tableTimer); renderer?.destroy(); host?.querySelectorAll('.tbc-fb, .tbc-static, canvas.tbc-bg, .tbc-veil').forEach((e) => e.remove()); document.body.classList.remove('tbc-bg-on', 'tbc-bg-css', 'tbc-bg-static'); mode = 'off'; },
   };
 
   /* ───────── arranque ───────── */
@@ -265,26 +329,16 @@ function createBg() {
     routeScene = sceneForHash(location.hash);
     sceneName = routeScene; cur = cloneParams(SCENES[routeScene]); from = cloneParams(cur); to = cloneParams(cur); tw = 1;
 
-    if (cfg.mode !== 'css') {
-      canvas = document.createElement('canvas');
-      canvas.className = 'tbc-bg';
-      host.prepend(canvas);
-      renderer = createRenderer(canvas, {
-        strict: cfg.mode !== 'gl', preserve: !!cfg.preserve,
-        onLost: () => { stop(); if (++lost > 3) mountFallback(); },
-        onRestored: () => { resize(); start(); },
-      });
-      if (renderer) { mode = 'webgl'; resize(); }
-    }
-    if (mode !== 'webgl') { mountFallback(); } else { start(); }
-    host.prepend(veil);
+    tune();
+    if (quality.fx.bg === 'static') mountStatic(); else mountGL();
 
     // navegar descarta la escena puesta a mano con setScene(); las fijadas con hold() esperan a su release()
     window.addEventListener('hashchange', () => { manual = null; routeNow(false); });
     window.addEventListener('resize', () => { cancelAnimationFrame(resize.r); resize.r = requestAnimationFrame(resize); }, { passive: true });
     document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else start(); });
-    reduced.addEventListener?.('change', () => { if (mode === 'css') paintFallback(); });
+    reduced.addEventListener?.('change', () => { if (mode === 'css' || mode === 'static') paintFallback(); });
     watchTable();
+    quality.onChange(applyQuality);
   }
   api.whenReady = init().catch((e) => { console.warn('[bg] fallo al iniciar, uso fondo CSS:', e); try { if (host) mountFallback(); } catch { /* sin fondo */ } });
   return api;

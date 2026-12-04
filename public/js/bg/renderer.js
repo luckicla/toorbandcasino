@@ -24,7 +24,7 @@ function compile(gl, type, src) {
  * @returns {null | { resize(w: number, h: number): void, draw(s: object): void, destroy(): void, readonly width: number, readonly height: number }}
  */
 export function createRenderer(canvas, { strict = true, preserve = false, onLost, onRestored } = {}) {
-  const attrs = { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'low-power', preserveDrawingBuffer: !!preserve, failIfMajorPerformanceCaveat: strict };
+  const attrs = { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!preserve, failIfMajorPerformanceCaveat: strict };
   let gl = null;
   try { gl = canvas.getContext('webgl', attrs) || canvas.getContext('experimental-webgl', attrs); } catch { gl = null; }
   if (!gl) return null;

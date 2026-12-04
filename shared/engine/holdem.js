@@ -3,7 +3,7 @@
 import { ARCANA, BY_ID, MAX_PER_HAND, arcanaParam, arcanaRest, omenText } from '../arcana.js';
 import { newDeck, evaluate, preflopScore, bestCards, cardStr, RANK_VALUE, rankOfValue, SUITS, normReveal } from './cards.js';
 import { mulberry32, shuffle } from './rng.js';
-import { equity, personality } from './bots.js';
+import { botMayInvoke, equity, personality } from './bots.js';
 
 export const MODE = 'holdem';
 const STREETS = ['preflop', 'flop', 'turn', 'river'];
@@ -55,6 +55,7 @@ function makePlayer(p, seat) {
     avatarUrl: p.avatarUrl || null,
     chips: Math.max(0, Math.floor(p.chips || 0)),
     bot: !!p.bot,
+    since: 0,
     arcana: (p.arcana || []).slice(0, 3).map((a) => ({ id: a.id, level: clampLevel(a.level) })).filter((a) => BY_ID[a.id]),
     rest: {},
     used: [],
@@ -765,6 +766,7 @@ function invoke(S, p, action, rng, E) {
     target = q.id;
   } else if (!fx.ok({ S, p, n, L })) return 'Ese arcano no puede usarse ahora.';
   p.used.push(slot.id);
+  if (p.bot) S.botInvoked = (S.botInvoked | 0) + 1;
   p.rest[slot.id] = arcanaRest(slot.level);
   const a = BY_ID[slot.id];
   E('arcana', `${nm(p)} invoca ${a.name}${orient === 'reversed' ? ' invertido' : ''}${q ? ' contra ' + nm(q) : ''}.`, {
@@ -824,6 +826,7 @@ export function addPlayer(state, p) {
   const S = clone(state);
   if (byId(S, p.id)) return S;
   const np = makePlayer(p, freeSeat(S));
+  np.since = S.handNo;
   np.out = inStreet(S);
   S.players.push(np);
   S.players.sort((a, b) => a.seat - b.seat);
@@ -863,6 +866,7 @@ export function startHand(state, rng) {
   if (inStreet(S)) return { state, events: [], error: 'La mano anterior no ha terminado.' };
   S.players = S.players.filter((p) => !p.left);
   S.handNo++;
+  S.botInvoked = 0;
   S.mods = defaultMods();
   const omenId = S.config.omen ? ARCANA[Math.floor(rng() * ARCANA.length)].id : null;
   S.omen = omenId ? { id: omenId } : null;
@@ -1396,19 +1400,21 @@ export function botAction(state, playerId, rng) {
   const eq = equity(p.cards, vb, Math.min(opps, 5), r, vb.length >= 3 ? 90 : 60);
   const toCall = lg.call || 0;
 
-  // Arcanos: a veces.
-  const avail = lg.arcana.filter((a) => a.upright || a.reversed);
-  if (avail.length && r() < 0.35) {
-    const a = avail[Math.floor(r() * avail.length)];
-    if (a.upright && botWants(S, p, a.id, 'upright', eq, toCall) && (!a.reversed || r() < 0.6)) {
+  // Arcanos: como mucho un bot por mano en la mesa, ~20 % por bot y solo si el efecto sirve ahora.
+  if (botMayInvoke(S, p)) {
+    const avail = lg.arcana.filter((a) => a.upright || a.reversed);
+    const ups = avail.filter((a) => a.upright && botWants(S, p, a.id, 'upright', eq, toCall));
+    if (ups.length) {
+      const a = ups[Math.floor(r() * ups.length)];
       const act = { type: 'arcana', id: a.id, orientation: 'upright' };
       if (a.uprightTargets.length) act.target = a.uprightTargets[Math.floor(r() * a.uprightTargets.length)];
       return act;
     }
-    if (a.reversed && r() < 0.5) {
-      const act = { type: 'arcana', id: a.id, orientation: 'reversed' };
-      if (a.targets.length) act.target = a.targets[Math.floor(r() * a.targets.length)];
-      return act;
+    // Invertido (contra un rival): solo con buena mano y objetivo válido.
+    const revs = eq >= 0.45 ? avail.filter((a) => a.reversed && a.targets.length) : [];
+    if (revs.length && r() < 0.5) {
+      const a = revs[Math.floor(r() * revs.length)];
+      return { type: 'arcana', id: a.id, orientation: 'reversed', target: a.targets[Math.floor(r() * a.targets.length)] };
     }
   }
 

@@ -341,7 +341,7 @@
 .tbl .chipbtn .chip { --u: 9px; }
 .tbl .chipbtn:hover:not(:disabled), .tbl .chipbtn.sel { border-color: var(--gold-hi); box-shadow: 0 0 12px rgba(201, 162, 75, .45); color: var(--gold-hi); }
 .tbl .chipbtn:disabled { opacity: .35; cursor: not-allowed; }
-.tbl .sl { display: flex; align-items: center; gap: .8rem; }
+.tbl .tbl-sl { display: flex; align-items: center; gap: .8rem; }
 .tbl .amount { min-width: 4.2ch; text-align: right; font: 800 1.35rem var(--f-title); color: var(--gold-hi); text-shadow: 0 0 10px rgba(201, 162, 75, .4); }
 .tbl input[type=range] { -webkit-appearance: none; appearance: none; width: clamp(130px, 16vw, 230px); height: 22px; background: transparent; cursor: pointer; }
 .tbl input[type=range]::-webkit-slider-runnable-track { height: 4px; background: linear-gradient(90deg, var(--crim), var(--gold)); border-radius: 2px; box-shadow: 0 0 0 1px #000; }
@@ -584,19 +584,62 @@
   .tbl *, .tbl *::before, .tbl *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }
 }
 
-/* ------------------------------------------------------------ dock: controles centrados y Tirada sin cortes */
-.tbl-dock { grid-template-columns: minmax(250px, 1fr) minmax(0, auto) minmax(250px, 1fr); padding: .4rem 1.2rem max(1rem, env(safe-area-inset-bottom)); }
-.tbl-dock::after { content: ''; grid-column: 3; } /* columna espejo: la de los controles queda en el centro exacto */
-.tbl-dock > .tirada { grid-column: 1; justify-self: start; width: min(100%, 380px); }
-.tbl-dock > .ctl { grid-column: 2; justify-self: center; }
-.tbl .tirada { height: auto; padding-top: 1.3rem; position: relative; top: auto; order: 0; } /* anula el .tirada global de la colección (sticky) */
-.tbl .fan { height: calc(var(--w, 84px) * 5 / 3 + 28px); margin-bottom: 6px; --w: clamp(66px, 6.2vw, 84px); }
-.tbl .fc { bottom: 14px; transform-origin: 50% 100%;
+/* ------------------------------------------------------------ dock compacto (escritorio): Tirada a la izquierda, controles centrados (≤ 560 px)
+   OJO: nada aquí puede llamarse como una clase global de otra pantalla. El deslizador era `.sl` y slots.css (`.sl { position: absolute; inset: 0;
+   background }`, se carga al pasar por «Jugar») lo estiraba por todo el dock: bloque negro, «−» y «+» en los bordes y la Tirada tapada. Ahora `.tbl-sl`. */
+.tbl .tirada { height: auto; padding-top: 1.15rem; position: relative; top: auto; order: 0; } /* anula el .tirada global de la colección (sticky) */
+.tbl .fan { --w: clamp(54px, 7vh, 76px); height: calc(var(--w) * 5 / 3 + 22px); margin-bottom: 4px; }
+.tbl .fc { --w: clamp(54px, 7vh, 76px); bottom: 12px; transform-origin: 50% 100%;
   transform: translateX(-50%) translateX(calc((var(--i) - (var(--n) - 1) / 2) * var(--w) * .7)) translateY(calc(abs(var(--i) - (var(--n) - 1) / 2) * 4px)) rotate(calc((var(--i) - (var(--n) - 1) / 2) * 7deg)) rotateX(8deg); }
-.tbl .fc:hover, .tbl .fc:focus-visible { transform: translateX(-50%) translateX(calc((var(--i) - (var(--n) - 1) / 2) * var(--w) * .78)) translateY(-26px) scale(1.18) rotate(0deg) rotateX(0deg); }
-@media (max-width: 820px) {
-  .tbl-dock { grid-template-columns: 1fr; gap: .4rem; }
-  .tbl-dock::after { display: none; }
-  .tbl-dock > .tirada, .tbl-dock > .ctl { grid-column: 1; justify-self: center; }
+.tbl .fc:hover, .tbl .fc:focus-visible { transform: translateX(-50%) translateX(calc((var(--i) - (var(--n) - 1) / 2) * var(--w) * .78)) translateY(-22px) scale(1.18) rotate(0deg) rotateX(0deg); }
+
+.tbl:not(.mob):not(.compact) .tbl-dock { grid-template-columns: minmax(240px, 1fr) minmax(0, 560px) minmax(240px, 1fr); align-items: end; gap: 1.2rem; padding: .4rem 1.2rem max(.7rem, env(safe-area-inset-bottom)); }
+.tbl:not(.mob):not(.compact) .tbl-dock::after { content: ''; grid-column: 3; } /* columna espejo: la de los controles queda en el centro exacto */
+.tbl:not(.mob):not(.compact) .tbl-dock > .tirada { grid-column: 1; justify-self: start; width: max(240px, calc(var(--w, 72px) * 2.9)); }
+.tbl:not(.mob):not(.compact) .tbl-dock > .ctl { grid-column: 2; align-self: end; }
+.tbl:not(.mob) .tbl-dock > .ctl { justify-self: center; width: 100%; max-width: 560px; align-items: stretch; gap: .5rem; padding: 0 0 .15rem; }
+.tbl:not(.mob) .ctl-msg { align-self: center; max-width: 100%; box-sizing: border-box; font-size: .68rem; letter-spacing: .2em; padding: .3em 1.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Hold'em: fila 1 = Retirarse · Pasar/Igualar · Subir a N; fila 2 = ½ bote / bote / all-in + deslizador (todo dentro de los 560 px) */
+.tbl:not(.mob) .hd-ctl { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: .5rem; width: 100%; }
+.tbl:not(.mob) .hd-ctl .grp { display: contents; }
+.tbl:not(.mob) .hd-ctl .grp.acts > .btn { grid-row: 1; grid-column: span 4; width: 100%; justify-content: center; }
+.tbl:not(.mob) .hd-ctl .grp.raise > .btn.big { grid-row: 1; grid-column: 9 / span 4; width: 100%; justify-content: center; }
+.tbl:not(.mob) .hd-ctl .chiprow { grid-row: 2; grid-column: 1 / span 5; gap: .3rem; }
+.tbl:not(.mob) .hd-ctl .chiprow > .btn { flex: 1 1 auto; min-width: 0; padding: .5em .45em; font-size: .68rem; justify-content: center; }
+.tbl:not(.mob) .hd-ctl .tbl-sl { grid-row: 2; grid-column: 6 / span 7; }
+.tbl:not(.mob) .m-raise-trig { display: none; }
+
+/* Blackjack: apuesta = fichas + (deslizador · Apostar); acciones = tres botones iguales */
+.tbl:not(.mob) .grp.bet { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem .8rem; width: 100%; align-items: center; }
+.tbl:not(.mob) .grp.bet[hidden], .tbl:not(.mob) .grp.acts[hidden] { display: none; }
+.tbl:not(.mob) .grp.bet .chiprow { grid-column: 1 / -1; justify-content: center; }
+.tbl:not(.mob) .grp.bet .btn.big { white-space: nowrap; }
+.tbl.tbl-blackjack:not(.mob) .grp.acts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; width: 100%; }
+.tbl.tbl-blackjack:not(.mob) .grp.acts .btn { justify-content: center; }
+.tbl.tbl-blackjack:not(.mob) .grp.acts[hidden] { display: none; }
+
+/* deslizador dentro del bloque: «−» [———] «+» importe */
+.tbl:not(.mob) .tbl-sl { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.tbl:not(.mob) .tbl-sl input[type=range] { flex: 1 1 auto; width: auto; min-width: 0; }
+.tbl:not(.mob) .tbl-sl .amount { min-width: 3.4ch; font-size: 1.15rem; }
+.tbl:not(.mob) .m-step { flex: none; width: 26px; height: 26px; padding: 0 0 .08em; border-radius: 50%; border: 1px solid var(--gold-dim); background: linear-gradient(#22101a, #0d0507); color: var(--gold-hi); font: 700 1.05rem/1 var(--f-title); display: grid; place-items: center; cursor: pointer; }
+.tbl:not(.mob) .m-step:hover { border-color: var(--gold-hi); box-shadow: 0 0 10px rgba(201, 162, 75, .4); }
+
+/* sin tu turno (all-in, retirado, esperando…): solo un estado claro y compacto, sin controles vacíos; el dock mantiene la altura de la Tirada */
+.tbl.ctl-idle:not(.mob) .hd-ctl, .tbl.ctl-idle:not(.mob) .grp { display: none !important; }
+.tbl.ctl-idle:not(.mob):not(.compact) .tbl-dock > .ctl { align-self: center; }
+.tbl.ctl-idle:not(.mob) .tbl-dock > .ctl { justify-content: center; padding-bottom: .4rem; }
+.tbl.ctl-idle:not(.mob) .ctl-msg { font-size: .72rem; padding: .5em 1.6em; border-color: rgba(201, 162, 75, .32); background: rgba(0, 0, 0, .5); }
+
+@media (max-width: 900px) {
+  .tbl:not(.mob):not(.compact) .tbl-dock { grid-template-columns: 1fr; gap: .4rem; }
+  .tbl:not(.mob):not(.compact) .tbl-dock::after { display: none; }
+  .tbl:not(.mob):not(.compact) .tbl-dock > .tirada, .tbl:not(.mob):not(.compact) .tbl-dock > .ctl { grid-column: 1; justify-self: center; }
 }
-@media (max-height: 760px) and (min-width: 821px) { .tbl .fc { --w: clamp(58px, 5.4vw, 72px); } .tbl .fan { --w: clamp(58px, 5.4vw, 72px); } }
+
+
+/* ------------------------------------------------------------ invocación de un bot: breve y pequeña, no tapa tus controles */
+.tbl .cast.quick { z-index: 3; }
+.tbl .cast.quick .cast-card { transform-origin: 50% 50%; }
+.tbl .cast.quick .cast-flash, .tbl .cast.quick .cast-runes { opacity: .7; }

@@ -1,5 +1,7 @@
 // Celebraciones de la mesa: un único <canvas> superpuesto con monedas y chispas (solo mientras hay partículas).
 // Nada de filtros ni DOM por partícula. Respeta «reducir movimiento».
+import { quality } from '../quality.js';
+
 const TAU = Math.PI * 2;
 
 export function createFx(host) {
@@ -58,7 +60,7 @@ export function createFx(host) {
   /** Lluvia de monedas y chispas. level 1..3; (x, y) en píxeles del contenedor (por defecto, arriba al centro). */
   function celebrate(level = 1, x = W / 2, y = H * 0.32) {
     if (reduce) return;
-    const nCoins = [0, 14, 34, 70][level] || 14, nSparks = [0, 24, 60, 130][level] || 24;
+    const nCoins = quality.coins([0, 14, 34, 70][level] || 14), nSparks = quality.particles([0, 24, 60, 130][level] || 24);   // calidad gráfica: menos partículas en Media/Baja
     const spread = level >= 3 ? 1.0 : 0.7;
     for (let i = 0; i < nCoins; i++) {
       const a = -Math.PI / 2 + (Math.random() - 0.5) * TAU * 0.5 * spread, v = 260 + Math.random() * (260 + level * 90);

@@ -476,18 +476,30 @@ body:not([data-screen="login"]):not(.is-fullscreen) #view { padding-top: var(--h
 @media (max-width: 480px) { .packs { grid-template-columns: 1fr; max-width: 340px; margin: 0 auto; } }
 .pack-card { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 1.5rem; align-content: start; animation: fade-up .8s var(--ease) both; animation-delay: calc(var(--i) * .12s + .1s); }
 
-.pack3d { --rx: 0deg; --ry: 0deg; --mx: 50%; --my: 40%; --dist: 0; position: relative; width: min(78%, 230px); aspect-ratio: 5 / 8; margin: .6rem auto 0; perspective: 850px; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.pack3d { --rx: 0deg; --ry: 0deg; --mx: 50%; --my: 40%; --gx: 0; --gy: 0; --dist: 0; position: relative; width: min(78%, 230px); aspect-ratio: 5 / 8; margin: .6rem auto 0; perspective: 850px; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
 .pack3d-float { position: absolute; inset: 0; transform-style: preserve-3d; animation: pack-float 5.5s ease-in-out var(--fd, 0s) infinite; }
 @keyframes pack-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
 .pack3d-tilt { position: absolute; inset: 0; transform-style: preserve-3d; transform: rotateX(var(--rx)) rotateY(var(--ry)); transition: transform .6s var(--ease); will-change: transform; }
 .pack3d.is-tilting .pack3d-tilt { transition: transform .09s linear; }
 .pack3d.is-tilting .pack3d-float { animation-play-state: paused; }
-.pack3d-layer { position: absolute; inset: 0; background: #1a1209; -webkit-mask: var(--pack-mask) center / 100% 100% no-repeat; mask: var(--pack-mask) center / 100% 100% no-repeat; }
-.pack3d-face { position: absolute; inset: 0; transform: translateZ(2px); filter: drop-shadow(0 10px 14px rgba(0, 0, 0, .7)); }
+.pack3d-layer { position: absolute; inset: 0; background: color-mix(in srgb, #1a1209 calc((1 - var(--k, 0) * .18) * 100%), #000); -webkit-mask: var(--pack-mask) center / 100% 100% no-repeat; mask: var(--pack-mask) center / 100% 100% no-repeat; }
+/* Fase 3: la sombra ya no es un drop-shadow del sobre entero (se recalculaba al cambiar el brillo): es una silueta borrosa estática. */
+.pack3d-face { position: absolute; inset: 0; transform: translateZ(2px); isolation: isolate; }
+.pack3d-dshadow { position: absolute; inset: 0; transform: translateZ(1px) translateY(10px); filter: blur(7px); opacity: .7; pointer-events: none; }
+.pack3d-dshadow > i { position: absolute; inset: 0; background: #000; -webkit-mask: var(--pack-mask) center / 100% 100% no-repeat; mask: var(--pack-mask) center / 100% 100% no-repeat; }
 .pack3d-art, .pack3d-art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* El arte no hereda las variables de inclinación: así mover el ratón no recalcula el estilo de cientos de nodos SVG. */
+.pack3d-art, .bx-art, .bx-ca, .dk3-art { --rx: 0deg; --ry: 0deg; --mx: 50%; --my: 40%; --gx: 0; --gy: 0; --dist: 0; }
 .pack3d-glare, .pack3d-holo { position: absolute; inset: 0; pointer-events: none; -webkit-mask: var(--pack-mask) center / 100% 100% no-repeat; mask: var(--pack-mask) center / 100% 100% no-repeat; }
-.pack3d-glare { background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 252, 235, .95) 0%, rgba(255, 236, 190, .35) 22%, transparent 52%); mix-blend-mode: soft-light; opacity: calc(.12 + var(--dist) * .85); transition: opacity .3s; }
-.pack3d-holo { background: linear-gradient(112deg, transparent 18%, rgba(255, 90, 170, .32) 32%, rgba(90, 210, 255, .36) 46%, rgba(255, 236, 90, .3) 60%, transparent 76%); background-size: 260% 260%; background-position: calc(var(--mx) * 1) calc(var(--my) * 1); mix-blend-mode: color-dodge; opacity: calc(.12 + var(--dist) * .6); }
+/* Brillo y holo: el degradado se pinta UNA vez (pseudo-elemento) y se desplaza con transform (compositor); solo cambia opacity/transform. */
+.pack3d-glare { mix-blend-mode: soft-light; opacity: .12; overflow: hidden; }
+.pack3d:not(.is-tilting) .pack3d-glare { transition: opacity .3s; }   /* sin transición mientras se mueve el ratón: reiniciarla en cada movimiento repintaba la capa */
+.pack3d-glare > i { position: absolute; left: 50%; top: 50%; width: 112.6%; aspect-ratio: 1; margin: -56.3% 0 0 -56.3%; background: radial-gradient(circle closest-side, rgba(255, 252, 235, .95) 0%, rgba(255, 236, 190, .35) 42%, transparent 100%); }
+.pack3d-holo { mix-blend-mode: color-dodge; opacity: .12; overflow: hidden; }
+.pack3d-holo > i { position: absolute; left: 0; top: 0; width: 260%; height: 260%; background: linear-gradient(112deg, transparent 18%, rgba(255, 90, 170, .32) 32%, rgba(90, 210, 255, .36) 46%, rgba(255, 236, 90, .3) 60%, transparent 76%); transform: translate3d(-30.77%, -30.77%, 0); }
+/* en reposo brillo y holo se pintan dentro de la cara del sobre (sin capas propias); solo mientras se inclina se promueven a capas para moverlos con el compositor */
+.pack3d.is-tilting :is(.pack3d-glare, .pack3d-holo) { will-change: opacity; }
+.pack3d.is-tilting :is(.pack3d-glare, .pack3d-holo) > i { will-change: transform; }
 .pack3d-shadow { position: absolute; left: 12%; right: 12%; bottom: -26px; height: 20px; background: radial-gradient(ellipse, rgba(0, 0, 0, .75), transparent 70%); animation: pack-shadow 5.5s ease-in-out var(--fd, 0s) infinite; }
 @keyframes pack-shadow { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(.8); opacity: .55; } }
 .pack-info { display: grid; gap: .7rem; text-align: center; align-content: start; }
@@ -793,7 +805,7 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 @media (prefers-reduced-motion: reduce) { .ep-embers, .deck3d-sheen, .ep-sheen { animation: none !important; } }
 
 /* ═══════════ CAJAS DE BARAJAS 2.5D ═══════════ */
-.bx3d { --rx: 0deg; --ry: 0deg; --sy: 0deg; --mx: 50%; --my: 40%; --dist: 0; position: relative; container-type: inline-size; width: min(100%, 260px); aspect-ratio: 1 / 1.16; margin: 0 auto; perspective: 1000px; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; outline: none; }
+.bx3d { --rx: 0deg; --ry: 0deg; --sy: 0deg; --mx: 50%; --my: 40%; --gx: 0; --gy: 0; --dist: 0; position: relative; container-type: inline-size; width: min(100%, 260px); aspect-ratio: 1 / 1.16; margin: 0 auto; perspective: 1000px; cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; outline: none; }
 .bx3d:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 6px; border-radius: 10px; }
 .bx3d.spin { cursor: grab; touch-action: none; } .bx3d.spin.is-grab { cursor: grabbing; }
 .bx3d-float { position: absolute; inset: 0; transform-style: preserve-3d; animation: pack-float 6s ease-in-out var(--fd, 0s) infinite; }
@@ -822,8 +834,14 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 .bx-lid-in { transform: rotateY(180deg); background: #1a120c; }
 .bx-lid-out::after { background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(0, 0, 0, .12)); }
 .bx-hole { left: calc(var(--bw) * .015); top: calc(var(--bd) / -2 + 1px); width: calc(var(--bw) * .97); height: var(--bd); transform: rotateX(90deg); background: #050304; overflow: hidden; }
-.bx-glare { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 252, 235, .9), rgba(255, 236, 190, .22) 28%, transparent 56%); mix-blend-mode: soft-light; opacity: calc(var(--dist) * .95); }
-.bx-front::before { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(112deg, transparent calc(var(--mx) - 24%), rgba(255, 255, 255, .22) calc(var(--mx) - 2%), transparent calc(var(--mx) + 18%)); opacity: calc(.25 + var(--dist) * .75); mix-blend-mode: overlay; }
+.bx-glare { position: absolute; inset: 0; overflow: hidden; pointer-events: none; mix-blend-mode: soft-light; opacity: 0; }
+.bx-glare > i { position: absolute; left: 50%; top: 50%; width: 110%; aspect-ratio: 1; margin: -55% 0 0 -55%; background: radial-gradient(circle closest-side, rgba(255, 252, 235, .9), rgba(255, 236, 190, .22) 50%, transparent 100%); }
+.bx3d.is-tilting .bx-glare { will-change: opacity; }
+.bx3d.is-tilting :is(.bx-glare > i, .bx-band) { will-change: transform, opacity; }
+.bx3d.sil .bx-front::before { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+/* banda especular: capa del doble de ancho con el degradado ya pintado; tiltrig.js la desplaza con transform (antes se recalculaba con --mx en cada fotograma) */
+.bx-band { position: absolute; top: 0; bottom: 0; left: -50%; right: -50%; z-index: 2; pointer-events: none; background: linear-gradient(112deg, transparent 38%, rgba(255, 255, 255, .22) 49%, transparent 59%); opacity: .25; mix-blend-mode: overlay; transform: translate3d(-1%, 0, 0); }
+.bx3d.sil .bx-band { display: none; }
 .bx-seal { position: absolute; left: 0; top: calc(var(--bh) * 46 / 350 - var(--bw) * .2); width: var(--bw); height: calc(var(--bw) * .4); transform: translateZ(calc(var(--bd) / 2 + .6px)); pointer-events: none; transform-style: flat; }
 .bx-seal-half { position: absolute; inset: 0; will-change: transform; }
 .bx-seal.glow { animation: bx-seal-glow .5s ease-in-out infinite alternate; }
@@ -939,3 +957,23 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 @media (min-width: 1100px) { .modes.modes-all { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.2rem; } }
 .modes.modes-all > * { min-width: 0; height: 100%; margin: 0; }
 .modes.modes-all :is(h2, h3) { font-size: clamp(1.15rem, 1.65vw, 1.55rem); letter-spacing: .12em; overflow-wrap: normal; word-break: keep-all; hyphens: none; }
+
+/* ═══════════ SIN SCROLL VERTICAL INNECESARIO ═══════════
+   Si el contenido cabe en la ventana no debe haber scroll. Causas que se corrigen aquí (no se recorta contenido):
+   · la entrada de cada vista (translateY(10px)) sobresale de #view, que ya mide el alto de la ventana → parpadeo de barra / scroll de 10 px;
+   · padding inferior fijo de 4rem en .page y logo/espaciados de login y hub dimensionados solo por ancho en portátiles bajos (720–800 px);
+   · rebote elástico del documento en los bordes. Las páginas largas (tienda, colección, perfil) siguen con scroll normal. */
+html { overscroll-behavior-y: none; }
+#view { overflow-y: clip; }
+@media (min-width: 980px) { .page { padding-bottom: clamp(.8rem, 2.4vh, 1.6rem); } }
+@media (min-width: 980px) and (max-height: 900px) {
+  .page { padding-top: clamp(.6rem, 2.2vh, 2.2rem); }
+  .page-title { margin-bottom: clamp(.8rem, 2.2vh, 1.6rem); }
+  .home-grid { padding-top: 0; }
+  .home-center { gap: clamp(.7rem, 1.9vh, 1.4rem); }
+  .home-logo { width: min(360px, 80vw, 25vh); }
+}
+@media (max-height: 860px) {
+  .login { padding-block: clamp(.8rem, 3vh, 2rem) clamp(1rem, 4vh, 3rem); }
+  .login-logo { width: min(520px, 90vw, 35vh); }
+}

@@ -7,7 +7,7 @@ import { BAR, BEAT } from './theory.js';
 import { Engine } from './engine.js';
 import { Director } from './director.js';
 import { STINGERS, SFX, STINGER_ALIAS } from './stingers.js';
-import { deckSfx } from './sfx.js';
+import { deckSfx, GLASS_SFX } from './sfx.js';
 
 export async function renderOffline({ bars = 16, script = [{ bar: 0, scene: 'menu' }], sampleRate = 48000, tail = 3, volume = 1, sfxVolume = 1, solo = null, startBar = 0, raw = false, chunk = 2, music = true } = {}) {
   const OAC = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
@@ -40,6 +40,7 @@ export async function renderOffline({ bars = 16, script = [{ bar: 0, scene: 'men
         const st = s.stinger && STINGERS[STINGER_ALIAS[s.stinger] || s.stinger];
         if (st) { if (st.drown) E.drown(true, at); st.build(E, at, s.opts || {}); }
         if (s.sfx && s.opts?.deck && deckSfx(s.opts.deck, s.sfx)) deckSfx(s.opts.deck, s.sfx)(E, at, s.opts);   // sonidos por baraja
+        else if (s.sfx && GLASS_SFX[s.sfx]) GLASS_SFX[s.sfx](E, at, s.opts || {});
         else if (s.sfx && SFX[s.sfx]) SFX[s.sfx](E, at, s.opts || {});
       }
     }

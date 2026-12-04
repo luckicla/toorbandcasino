@@ -1,6 +1,6 @@
 // Ayudas comunes para los bots (blackjack y hold'em).
 import { RANKS, SUITS, evaluate, cardKey } from './cards.js';
-import { hashSeed } from './rng.js';
+import { hashSeed, mulberry32 } from './rng.js';
 
 export const chance = (rng, p) => rng() < p;
 
@@ -8,6 +8,25 @@ export const chance = (rng, p) => rng() < p;
 export function personality(id) {
   const h = hashSeed('p:' + id);
   return { loose: ((h >>> 3) % 100) / 100, aggro: ((h >>> 11) % 100) / 100 };
+}
+
+/** Probabilidad por mano y bot candidato de que se plantee invocar un arcano. */
+export const BOT_ARCANA_P = 0.2;
+
+/**
+ * ¿Puede este bot plantearse invocar un arcano ahora? Como mucho UN bot invoca por mano en toda la
+ * mesa (S.botInvoked, que cuentan los motores al aplicar la invocación): cada mano solo hay un bot
+ * candidato (el de menor hash entre los que llevan >= 2 manos sentados, nunca la primera mano tras
+ * sentarse) y este se lo plantea con probabilidad BOT_ARCANA_P, con una tirada fija por mano.
+ */
+export function botMayInvoke(S, p) {
+  if (!S || !p || (S.botInvoked | 0) > 0) return false;
+  const eligible = (q) => q.bot && !q.out && (S.handNo | 0) >= (q.since | 0) + 2;
+  if (!eligible(p)) return false;
+  const key = (q) => hashSeed(`arc-pick:${S.seed}:${S.handNo}:${q.id}`);
+  const mine = key(p);
+  for (const q of S.players) if (q.id !== p.id && eligible(q) && key(q) < mine) return false;
+  return mulberry32(hashSeed(`arc:${S.seed}:${S.handNo}:${p.id}`))() < BOT_ARCANA_P;
 }
 
 /**

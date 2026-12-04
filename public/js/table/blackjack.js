@@ -153,7 +153,7 @@ export class BlackjackTable extends TableBase {
     this.btnBet.onclick = () => this.submitBet();
     this.betGrp = h('div', { class: 'grp bet' },
       h('div', { class: 'chiprow' }, ...this.chipBtns, this.maxBtn),
-      h('div', { class: 'sl' }, this.slider, this.amount), this.btnBet);
+      h('div', { class: 'tbl-sl' }, this.slider, this.amount), this.btnBet);
     // acciones
     this.bHit = h('button', { class: 'btn big', type: 'button', onclick: () => this.act({ type: 'hit' }) }, 'Pedir ', h('kbd', {}, 'H'));
     this.bStand = h('button', { class: 'btn big', type: 'button', onclick: () => this.act({ type: 'stand' }) }, 'Plantarse ', h('kbd', {}, 'S'));
@@ -198,16 +198,22 @@ export class BlackjackTable extends TableBase {
     this.bDouble.disabled = !on(lg.double);
     const myTurn = view.turn === this.youId;
     const anyLegal = r || on(lg.hit) || on(lg.stand) || on(lg.double);
+    const me = (view.players || []).find((p) => p.id === this.youId);
+    const st = me?.hand?.status;
     let t = '';
     if (r) t = 'Haz tu apuesta';
     else if (myTurn && anyLegal) t = 'Tu turno';
     else if (view.phase === 'settle') t = 'Mano resuelta';
     else if (view.phase === 'betting') t = 'Esperando las apuestas…';
     else if (view.phase === 'dealer') t = 'Juega la banca';
+    else if (st === 'stand') t = 'Te plantas · juegan los demás';
+    else if (st === 'bust') t = 'Te pasas · esperas a la banca';
+    else if (st === 'blackjack') t = '¡Blackjack! · esperas a la banca';
     else t = 'Espera tu turno';
     this.msg.textContent = t;
     this.msg.classList.toggle('hot', !!anyLegal && (myTurn || !!r));
     this.root.classList.toggle('my-turn', !!anyLegal && (myTurn || !!r));
+    this.root.classList.toggle('ctl-idle', !(anyLegal && (myTurn || !!r))); // sin turno: solo el mensaje, compacto
   }
 
   onKey(k, e) {

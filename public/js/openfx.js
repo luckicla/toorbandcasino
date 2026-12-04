@@ -1,6 +1,8 @@
 // Partículas de la apertura de sobres en UN SOLO <canvas>: chispas, papel, estrellas, anillos y polvo que vuela al marcador.
 // Sin nodos DOM por partícula. El bucle de rAF solo corre mientras haya algo que pintar. Los sprites se pre-renderizan una vez.
 
+import { quality } from './quality.js';
+
 const TAU = Math.PI * 2;
 const MAX = 560;                       // tope de partículas vivas (presupuesto fijo: si se llena, se reciclan las más viejas)
 const DRAW_MAX = 420;                  // tope de partículas PINTADAS por fotograma (el resto sigue simulándose)
@@ -65,6 +67,8 @@ export function rayTexture({ color = '#ffe087', alpha = 0.7, from = 0, wedge = 4
 }
 
 const rnd = (a, b) => a + Math.random() * (b - a);
+/** Cuántas partículas de las pedidas se crean según la calidad (Alta: todas · Media: ~40 % · Baja: ninguna). */
+const scaleN = (n) => { const k = quality.fx.particles; return k >= 1 ? n : k <= 0 ? 0 : Math.max(1, Math.round(n * k)); };
 const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 
 export function createFx(parent) {
@@ -193,7 +197,8 @@ export function createFx(parent) {
 
     /** Explosión de partículas. */
     burst(x, y, o = {}) {
-      const { n = 20, colors = ['#fff'], speed = [60, 240], life = [0.6, 1.4], size = [3, 8], g = 160, drag = 0.985, kind = 'glow', angle = 0, spread = TAU, shrink = 0.7, a = 1, grow = 0, spin = 4, fade } = o;
+      const { n: n0 = 20, colors = ['#fff'], speed = [60, 240], life = [0.6, 1.4], size = [3, 8], g = 160, drag = 0.985, kind = 'glow', angle = 0, spread = TAU, shrink = 0.7, a = 1, grow = 0, spin = 4, fade } = o;
+      const n = scaleN(n0);
       for (let i = 0; i < n; i++) {
         const ang = angle + (Math.random() - 0.5) * spread, sp = rnd(speed[0], speed[1]);
         const p = take();
@@ -205,13 +210,16 @@ export function createFx(parent) {
     },
     /** Una partícula suelta (para emisores). */
     spark(x, y, vx, vy, o = {}) {
+      const k = quality.fx.particles;
+      if (k < 1 && Math.random() >= k) return;       // calidad Media/Baja: solo una parte de las chispas de los emisores
       const p = take();
       p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.g = o.g ?? -20; p.drag = o.drag ?? 0.99; p.life = o.life ?? 1; p.size = o.size ?? 6; p.color = o.color ?? '#fff';
       p.kind = o.kind ?? 'glow'; p.shrink = o.shrink ?? 0.6; p.a = o.a ?? 1; p.vr = o.vr ?? 2; p.rot = rnd(0, TAU); p.ph = rnd(0, TAU); p.flut = rnd(10, 26); p.fade = o.fade;
       done(p);
     },
     /** Partículas que giran en órbita alrededor de un punto durante `life` s. */
-    orbit(x, y, { n = 6, r = 60, colors = ['#fff'], life = 1.6, size = [5, 9], speed = 3, kind = 'star' } = {}) {
+    orbit(x, y, { n: n0 = 6, r = 60, colors = ['#fff'], life = 1.6, size = [5, 9], speed = 3, kind = 'star' } = {}) {
+      const n = scaleN(n0);
       for (let i = 0; i < n; i++) {
         const p = take();
         p.kind = kind; p.color = pick(colors); p.x = x; p.y = y; p.ox = x; p.oy = y; p.ang = (i / n) * TAU; p.r = r * rnd(0.8, 1.15);
@@ -221,13 +229,16 @@ export function createFx(parent) {
     },
     /** Anillo que se expande. */
     ring(x, y, { color = '#fff', r0 = 10, r1 = 200, ms = 800, w = 4, delay = 0, alpha = 1, sq = 1 } = {}) {
-      if (rings.length >= 24) return;
+      if (rings.length >= 24 || quality.fx.particles <= 0) return;
       rings.push({ x, y, color, rgb: colorOf(color), r0, r1, life: ms / 1000, age: 0, w, delay: delay / 1000, alpha, sq });
       kick();
     },
     /** Polvo que vuela en curva desde (x0,y0) hasta (x1,y1); `onArrive(i)` se llama al llegar cada mota. */
     fly(x0, y0, x1, y1, { n = 12, colors = ['#e8d8a8'], ms = 1100, spread = 120, size = [4, 8], onArrive, kind = 'glow' } = {}) {
-      for (let i = 0; i < n; i++) {
+      const shown = scaleN(n);
+      // las motas que no se dibujan (calidad baja) igualmente «llegan»: el contador de polvo del marcador no cambia
+      if (onArrive) for (let i = shown; i < n; i++) setTimeout(() => onArrive(i), ms * 0.95 + i * 20);
+      for (let i = 0; i < shown; i++) {
         const mx = (x0 + x1) / 2 + rnd(-spread, spread), my = Math.min(y0, y1) - rnd(20, spread);
         const p = take();
         p.kind = kind; p.color = pick(colors); p.fly = true; p.x = x0; p.y = y0; p.x0 = x0 + rnd(-14, 14); p.y0 = y0 + rnd(-14, 14); p.cx = mx; p.cy = my; p.x1 = x1; p.y1 = y1;

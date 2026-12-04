@@ -545,6 +545,58 @@ test('holdem: 200 manos solo con bots sin excepciones y con fichas conservadas',
   assert.ok(arcanaUsed > 5, 'los bots deberían usar arcanos a veces');
 });
 
+// ───────────────────────── los bots no abusan de los arcanos ─────────────────────────
+
+function botArcanaStats(E, mk, cfg, hands, seed) {
+  const rng = mulberry32(seed);
+  const loadout = (i) => [[{ id: 'tower', level: 1 }, { id: 'magician', level: 2 }, { id: 'world', level: 3 }], [{ id: 'high_priestess', level: 1 }, { id: 'fool', level: 2 }, { id: 'devil', level: 1 }], [{ id: 'judgement', level: 3 }, { id: 'hanged_man', level: 1 }, { id: 'sun', level: 2 }]][i % 3];
+  let s = E.createGame({ players: Array.from({ length: 5 }, (_, i) => mk(i, loadout(i))), config: cfg, seed });
+  const perHand = [];
+  for (let h = 0; h < hands; h++) {
+    if (s.players.filter((p) => p.chips >= 20).length < 2) s = E.createGame({ players: Array.from({ length: 5 }, (_, i) => mk(i, loadout(i))), config: cfg, seed: seed + h });
+    s = E.startHand(s, rng).state;
+    let n = 0;
+    let guard = 0;
+    while (!E.pending(s).handOver) {
+      assert.ok(guard++ < 300);
+      const pd = E.pending(s);
+      const a = E.botAction(s, pd.playerId, rng) || E.timeoutAction(s, pd.playerId);
+      let r = E.applyAction(s, pd.playerId, a, rng);
+      if (r.error) r = E.applyAction(s, pd.playerId, E.timeoutAction(s, pd.playerId), rng);
+      if (a.type === 'arcana' && !r.error) n++;
+      s = r.state;
+    }
+    perHand.push(n);
+  }
+  return perHand;
+}
+
+for (const [name, E, cfg] of [['blackjack', BJ, { minBet: 10, maxBet: 100 }], ['holdem', HE, { smallBlind: 5, bigBlind: 10 }]]) {
+  test(`${name}: en 200 manos solo con bots, como mucho una invocación por mano y frecuencia baja`, () => {
+    const mk = (i, arcana) => ({ id: 'b' + i, name: 'Bot' + i, chips: 5000, bot: true, arcana });
+    const per = botArcanaStats(E, mk, cfg, 200, 4242);
+    assert.ok(Math.max(...per) <= 1, 'más de una invocación de bots en una mano');
+    const total = per.reduce((a, b) => a + b, 0);
+    assert.ok(total >= 3, `los bots deberían invocar alguna vez (${total})`);
+    assert.ok(total / per.length <= 0.3, `demasiadas invocaciones por mano (${total / per.length})`);
+    assert.equal(per[0], 0, 'ningún bot invoca en la primera mano');
+  });
+  test(`${name}: un bot recién sentado no invoca en sus dos primeras manos`, () => {
+    const rng = mulberry32(99);
+    let s = E.createGame({ players: ['a', 'b'].map((id) => ({ id, name: id, chips: 5000, bot: true, arcana: [] })), config: cfg, seed: 3 });
+    s = E.addPlayer(s, { id: 'n', name: 'n', chips: 5000, bot: true, arcana: [{ id: 'tower', level: 1 }, { id: 'magician', level: 2 }, { id: 'world', level: 3 }] });
+    for (let h = 0; h < 2; h++) {
+      s = E.startHand(s, rng).state;
+      while (!E.pending(s).handOver) {
+        const pd = E.pending(s);
+        const a = E.botAction(s, pd.playerId, rng) || E.timeoutAction(s, pd.playerId);
+        assert.ok(!(a.type === 'arcana' && pd.playerId === 'n'), 'el recién llegado invocó demasiado pronto');
+        s = E.applyAction(s, pd.playerId, a, rng).state;
+      }
+    }
+  });
+}
+
 // ───────────────────────── cada arcano se puede invocar ─────────────────────────
 
 function cardsBj(s) {

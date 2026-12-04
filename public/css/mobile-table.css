@@ -204,9 +204,9 @@
 .tbl.mob .chiprow { display: flex; gap: .4rem; width: 100%; }
 .tbl.mob .chiprow > * { flex: 1 1 0; min-width: 0; justify-content: center; height: 44px; padding: 0 .3rem; font-size: .76rem; }
 .tbl.mob .chipbtn .chip { --u: 8px; }
-.tbl.mob .sl { width: 100%; gap: .5rem; }
-.tbl.mob .sl input[type=range] { flex: 1 1 auto; width: auto; min-width: 0; height: 44px; }
-.tbl.mob .sl .amount { min-width: 3.6ch; font-size: 1.15rem; }
+.tbl.mob .tbl-sl { width: 100%; gap: .5rem; }
+.tbl.mob .tbl-sl input[type=range] { flex: 1 1 auto; width: auto; min-width: 0; height: 44px; }
+.tbl.mob .tbl-sl .amount { min-width: 3.6ch; font-size: 1.15rem; }
 .tbl.mob input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; }
 .tbl.mob input[type=range]::-webkit-slider-thumb { width: 28px; height: 34px; margin-top: -13px; border-radius: 6px 6px 14px 14px; }
 .tbl.mob input[type=range]::-moz-range-track { height: 8px; border-radius: 4px; }
@@ -281,7 +281,7 @@
 .tbl.mob-land .grp.acts .btn.big, .tbl.mob-land .m-raise-trig { height: 48px; font-size: .66rem; }
 .tbl.mob-land .grp.bet .btn.big { height: 48px; }
 .tbl.mob-land .chiprow > * { height: 44px; font-size: .7rem; }
-.tbl.mob-land .sl input[type=range] { height: 44px; }
+.tbl.mob-land .tbl-sl input[type=range] { height: 44px; }
 .tbl.mob-land .m-step { width: 44px; height: 44px; }
 .tbl.mob-land .grp.raise { padding: .35rem; gap: .35rem; }
 .tbl.mob-land .tbl-side { left: auto; right: 0; top: 0; bottom: 0; width: min(360px, 62%) !important; height: auto; max-height: none; transform: translateX(105%); border: 1px solid var(--gold-dim); border-right: 0; border-radius: 14px 0 0 14px; }

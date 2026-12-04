@@ -168,7 +168,7 @@ export class HoldemTable extends TableBase {
     this.bRaise = h('button', { class: 'btn big primary', type: 'button', onclick: () => this.submitRaise() }, 'Subir ', h('kbd', {}, 'R'));
     this.raiseGrp = h('div', { class: 'grp raise' },
       h('div', { class: 'chiprow' }, this.bHalf, this.bPot, this.bAll),
-      h('div', { class: 'sl' }, this.slider, this.amount), this.bRaise);
+      h('div', { class: 'tbl-sl' }, this.slider, this.amount), this.bRaise);
     this.row = h('div', { class: 'grp acts' }, this.bFold, this.bCall);
     host.append(this.msg, h('div', { class: 'hd-ctl' }, this.row, this.raiseGrp));
     this.rr = { min: 0, max: 0 };
@@ -222,10 +222,14 @@ export class HoldemTable extends TableBase {
     }
     const myTurn = view.turn === this.youId;
     const any = lg.fold || lg.check || lg.call || rr || lg.allin;
+    const me = (view.players || []).find((p) => p.id === this.youId);
     let t;
     if (myTurn && any) t = callN ? `Tu turno · ${fmt(callN)} para igualar` : 'Tu turno';
     else if (view.phase === 'showdown' || view.winners) t = 'Mano resuelta';
     else if (view.phase === 'waiting') t = 'Esperando la siguiente mano…';
+    else if (me?.folded) t = 'Te has retirado · esperas la próxima mano';
+    else if (me?.allIn) t = 'Estás all-in · la mesa decide';
+    else if (me?.out) t = 'Esperas la próxima mano';
     else {
       const tp = (view.players || []).find((p) => p.id === view.turn);
       t = tp ? `Turno de ${tp.name}` : 'Espera tu turno';
@@ -233,6 +237,7 @@ export class HoldemTable extends TableBase {
     this.msg.textContent = t;
     this.msg.classList.toggle('hot', !!(myTurn && any));
     this.root.classList.toggle('my-turn', !!(myTurn && any));
+    this.root.classList.toggle('ctl-idle', !(myTurn && any)); // fuera de tu turno la barra se queda en un estado compacto (solo mensaje)
   }
   onKey(k, e) {
     if (!this.view?.you) return false;

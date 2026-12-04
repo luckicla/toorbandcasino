@@ -6,6 +6,7 @@ import { deckBox3D } from './deckui.js';
 import { loadDecks, deckName, DECK_BOX_EXOTIC_ODDS, pct } from './decks.js';
 import { music } from './audio/music.js';
 import { rayTexture } from './openfx.js';
+import { quality } from './quality.js';
 
 const SHARD_COLORS = ['#ffe9a8', '#ffffff', '#e8c56d', '#ff8a5a', '#fff3c4'];
 
@@ -200,6 +201,10 @@ function scene({ deckId, exotic, fromPack, isNew, dust, onEquip }) {
       // volteo de las cartas
       await Promise.all(P.cards.map((c, i) => wait(i * 90).then(() => {
         const inner = c.querySelector('.bx-card-in');
+        if (!quality.fx.flip3d) {   // calidad Baja: fundido en lugar de giro 3D (el CSS anula la rotación; ver css/quality.css)
+          const [fb, ff] = [c.querySelector('.bx-cback'), c.querySelector('.bx-cfront')];
+          return Promise.all([A(fb, [{ opacity: 1 }, { opacity: 0 }], { duration: 480, easing: 'ease-out' }), A(ff, [{ opacity: 0 }, { opacity: 1 }], { duration: 480, easing: 'ease-out' })]);
+        }
         return A(inner, [{ transform: 'rotateY(180deg)' }, { transform: 'rotateY(0deg)' }], { duration: 700, easing: 'cubic-bezier(.3,1.2,.5,1)' });
       })));
       if (exotic) for (const c of P.cards) c.classList.add('shine');

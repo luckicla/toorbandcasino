@@ -1,5 +1,6 @@
 // Utilidades de interfaz: hiperscript, toasts, modales, estados de carga/error.
 import { icon, coin } from './icons.js';
+import { quality } from './quality.js';
 import './tooltip.js'; // tooltip rico de arcanos por delegación global (se autoinstala)
 
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -214,31 +215,61 @@ export function busy(btn, fn) {
   };
 }
 
-/** Inclinación 3D con brillo especular que sigue al cursor. Devuelve limpiador. */
-export function tilt(el, { max = 14, onMove } = {}) {
-  let raf = 0;
+/**
+ * Inclinación 3D con brillo especular que sigue al cursor. Devuelve limpiador.
+ * Coste casi nulo: la caja del elemento se mide una vez al entrar (no en cada movimiento), todos los pointermove de un
+ * fotograma se funden en UNA escritura en rAF, y solo se tocan variables CSS que el CSS usa en `transform`/`opacity`
+ * (--rx/--ry giran la capa, --gx/--gy desplazan el brillo ya pintado, --dist su opacidad): nada se repinta.
+ * Solo con calidad Alta (quality.fx.tilt); en Media/Baja no hay inclinación continua (el CSS pone un :hover estático).
+ */
+export function tilt(el, { max = 14, onMove, rig = null } = {}) {
+  // `rig` (js/tiltrig.js): escribe transform/opacity directamente en unas pocas capas y NO toca variables CSS del elemento
+  // (más barato: no cambia nada heredado). Sin `rig` se mantienen las variables --rx/--ry/--mx/--my/--dist de siempre.
+  let raf = 0, rect = null, px = 0, py = 0, active = false, lk = '';
+  const put = (k, v) => el.style.setProperty(k, v);
   const set = (nx, ny) => {
-    el.style.setProperty('--ry', (nx * max).toFixed(2) + 'deg');
-    el.style.setProperty('--rx', (-ny * max).toFixed(2) + 'deg');
-    el.style.setProperty('--mx', ((nx + 1) * 50).toFixed(1) + '%');
-    el.style.setProperty('--my', ((ny + 1) * 50).toFixed(1) + '%');
-    el.style.setProperty('--dist', Math.min(1, Math.hypot(nx, ny)).toFixed(3));
+    const rx = (-ny * max).toFixed(1), ry = (nx * max).toFixed(1);
+    const key = rx + '|' + ry;
+    if (key === lk) return;                  // mismo píxel de inclinación: nada que escribir
+    lk = key;
+    const dist = Math.min(1, Math.hypot(nx, ny));
+    if (rig) rig(nx, ny, dist, rx, ry);
+    else {
+      put('--ry', ry + 'deg'); put('--rx', rx + 'deg');
+      put('--gx', nx.toFixed(3)); put('--gy', ny.toFixed(3));
+      put('--mx', ((nx + 1) * 50).toFixed(1) + '%'); put('--my', ((ny + 1) * 50).toFixed(1) + '%');
+      put('--dist', dist.toFixed(3));
+    }
     onMove?.(nx, ny);
   };
-  const move = (e) => {
-    const r = el.getBoundingClientRect();
-    const nx = clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1.2, 1.2);
-    const ny = clamp(((e.clientY - r.top) / r.height) * 2 - 1, -1.2, 1.2);
-    cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => set(nx, ny));
+  const frame = () => {
+    raf = 0;
+    if (!active) return;
+    if (!rect) rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    set(clamp(((px - rect.left) / rect.width) * 2 - 1, -1.2, 1.2), clamp(((py - rect.top) / rect.height) * 2 - 1, -1.2, 1.2));
   };
-  const enter = () => { el.classList.add('is-tilting'); };
-  const leave = () => { el.classList.remove('is-tilting'); cancelAnimationFrame(raf); set(0, 0); el.style.setProperty('--mx', '50%'); el.style.setProperty('--my', '40%'); };
-  el.addEventListener('pointermove', move);
+  const invalidate = () => { rect = null; };
+  const move = (e) => { if (!active) return; px = e.clientX; py = e.clientY; if (!raf) raf = requestAnimationFrame(frame); };
+  const enter = () => {
+    if (!quality.fx.tilt) return;
+    active = true; rect = el.getBoundingClientRect(); el.classList.add('is-tilting');
+    window.addEventListener('scroll', invalidate, { passive: true, capture: true }); window.addEventListener('resize', invalidate, { passive: true });
+  };
+  const leave = () => {
+    if (!active) return;
+    active = false; el.classList.remove('is-tilting'); cancelAnimationFrame(raf); raf = 0; rect = null;
+    window.removeEventListener('scroll', invalidate, { capture: true }); window.removeEventListener('resize', invalidate);
+    lk = ''; set(0, 0);
+    if (!rig) { put('--mx', '50%'); put('--my', '40%'); put('--gx', '0'); put('--gy', '0'); }
+    else if (!quality.fx.tilt) rig(null);     // calidad bajada: las capas vuelven al CSS (pose de :hover de Media / plano de Baja)
+  };
+  el.addEventListener('pointermove', move, { passive: true });
   el.addEventListener('pointerenter', enter);
   el.addEventListener('pointerleave', leave);
-  set(0, 0);
-  return () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerenter', enter); el.removeEventListener('pointerleave', leave); cancelAnimationFrame(raf); };
+  const offQ = quality.onChange(() => { if (!quality.fx.tilt) { leave(); rig?.(null); } });   // al bajar la calidad se suelta la inclinación
+  if (!rig) { set(0, 0); put('--gx', '0'); put('--gy', '0'); }
+  return () => { offQ(); leave(); el.removeEventListener('pointermove', move); el.removeEventListener('pointerenter', enter); el.removeEventListener('pointerleave', leave); cancelAnimationFrame(raf); };
 }
 
 /** Giroscopio → inclinación (móvil). Pide permiso en iOS tras un gesto. */
@@ -246,7 +277,7 @@ export function gyroTilt(targets) {
   if (!('DeviceOrientationEvent' in window) || !window.matchMedia('(pointer: coarse)').matches) return () => {};
   let on = false;
   const handler = (e) => {
-    if (e.gamma == null) return;
+    if (e.gamma == null || !quality.fx.tilt) return;     // Media/Baja: sin inclinación continua
     const nx = clamp(e.gamma / 30, -1, 1);
     const ny = clamp(((e.beta ?? 45) - 45) / 30, -1, 1);
     for (const t of targets()) {

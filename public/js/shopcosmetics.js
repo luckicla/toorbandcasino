@@ -4,6 +4,7 @@ import { store } from './store.js';
 import { h, fromHTML, tilt, gyroTilt, toast, toastError, loading, fmt, openModal } from './ui.js';
 import { icon, coin } from './icons.js';
 import { svgMask } from './assets.js';
+import { packRig } from './tiltrig.js';
 import {
   loadCosmeticsArt, cosmeticsOfKind, COSMETICS, COSMETIC_PACK, KINDS, KIND_PLURAL, KIND_NAMES, RARITY_NAMES, normCos, packSVG, packRawSVG,
 } from './cosmeticsart.js';
@@ -55,10 +56,10 @@ export function createCosmeticsShop({ cleanups }) {
   function hero() {
     const p = pack();
     const svg = packSVG(true), mask = svgMask(packRawSVG());
-    const face = h('div.pack3d-face', fromHTML(svg, 'pack3d-art'), h('div.pack3d-holo'), h('div.pack3d-glare'));
+    const face = h('div.pack3d-face', fromHTML(svg, 'pack3d-art'), h('div.pack3d-holo', h('i')), h('div.pack3d-glare', h('i')));
     const layers = [3, 2, 1].map((k) => h('div.pack3d-layer', { style: { transform: `translateZ(${-k * 4}px)`, filter: `brightness(${1 - k * .18})` } }));
-    const pack3d = h('div.pack3d.mirror-pack', { style: { '--pack-mask': mask }, role: 'img', 'aria-label': p.name }, h('div.pack3d-float', h('div.pack3d-tilt', ...layers, face)), h('div.pack3d-shadow'));
-    cleanups.push(tilt(pack3d, { max: 18 }));
+    const pack3d = h('div.pack3d.mirror-pack', { style: { '--pack-mask': mask }, role: 'img', 'aria-label': p.name }, h('div.pack3d-float', h('div.pack3d-tilt', ...layers, h('div.pack3d-dshadow', h('i')), face)), h('div.pack3d-shadow'));
+    cleanups.push(tilt(pack3d, { max: 18, rig: packRig(pack3d) }));
     tiltTargets.push(pack3d);
     pack3d.addEventListener('click', () => buyPack());
     const pc = oddsPct(p.odds);

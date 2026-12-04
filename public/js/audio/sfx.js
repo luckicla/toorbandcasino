@@ -2,6 +2,7 @@
 //   import { sfx } from '../audio/sfx.js';  sfx.play('deal', { delay: 0.2 })
 // Nombres: deal · flip · shuffle · chips · bet · call · win · lose · blackjack · arcano · presagio · rasgar · click · hover · menu ·
 //          comun · rara · epica · mitica · exotica (revelado por rareza)
+//          grieta · tension · estallido · reflejo (cristal del Sobre del Espejo; ver GLASS_SFX abajo)
 // Baraja de la sala: deal · flip · shuffle aceptan { deck: {id, exotic} } y suenan con el set propio de esa baraja (ver DECK_SFX abajo).
 import { music } from './music.js';
 import { SFX as BASE } from './stingers.js';
@@ -11,6 +12,7 @@ export const DECK_EVENTS = ['deal', 'flip', 'shuffle'];
 export const sfx = {
   play(name, opts) {
     try {
+      if (GLASS_SFX[name]) return music.sfxFn('glass:' + name, GLASS_SFX[name], opts || {}, GLASS_COOLDOWN[name]);
       const d = opts && opts.deck;
       if (d && DECK_EVENTS.includes(name)) {
         const fn = deckSfx(d, name);
@@ -376,3 +378,57 @@ export function deckSfx(deck, ev) {
   const exotic = typeof deck === 'object' && !!deck?.exotic;
   return exotic ? (E, t, o = {}) => fn(E, t, { ...o, exotic: true }) : fn;
 }
+
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════
+   Cristal del Sobre del Espejo (cosmeticopening.js): el espejo se agrieta (grieta ×N + tension), estalla (estallido) y cada
+   reflejo se revela con un tintineo de cristal (reflejo, opts.r = 0 común … 3 mítico) bajo el stinger de su rareza.
+   Síntesis pura por el bus 'fx' (parciales inarmónicos de vidrio + ruido filtrado); nivel medido con render offline.
+   ═══════════════════════════════════════════════════════════════════════════════════════════════ */
+const GLASS = [1, 2.32, 4.25, 6.63];
+const glassOut = (E, pan) => outOf(E, pan);
+export const GLASS_COOLDOWN = { grieta: 0.02, tension: 0.5, estallido: 0.4, reflejo: 0.12 };
+export const GLASS_SFX = {
+  /** Una grieta que corre por el cristal: chasquido seco + tintineo agudo (opts.i = nº de grieta, sube el tono). */
+  grieta(E, t, opts = {}) {
+    const g = clampN(opts.gain ?? 1, 0, 2), i = opts.i || 0, d = glassOut(E, opts.pan ?? rnd(-0.35, 0.35));
+    nz(E, d, t, { type: 'highpass', f: 3800, amp: 0.3 * g, dec: 0.003 });
+    nz(E, d, t, { f: rnd(2600, 4200), f2: 7500, q: 1.4, amp: 0.16 * g, att: 0.001, dec: 0.02, len: 0.09 });
+    partials(E, d, t + 0.004, 2300 + i * 190 + rnd(0, 120), GLASS.slice(0, 3), { amp: 0.09 * g, dec: 0.05, tilt: 0.6 });
+    return 0.2;
+  },
+  /** La tensión antes de romperse: crujido grave de vidrio que se tensa (sube y se aprieta durante ~0.9 s). */
+  tension(E, t, opts = {}) {
+    const g = clampN(opts.gain ?? 1, 0, 2), d = glassOut(E, 0);
+    nz(E, d, t, { f: 900, f2: 4200, q: 3.5, amp: 0.13 * g, att: 0.5, dec: 0.2, len: 0.95 });
+    tn(E, d, t, { f: 380, f2: 1250, glide: 0.9, type: 'triangle', amp: 0.12 * g, att: 0.4, dec: 0.15, lp: 2600 });
+    for (let k = 0; k < 7; k++) nz(E, d, t + 0.12 + k * 0.11 + rnd(0, 0.05), { f: rnd(2200, 5200), q: 5, amp: (0.09 + k * 0.012) * g, dec: 0.003 });
+    return 1.1;
+  },
+  /** El espejo estalla: golpe grave + chasquido ancho + lluvia de esquirlas tintineando. */
+  estallido(E, t, opts = {}) {
+    const g = clampN(opts.gain ?? 1, 0, 2), d = glassOut(E, 0);
+    tn(E, d, t, { f: 150, f2: 48, glide: 0.12, amp: 0.34 * g, dec: 0.07 });
+    nz(E, d, t, { type: 'lowpass', f: 1400, amp: 0.2 * g, dec: 0.02 });
+    nz(E, d, t, { type: 'highpass', f: 2500, amp: 0.2 * g, att: 0.0008, dec: 0.06 });
+    nz(E, d, t + 0.02, { f: 5200, f2: 1800, q: 0.7, amp: 0.1 * g, att: 0.005, dec: 0.12, len: 0.6 });
+    partials(E, d, t, 1900, GLASS, { amp: 0.12 * g, dec: 0.25, tilt: 0.7 });
+    const n = 26;
+    for (let k = 0; k < n; k++) {
+      const at = t + 0.03 + Math.pow(k / n, 1.5) * 1.35 + rnd(0, 0.025), fall = 1 - k / n;
+      partials(E, glassOut(E, rnd(-0.7, 0.7)), at, rnd(1700, 5200), GLASS.slice(0, 2 + (k % 2)), { amp: (0.035 + 0.07 * fall) * g, dec: 0.02 + rnd(0, 0.05), tilt: 0.55 });
+      if (k % 3 === 0) nz(E, d, at, { type: 'highpass', f: rnd(5000, 8000), amp: 0.05 * fall * g, dec: 0.004 });
+    }
+    return 1.8;
+  },
+  /** Tintineo de un reflejo al revelarse: opts.r = 0 común · 1 raro · 2 épico · 3 mítico (más notas, más brillo). */
+  reflejo(E, t, opts = {}) {
+    const g = clampN(opts.gain ?? 1, 0, 2), r = clampN(opts.r ?? 0, 0, 3), d = glassOut(E, 0);
+    const base = [2093, 2349, 2794, 3136][r];
+    nz(E, d, t, { type: 'highpass', f: 5000, amp: 0.07 * g, dec: 0.004 });
+    const notes = [1, 1.26, 1.5, 2, 2.52].slice(0, 2 + r);
+    notes.forEach((m, k) => partials(E, d, t + 0.03 + k * (0.07 - r * 0.008), base * m, GLASS.slice(0, 3), { amp: (0.055 + r * 0.008) * g, dec: 0.12 + r * 0.05, tilt: 0.55 }));
+    if (r >= 2) nz(E, d, t + 0.05, { type: 'highpass', f: 7000, amp: 0.025 * g, att: 0.12, dec: 0.2, len: 0.7 });
+    return 0.6 + r * 0.35;
+  },
+};

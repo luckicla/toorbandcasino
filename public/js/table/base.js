@@ -255,7 +255,7 @@ export class TableBase {
         const mine = actor === this.youId;
         if (id && this.art.BY_ID[id] && !mine) {
           const seat = this.seats.get(actor);
-          castFx(this, id, ev.orientation === 'reversed' ? 'reversed' : 'upright', seat?.avBox, null);
+          castFx(this, id, ev.orientation === 'reversed' ? 'reversed' : 'upright', seat?.avBox, null, { quick: true });
         }
       }
       if (ev.type === 'burn' || ev.type === 'bust') {

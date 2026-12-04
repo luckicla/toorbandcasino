@@ -6,6 +6,7 @@ import { whenVisible } from '../lazy.js';
 import { playOpening, forceCloseOpening } from '../opening.js';
 import { h, fromHTML, tilt, gyroTilt, toast, toastError, loading, errorState, fmt, obolos } from '../ui.js';
 import { icon, coin } from '../icons.js';
+import { packRig } from '../tiltrig.js';
 import { loadDecks, DECKS, DEFAULT_DECK, DECK_BOX_EXOTIC_ODDS, equippedDeck, equipDeck, normDeck, pct } from '../decks.js';
 import { deckBox3D, openDeckViewer, confirmBuyDeck } from '../deckui.js';
 import { playBoxOpening } from '../boxopening.js';
@@ -55,17 +56,17 @@ export async function mount(root, { query = {} } = {}) {
     const tiltTargets = [];
     packs.forEach((p, i) => {
       const artBox = h('div.pack3d-art');   // el arte (≈1.000 nodos) se construye al acercarse a la pantalla: con otra pestaña activa no se construye
-      const face = h('div.pack3d-face', artBox, h('div.pack3d-holo'), h('div.pack3d-glare'));
-      const layers = [3, 2, 1].map((k) => h('div.pack3d-layer', { style: { transform: `translateZ(${-k * 4}px)`, filter: `brightness(${1 - k * .18})` } }));
+      const face = h('div.pack3d-face', artBox, h('div.pack3d-holo', h('i')), h('div.pack3d-glare', h('i')));
+      const layers = [3, 2, 1].map((k) => h('div.pack3d-layer', { style: { transform: `translateZ(${-k * 4}px)`, '--k': k } }));   // el tono por capa lo calcula el CSS (sin filter por capa)
       const pack3d = h('div.pack3d.pack-pending', { style: { '--fd': -i * 1.1 + 's' }, role: 'img', 'aria-label': p.name },
-        h('div.pack3d-float', h('div.pack3d-tilt', ...layers, face)), h('div.pack3d-shadow'));
+        h('div.pack3d-float', h('div.pack3d-tilt', ...layers, h('div.pack3d-dshadow', h('i')), face)), h('div.pack3d-shadow'));
       cleanups.push(whenVisible(pack3d, () => {
         const art = packImg(p.id);   // dibujo + silueta (blob compartida) para la máscara de las capas 3D, el brillo y el holo
         artBox.append(art.el);
         pack3d.style.setProperty('--pack-mask', art.mask);
         pack3d.classList.remove('pack-pending');
       }));
-      cleanups.push(tilt(pack3d, { max: 18 }));
+      cleanups.push(tilt(pack3d, { max: 18, rig: packRig(pack3d) }));
       tiltTargets.push(pack3d);
       pack3d.addEventListener('click', () => (isMob() ? packSheet(card) : buy(p)));   // en móvil el toque abre el detalle (no compra a ciegas)
 

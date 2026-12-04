@@ -5,6 +5,9 @@ import { h, fromHTML, tilt, fmt, openModal, toastError } from './ui.js';
 import { whenVisible } from './lazy.js';
 import { icon, coin } from './icons.js';
 import { svgMask, arcanaOf } from './assets.js';
+import { svgImageUrl } from '../shared/art/cache.js';
+import { quality } from './quality.js';
+import { boxRig } from './tiltrig.js';
 import { DEFAULT_DECK, EXOTIC_ODDS, DECK_BOX_EXOTIC_ODDS, deckCard, deckBack, deckPreview, deckBox, exoticRange, pct } from './decks.js';
 
 export const FAN = [
@@ -15,6 +18,31 @@ export const FAN = [
 const SAMPLE = [null, { r: 'A', s: 'S' }, { r: '10', s: 'H' }, { r: 'J', s: 'C' }, { r: 'Q', s: 'D' }, { r: 'K', s: 'S' }];
 const PACK_NAMES = { moon: 'La Luna', star: 'La Estrella', sun: 'El Sol', world: 'El Mundo' };
 const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
+
+/**
+ * Arte de una cara de la caja. Alta: SVG en línea (como siempre). Media/Baja: UNA imagen rasterizada una sola vez
+ * (blob cacheada; el título usa la tipografía de reserva porque una imagen SVG no ve las fuentes web). En Baja además se quita
+ * el CSS animado de la caja exótica (queda quieta). Las exóticas con animación siguen en línea en Media.
+ */
+function boxArtEl(svg) {
+  const d = document.createElement('div');
+  d.className = 'bx-art';
+  if (!quality.is('high')) {
+    let sv = svg;
+    if (quality.is('low')) sv = sv.replace(/<style[\s\S]*?<\/style>/g, '');
+    if (!/<style[\s>]/.test(sv)) {
+      const src = svgImageUrl(sv, { allowText: true });
+      if (src) {
+        const img = document.createElement('img');
+        img.src = src; img.alt = ''; img.decoding = 'async'; img.draggable = false;
+        d.append(img);
+        return d;
+      }
+    }
+  }
+  d.innerHTML = svg || '';
+  return d;
+}
 
 /** Abanico de tres cartas en capas (parallax al inclinar). `silhouette`: sombra bloqueada con destello, sin revelar el arte. */
 export function deckFan(id, { exotic = false, silhouette = false, index = 0, still = false, tiltMax = 16 } = {}) {
@@ -50,10 +78,10 @@ export function deckBox3D(id, { exotic = false, silhouette = false, index = 0, s
   let exo = !!exotic;
   const openable = cards > 0 || full;
   const root = h('div.bx3d' + (exo ? '.exo' : '') + (silhouette ? '.sil' : '') + (still ? '.still' : '') + (spin ? '.spin' : ''), { style: { '--fd': -index * 0.9 + 's' } });
-  const art = (face, o = {}) => fromHTML(deckBox(id, { exotic: exo, face, ...o }), 'bx-art');
+  const art = (face, o = {}) => boxArtEl(deckBox(id, { exotic: exo, face, ...o }));
   const faces = [];
   const mk = (cls, face, o = {}, glare = false) => {
-    const f = h('div.bx-face.' + cls, glare && h('div.bx-glare'));
+    const f = h('div.bx-face.' + cls, glare && h('div.bx-glare', h('i')), cls === 'bx-front' && !silhouette && h('i.bx-band'));
     f._art = [face, o];
     faces.push(f);
     return f;
@@ -86,7 +114,7 @@ export function deckBox3D(id, { exotic = false, silhouette = false, index = 0, s
   const tl = h('div.bx3d-tilt', box);
   if (silhouette) tl.append(h('span.bx-lock', { html: icon('lock', 30) }));
   root.append(h('div.bx3d-float', h('div.bx3d-spin', tl)), h('div.bx3d-shadow'));
-  const offTilt = still ? () => {} : tilt(root, { max: tiltMax });
+  const offTilt = still ? () => {} : tilt(root, { max: tiltMax, rig: boxRig(root) });
   const offLazy = lazy ? whenVisible(root, fill) : (fill(), () => {});
 
   // giro completo arrastrando (visor)

@@ -9,6 +9,7 @@ import { createCustomizer } from '../profilecustomizer.js';
 import { icon } from '../icons.js';
 import { icoEl } from '../explain/dom.js';
 import { ensureExplainCss } from '../tooltip.js';
+import { qualitySelector } from '../quality.js';
 
 export const title = 'Tu perfil';
 
@@ -149,9 +150,11 @@ export function mount(root) {
   });
 
   paintHead(); fillForm();
-  page.append(h('div.page-title', h('h1', 'Tu perfil')), head, custom.el, statsBox, dataForm, pwForm, h('div.row.center', { style: 'margin-top:1rem' }, outBtn));
+  const qsel = qualitySelector();   // «Calidad gráfica»: Automática / Alta / Media / Baja
+  page.append(h('div.page-title', h('h1', 'Tu perfil')), head, custom.el, statsBox, h('section.noir.pf-quality', h('h3.panel-title', 'Calidad gráfica'), qsel.el), dataForm, pwForm, h('div.row.center', { style: 'margin-top:1rem' }, outBtn));
   page.classList.add('stack');
 
   A.user(me().username).then((r) => { statsBox.replaceChildren(h('h3.panel-title', 'Tus gestas'), statsBlock(r.user?.stats)); })
     .catch((e) => { statsBox.replaceChildren(h('h3.panel-title', 'Tus gestas'), h('p.dim.center', e.message)); });
+  return () => qsel.dispose();
 }

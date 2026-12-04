@@ -458,7 +458,7 @@ function runeRing(color) {
   return `<svg viewBox="-110 -110 220 220" xmlns="${SVGNS}"><g fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"><circle r="104" stroke-width="1.4"/><circle r="70" stroke-width="1"/><circle r="66" stroke-width=".6" opacity=".6"/>${ticks}${g}<path d="M0 -66L57 33H-57Z M0 66L-57 -33H57Z" stroke-width=".9" opacity=".8"/></g></svg>`;
 }
 
-export function castFx(table, id, ori, fromEl, label) {
+export function castFx(table, id, ori, fromEl, label, opts = {}) {
   const fx = table.fx;
   if (!fx) return;
   const fr = fx.getBoundingClientRect();
@@ -466,7 +466,9 @@ export function castFx(table, id, ori, fromEl, label) {
   const cx = fr.left + fr.width / 2, cy = fr.top + fr.height * 0.46;
   const rev = ori === 'reversed';
   const col = rev ? '#d3405a' : '#f0d283';
-  const wrap = h('div', { class: 'cast ' + (rev ? 'rev' : 'up') });
+  const quick = !!opts.quick; // invocación de un bot: breve, pequeña y sin tocar tus controles
+  const T = quick ? 0.42 : 1;
+  const wrap = h('div', { class: 'cast ' + (rev ? 'rev' : 'up') + (quick ? ' quick' : '') });
   const flash = h('div', { class: 'cast-flash' });
   const runes = h('div', { class: 'cast-runes', html: runeRing(col) });
   const runes2 = h('div', { class: 'cast-runes r2', html: runeRing(col) });
@@ -485,16 +487,18 @@ export function castFx(table, id, ori, fromEl, label) {
     { transform: `translate(0,0) scale(1.5) rotateZ(${rot}deg)`, opacity: 1, offset: 0.46 },
     { transform: `translate(0,0) scale(1.52) rotateZ(${rot}deg)`, opacity: 1, offset: 0.74, easing: 'ease-in' },
     { transform: `translate(0,-18px) scale(1.75) rotateZ(${rot}deg)`, opacity: 0, filter: 'blur(7px)' },
-  ], { duration: 2300, easing: 'linear' });
-  A(flash, [{ transform: 'scale(.1)', opacity: 0 }, { transform: 'scale(.4)', opacity: 0, offset: 0.34 }, { transform: 'scale(1.1)', opacity: 1, offset: 0.46 }, { transform: 'scale(3.4)', opacity: 0 }], { duration: 1500, delay: 250, easing: 'ease-out' });
-  A(runes, [{ transform: 'scale(.3) rotate(0)', opacity: 0 }, { transform: 'scale(1) rotate(60deg)', opacity: 0.95, offset: 0.35 }, { transform: 'scale(1.25) rotate(150deg)', opacity: 0 }], { duration: 2000, delay: 200, easing: 'ease-out' });
-  A(runes2, [{ transform: 'scale(.2) rotate(0)', opacity: 0 }, { transform: 'scale(.62) rotate(-90deg)', opacity: 0.8, offset: 0.4 }, { transform: 'scale(.8) rotate(-200deg)', opacity: 0 }], { duration: 2000, delay: 260, easing: 'ease-out' });
-  const capA = A(cap, [{ opacity: 0, transform: 'translate(-50%,10px)' }, { opacity: 1, transform: 'translate(-50%,0)', offset: 0.2 }, { opacity: 1, offset: 0.75 }, { opacity: 0, transform: 'translate(-50%,-8px)' }], { duration: 2300, delay: 500 });
+  ], { duration: 2300 * T, easing: 'linear' });
+  A(flash, [{ transform: 'scale(.1)', opacity: 0 }, { transform: 'scale(.4)', opacity: 0, offset: 0.34 }, { transform: 'scale(1.1)', opacity: 1, offset: 0.46 }, { transform: 'scale(3.4)', opacity: 0 }], { duration: 1500 * T, delay: 250 * T, easing: 'ease-out' });
+  A(runes, [{ transform: 'scale(.3) rotate(0)', opacity: 0 }, { transform: 'scale(1) rotate(60deg)', opacity: 0.95, offset: 0.35 }, { transform: 'scale(1.25) rotate(150deg)', opacity: 0 }], { duration: 2000 * T, delay: 200 * T, easing: 'ease-out' });
+  A(runes2, [{ transform: 'scale(.2) rotate(0)', opacity: 0 }, { transform: 'scale(.62) rotate(-90deg)', opacity: 0.8, offset: 0.4 }, { transform: 'scale(.8) rotate(-200deg)', opacity: 0 }], { duration: 2000 * T, delay: 260 * T, easing: 'ease-out' });
+  const capA = A(cap, [{ opacity: 0, transform: 'translate(-50%,10px)' }, { opacity: 1, transform: 'translate(-50%,0)', offset: 0.2 }, { opacity: 1, offset: 0.75 }, { opacity: 0, transform: 'translate(-50%,-8px)' }], { duration: 2300 * T, delay: 500 * T });
   capA.onfinish = () => wrap.remove();
-  table.stage.classList.remove('cast-up', 'cast-rev'); void table.stage.offsetWidth;
-  table.stage.classList.add(rev ? 'cast-rev' : 'cast-up');
-  setTimeout(() => table.stage.classList.remove('cast-up', 'cast-rev'), 1800);
-  setTimeout(() => wrap.remove(), 3200);
+  if (!quick) {
+    table.stage.classList.remove('cast-up', 'cast-rev'); void table.stage.offsetWidth;
+    table.stage.classList.add(rev ? 'cast-rev' : 'cast-up');
+    setTimeout(() => table.stage.classList.remove('cast-up', 'cast-rev'), 1800);
+  }
+  setTimeout(() => wrap.remove(), quick ? 1400 : 3200);
 }
 
 /* =================================================================== PANEL */

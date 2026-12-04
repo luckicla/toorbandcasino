@@ -7,6 +7,7 @@ import { loadArt, logoMarkSVG } from './assets.js';
 import { h, $, countTo, toast, reducedMotion } from './ui.js';
 import { icon, coin } from './icons.js';
 import { avatarWithFrame } from './cosmeticsui.js';
+import { quality } from './quality.js';
 // Audio (≈90 KB) y menús contextuales (≈37 KB) no hacen falta para el primer pintado: se cargan tras él (ver `cargaDiferida`).
 
 /* ───────── Ambiente: estrellas, polvo flotante, resplandor de velas ───────── */
@@ -14,15 +15,21 @@ function buildAmbient() {
   const amb = $('#ambient');
   amb.append(h('div.amb-vignette'), h('div.amb-noise'), h('div.amb-glow.l'), h('div.amb-glow.r'));
   const mobile = window.innerWidth < 700;
-  const stars = h('div.amb-stars');
-  for (let i = 0; i < (mobile ? 40 : 80); i++) {
-    stars.append(h('i', { style: { left: Math.random() * 100 + '%', top: Math.random() * 100 + '%', '--s': (Math.random() * 1.8 + 0.6).toFixed(2) + 'px', '--d': (Math.random() * 5 + 3).toFixed(1) + 's', '--dl': (-Math.random() * 6).toFixed(1) + 's', '--o': (Math.random() * 0.6 + 0.25).toFixed(2) } }));
-  }
-  const dust = h('div.amb-dust');
-  if (!reducedMotion()) for (let i = 0; i < (mobile ? 16 : 34); i++) {
-    dust.append(h('i', { style: { left: Math.random() * 100 + '%', '--s': (Math.random() * 3 + 1.2).toFixed(1) + 'px', '--d': (Math.random() * 28 + 22).toFixed(1) + 's', '--dl': (-Math.random() * 40).toFixed(1) + 's', '--x': ((Math.random() - 0.5) * 120).toFixed(0) + 'px', '--o': (Math.random() * 0.45 + 0.2).toFixed(2) } }));
-  }
+  const stars = h('div.amb-stars'), dust = h('div.amb-dust');
   amb.append(stars, dust);
+  // Estrellas y polvo según la calidad gráfica (Alta: todas · Media: ~40 % · Baja: ninguna; ver js/quality.js).
+  const fill = () => {
+    const k = quality.fx.ambient;
+    stars.replaceChildren(); dust.replaceChildren();
+    for (let i = 0, n = Math.round((mobile ? 40 : 80) * k); i < n; i++) {
+      stars.append(h('i', { style: { left: Math.random() * 100 + '%', top: Math.random() * 100 + '%', '--s': (Math.random() * 1.8 + 0.6).toFixed(2) + 'px', '--d': (Math.random() * 5 + 3).toFixed(1) + 's', '--dl': (-Math.random() * 6).toFixed(1) + 's', '--o': (Math.random() * 0.6 + 0.25).toFixed(2) } }));
+    }
+    if (!reducedMotion()) for (let i = 0, n = Math.round((mobile ? 16 : 34) * k); i < n; i++) {
+      dust.append(h('i', { style: { left: Math.random() * 100 + '%', '--s': (Math.random() * 3 + 1.2).toFixed(1) + 'px', '--d': (Math.random() * 28 + 22).toFixed(1) + 's', '--dl': (-Math.random() * 40).toFixed(1) + 's', '--x': ((Math.random() - 0.5) * 120).toFixed(0) + 'px', '--o': (Math.random() * 0.45 + 0.2).toFixed(2) } }));
+    }
+  };
+  fill();
+  quality.onChange(fill);
 }
 
 /* ───────── HUD ───────── */

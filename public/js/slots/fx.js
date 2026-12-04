@@ -1,6 +1,8 @@
 // Cascada de monedas, chispas y confeti de «El Oráculo» sobre UN canvas (coordenadas del escenario). Las monedas son sprites
 // pre-dibujados (12 fotogramas de giro) que se copian con drawImage: sin filtros ni sombras por partícula. El bucle rAF se detiene
 // cuando no queda ninguna partícula viva.
+import { quality } from '../quality.js';
+
 const TAU = Math.PI * 2;
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -95,16 +97,17 @@ export function createFx(canvas, { W, H }) {
     setFloor(y) { floorY = y; },
     /** Fuente de monedas: n monedas lanzadas hacia arriba desde (x,y) con abanico, repartidas en `span` segundos. */
     fountain(x, y, n, { span = 1.2, power = 1, spread = 520 } = {}) {
+      n = quality.coins(n);
       for (let i = 0; i < n; i++) coinP(x + rnd(-30, 30), y, rnd(-spread, spread) * power * 0.7, -rnd(700, 1250) * power, (i / n) * span);
     },
     /** Lluvia de monedas desde arriba. */
-    rain(n, { span = 1.6, x0 = 60, x1 = W - 60 } = {}) { for (let i = 0; i < n; i++) coinP(rnd(x0, x1), rnd(-80, -10), rnd(-80, 80), rnd(40, 240), (i / n) * span); },
+    rain(n, { span = 1.6, x0 = 60, x1 = W - 60 } = {}) { n = quality.coins(n); for (let i = 0; i < n; i++) coinP(rnd(x0, x1), rnd(-80, -10), rnd(-80, 80), rnd(40, 240), (i / n) * span); },
     /** Chispas (polvo de oro) en un punto. */
-    burst(x, y, n = 18, { color = 'gold', speed = 300, g = 280 } = {}) { for (let i = 0; i < n; i++) { const a = rnd(0, TAU), v = rnd(0.25, 1) * speed; sparkP(x, y, Math.cos(a) * v, Math.sin(a) * v - 60, { color, g }); } },
+    burst(x, y, n = 18, { color = 'gold', speed = 300, g = 280 } = {}) { n = quality.particles(n); for (let i = 0; i < n; i++) { const a = rnd(0, TAU), v = rnd(0.25, 1) * speed; sparkP(x, y, Math.cos(a) * v, Math.sin(a) * v - 60, { color, g }); } },
     /** Confeti de estrellas desde los lados. */
-    stars(n, colors = ['gold', 'pink', 'teal', 'white']) { for (let i = 0; i < n; i++) { const left = i % 2 === 0; sparkP(left ? -10 : W + 10, rnd(H * 0.35, H * 0.8), (left ? 1 : -1) * rnd(300, 900), -rnd(250, 800), { color: colors[i % colors.length], g: 520, life: rnd(1.2, 2.2), size: rnd(14, 32), delay: rnd(0, 0.9) }); } },
+    stars(n, colors = ['gold', 'pink', 'teal', 'white']) { n = quality.particles(n); for (let i = 0; i < n; i++) { const left = i % 2 === 0; sparkP(left ? -10 : W + 10, rnd(H * 0.35, H * 0.8), (left ? 1 : -1) * rnd(300, 900), -rnd(250, 800), { color: colors[i % colors.length], g: 520, life: rnd(1.2, 2.2), size: rnd(14, 32), delay: rnd(0, 0.9) }); } },
     /** Rastro en un punto (para la bola de la palanca, símbolos). */
-    glint(x, y, color = 'white') { sparkP(x, y, rnd(-30, 30), rnd(-60, -10), { color, size: rnd(18, 30), life: 0.5, g: 0 }); },
+    glint(x, y, color = 'white') { if (quality.fx.particles <= 0) return; sparkP(x, y, rnd(-30, 30), rnd(-60, -10), { color, size: rnd(18, 30), life: 0.5, g: 0 }); },
     clear() { parts.length = 0; },
     get busy() { return parts.length > 0; },
     destroy() { cancelAnimationFrame(raf); raf = 0; parts.length = 0; },
