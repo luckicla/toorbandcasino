@@ -43,6 +43,15 @@ export function createFelt(host, { denoms = [10, 50, 100, 250] } = {}) {
   const dims = () => (orient === 'land' ? GRID : { w: GRID.h, h: GRID.w });
   const pct = (r) => { const d = dims(); return { left: (r.x / d.w) * 100 + '%', top: (r.y / d.h) * 100 + '%', width: (r.w / d.w) * 100 + '%', height: (r.h / d.h) * 100 + '%' }; };
   function place(node, s) { const p = pct(rectOf(s)); Object.assign(node.style, p); }
+  /** Dónde se pintan las fichas de OTROS jugadores: en las casillas anchas (docenas, simples) a un lado, para no tapar el rótulo. */
+  function otherPct(s) {
+    const r = rectOf(s), d = dims();
+    const wide = !s.hot && (r.w >= 1.5 || r.h >= 1.5);
+    if (!wide) return centerPct(s);
+    const horiz = r.w >= r.h;
+    const x = horiz ? r.x + Math.min(0.55, r.w * 0.16) : r.x + r.w / 2, y = horiz ? r.y + r.h / 2 : r.y + Math.min(0.55, r.h * 0.16);
+    return { left: (x / d.w) * 100 + '%', top: (y / d.h) * 100 + '%' };
+  }
   function centerPct(s) { const r = rectOf(s), d = dims(); return { left: ((r.x + r.w / 2) / d.w) * 100 + '%', top: ((r.y + r.h / 2) / d.h) * 100 + '%' }; }
 
   function layout() {
@@ -51,7 +60,7 @@ export function createFelt(host, { denoms = [10, 50, 100, 250] } = {}) {
     root.style.aspectRatio = `${d.w} / ${d.h * (orient === 'land' ? ROW_H.land : ROW_H.port)}`;
     for (const s of spots.cells) place(cellEls.get(s.key), s);
     for (const [k, m] of markEls) { const c = centerPct(spotByKey.get(k)); m.el.style.left = c.left; m.el.style.top = c.top; }
-    for (const [k, e] of otherEls) { const c = centerPct(spotByKey.get(k)); e.style.left = c.left; e.style.top = c.top; }
+    for (const [k, e] of otherEls) { const c = otherPct(spotByKey.get(k)); e.style.left = c.left; e.style.top = c.top; }
     if (hoverSpot) showRing(hoverSpot);
   }
 
@@ -122,7 +131,7 @@ export function createFelt(host, { denoms = [10, 50, 100, 250] } = {}) {
     for (const [k, arr] of by) {
       const s = spotByKey.get(k); if (!s) continue;
       let e = otherEls.get(k);
-      if (!e) { e = el('div', 'rl-others'); const c = centerPct(s); e.style.left = c.left; e.style.top = c.top; markLayer.append(e); otherEls.set(k, e); }
+      if (!e) { e = el('div', 'rl-others'); const c = otherPct(s); e.style.left = c.left; e.style.top = c.top; markLayer.append(e); otherEls.set(k, e); }
       const sig = arr.map((x) => x.color + x.amt).join();
       if (e.dataset.sig === sig) continue;
       e.dataset.sig = sig;

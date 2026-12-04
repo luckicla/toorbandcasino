@@ -150,7 +150,7 @@ export function buildMachine(L) {
 
   // bandeja
   const t = L.tray;
-  const tray = h('div.sl-tray', { style: { left: t.x + 'px', top: t.y + 'px', width: t.w + 'px', height: t.h + 'px' } });
+  const tray = h('div.sl-tray', { style: { left: t.x + 'px', top: t.y + 'px', width: t.w + 'px', height: t.h + 'px', transform: `translateZ(${Math.round(26 + Math.max(0, t.h - 108) * 0.17)}px) rotateX(-9deg)` } });
   tray.append(h('div.chassis', img(trayChassisSVG(t.w, t.h), 'sl-img', `width:${t.w}px;height:${t.h}px`)));
   cab.append(tray);
   R.tray = tray;
@@ -160,7 +160,7 @@ export function buildMachine(L) {
     h('div.base', img(leverBaseSVG(), 'sl-img', 'width:100px;height:210px')), h('div.arm', img(leverArmSVG(), 'sl-img', 'width:100px;height:210px')), h('div.hit'));
   sway.append(lever);
   R.lever = lever;
-  if (L.tall) { lever.style.zIndex = 5; }
+  if (L.tall) { lever.style.display = 'none'; } // en vertical el botón GIRAR hace de palanca
   for (const [x, y, s] of L.candles) {
     const c = h('div.sl-candle', { style: { left: x + 'px', top: y + 'px', transform: `scale(${s})`, transformOrigin: '50% 100%' } }, img(candleSVG(), 'sl-img'), h('i.sl-flame'));
     sway.append(c);

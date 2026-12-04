@@ -66,7 +66,7 @@ export function mountMusicUI(music) {
 
   /* ── acoplamiento ── */
   const place = () => {
-    const top = [...document.querySelectorAll('.tbl-top')].find(visible);
+    const top = [...document.querySelectorAll('.tbl-top, .rl-top')].find(visible); // .rl-top = barra de la ruleta
     const hud = document.querySelector('#hud:not([hidden]) .hud-right');
     let host = null, before = null, mode = 'float';
     if (top) { host = top; before = top.querySelector('.xtopbtn') || top.querySelector('.side-toggle'); mode = 'table'; }

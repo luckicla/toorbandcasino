@@ -33,7 +33,7 @@ function cardFace(value, idx) {
 export async function runBonusScreen({ bonus, bet, revealed = [], sfx, music, api, fitOverlay, balanceBefore = 0 }) {
   const ov = h('div.sl-bonus.intro');
   const stg = h('div.bx-stage');
-  const fx = overlayFx(stg, 1000, 760);
+  const fx = overlayFx(stg, 1000, 860);
   const wheelUrl = svgImageUrl(slotSymbolSVG.raw('wheel'), { allowText: true });
   stg.append(h('div.bx-wheel', h('img', { src: wheelUrl, alt: '' })));
   const title = h('div.bx-title', 'Tirada del Destino');
@@ -54,7 +54,7 @@ export async function runBonusScreen({ bonus, bet, revealed = [], sfx, music, ap
   stg.append(title, sub, grid, hud, totalEl);
   ov.append(stg);
   document.body.append(ov);
-  fitOverlay(ov, stg, 1000, 760);
+  fitOverlay(ov, stg, 1000, 860);
   requestAnimationFrame(() => ov.classList.add('on'));
   sfx('slotBonusIn');
 

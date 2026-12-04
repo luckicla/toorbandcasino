@@ -139,3 +139,67 @@ Lista exacta (cierre de imports estático+dinámico de `app.js`, `loadArt()`, `l
   (login, hub, tienda, tienda>barajas, colección). Diferencia de píxeles: login 0 %, tienda 0 %, barajas 0 %, hub 0,37 % (>8/255; nada >32/255), colección 0,56 % (>32/255) que son
   **la «Tirada» lateral y el borde de la tesela elegida** (selección aleatoria que cambia con el orden de `Math.random`), no el arte: ver `perf-collection-diff-crop.png`. Las capturas `perf-before-*.png` son las del arranque.
 - Pixel a pixel `<img>` vs en línea: `perf-inline-vs-img*.png`.
+
+
+---
+
+# Fase 2 — agente D2 (rendimiento): el juego iba a tirones
+
+Requisito firme respetado: **no se ha quitado ni reducido ningún efecto ni animación**; solo se han hecho más baratos (mismo aspecto, mismo movimiento). No se tocó `opening.js`, `openfx.js` ni `boxopening.js`.
+
+## F2.0 Cómo se midió y límites
+- Chromium headless (Playwright), `Emulation.setCPUThrottlingRate(4)`, escritorio 1366×800 y móvil Pixel 7 (412×915 @2,625, táctil). Fondo WebGL apagado (`tbc.bg=off`) en las mediciones de página para aislar el DOM/CSS; el fondo se mide aparte (F2.5).
+- «Antes» = árbol de `b5388a3` (`git archive`); «después» = ese mismo árbol + solo mis parches, para que los cambios simultáneos de otros agentes no contaminen la comparación. Servidor propio con cuenta de prueba sembrada (`perf/seed.mjs`).
+- La máquina de pruebas tiene 2 núcleos con carga 5–20 y el compositor es por software (SwiftShader): **los fps absolutos no significan nada**. Se usan contadores deterministas (nodos, filtros SVG), CPU del hilo principal (`ThreadTime`, CDP) durante el montaje y tareas largas (`longtask`). La columna «hilo principal en reposo» salió muy ruidosa entre ejecuciones (p. ej. perfil 8 % → 45 % sin cambiar nada) y **no se usa como resultado**; en un A/B simultáneo (antes y después a la vez) el reposo es equivalente: hub 9,3 % / 7,4 %, perfil 13,4 % / 10,7 %.
+- Las tomas de «nodos» se hacen tras 3 s de reposo con el montaje perezoso ya resuelto para lo visible (en colección › barajas y tienda › barajas el número depende de cuántas cajas caben en el margen de 500 px).
+
+## F2.1 Qué se hizo
+1. **Montaje perezoso (`public/js/lazy.js`, nuevo).** `whenVisible(el, fn, {margin})`: un único `IntersectionObserver` compartido y una cola que se vacía en `requestAnimationFrame` con presupuesto de 6 ms por fotograma. Se aplica a las cajas 3D de baraja (`deckui.js` → `deckBox3D(..., {lazy:true})`, caras vacías hasta que entran en pantalla), a los sobres de la tienda (`views/shop.js`) y a las teselas de colección (`views/collection.js`).
+2. **Arte SVG → `<img>` blob con el texto aparte.** Un arcano son 650–1.400 elementos SVG; con 20–40 por pantalla es lo que mataba el hilo principal. `splitSvgText()` (en `shared/art/cache.js`) separa los `<text>` (conservando los `<g transform>`/`<g clip-path>` ancestros y copiando los `<clipPath>`) y deja un SVG diminuto encima con solo los textos, así la fuente web Cinzel sigue funcionando. El resto va como `<img src=blob:>` cacheada por contenido. Helpers: `arcanaImg`, `packImg`, `splitImg` (`assets.js`), `svgImgHtml` (cadena HTML para la mesa). Usado en hub (`spread-card`), colección (teselas y huecos), tienda (sobres) y mesa (`table/kit.js`, `decks.js`: cartas, dorsos y arcanos).
+3. **Sin cambios de aspecto donde no se puede garantizar:** `high_priestess` (letras dentro de grupos con clip-path/filtro), las barajas exóticas y las cartas con foil (`<style>` y animación propias) se quedan en línea (el helper devuelve `null`/cadena original). Prueba nueva en `test/art-cache.test.js` (`splitSvgText`).
+4. **`filter` estático sobre SVG enorme → sobre el `<img>`.** Las teselas bloqueadas de colección aplicaban `grayscale/brightness/contrast/sepia` a un SVG de 1.000 nodos; ahora el filtro va en el `<img>` (`css/perf.css`, nuevo; cargado tras `mobile-shop.css`).
+5. **Animaciones de `box-shadow` → `opacity` (compositor).** `daily-pulse` (botón diario del hub: sombra fija + `<i class=daily-glow>` que anima opacidad) y `tb-hot` (mensaje caliente de la mesa: dos pseudo-elementos con fundido cruzado). Mismas sombras y mismo ritmo.
+6. **Mesa (`table/parts.js`).** `pushLine`/`setLog` ya no leen `scrollHeight` en cada línea: un solo desplazamiento al final por fotograma (`stick()`).
+7. **Arranque (`app.js`, `index.html`, `js/fonts.js` nuevo).** `A.me()` y `loadArt()` en paralelo; 28 `modulepreload`; `audio/*` y `contextmenu.js` (~130 KB) cargados con `import()` diferido en `requestIdleCallback`; la hoja de Google Fonts se inserta desde JS (no bloquea el primer pintado; copia en `<noscript>`). **No medible aquí** (Google Fonts no es alcanzable por el proxy): se deja sin cifra.
+8. **Fondo WebGL (`js/bg/index.js`).** En táctil/pantallas pequeñas los valores por defecto bajan (`scale .35, fps 30, maxPixels 360000`); con modal abierto o `bg.hold()` activo se reduce un 25 % la resolución y se limita a 30 fps. El efecto sigue siendo el mismo.
+
+## F2.2 Resultados — escritorio, CPU 4×, fondo off (antes → **después**)
+| Escena | Nodos DOM | Filtros SVG | CPU hilo principal (s) | Tareas largas (n / ms) |
+|---|---:|---:|---:|---:|
+| hub | 3.207 → **1.063** | 9 → **0** | 0.13 → **0.38** | 8 / 4310 → **10 / 1221** |
+| tienda › sobres | 4.279 → **723** | 8 → **0** | 0.62 → **0.39** | 8 / 6155 → **8 / 1390** |
+| tienda › barajas | 22.496 → **4.371** | 271 → **42** | 1.45 → **0.36** | 10 / 22077 → **4 / 1646** |
+| tienda › perfil | 6.566 → **3.010** | 9 → **1** | 0.35 → **0.28** | 6 / 2990 → **7 / 1631** |
+| colección › arcanos | 19.680 → **1.450** | 75 → **3** | 1.07 → **0.27** | 11 / 9353 → **5 / 798** |
+| colección › barajas | 60.307 → **12.594** | 689 → **177** | 2.69 → **0.37** | 11 / 30992 → **4 / 1951** |
+| perfil | 465 → **497** | 0 → **0** | 0.18 → **0.31** | 11 / 2312 → **9 / 1105** |
+| mesa offline (blackjack) | 5.628 → **1.340** | 22 → **0** | 1.09 → **1.16** | 42 / 22942 → **14 / 3787** |
+
+## F2.3 Resultados — móvil Pixel 7, CPU 4×, fondo off (antes → **después**)
+| Escena | Nodos DOM | Filtros SVG | CPU hilo principal (s) | Tareas largas (n / ms) |
+|---|---:|---:|---:|---:|
+| hub | 3.056 → **1.005** | 9 → **0** | 0.24 → **0.22** | 6 / 2390 → **3 / 415** |
+| tienda › sobres | 4.221 → **620** | 8 → **0** | 1.03 → **0.58** | 7 / 4385 → **3 / 284** |
+| tienda › barajas | 22.438 → **2.038** | 271 → **9** | 2.02 → **0.58** | 8 / 23847 → **6 / 4060** |
+| tienda › perfil | 6.508 → **2.907** | 9 → **1** | 0.8 → **0.21** | 12 / 5854 → **5 / 1044** |
+| colección › arcanos | 19.529 → **1.367** | 75 → **3** | 1.29 → **0.49** | 7 / 4126 → **4 / 514** |
+| colección › barajas | 60.156 → **7.659** | 689 → **72** | 4.24 → **0.47** | 19 / 62804 → **4 / 2299** |
+| perfil | 407 → **439** | 0 → **0** | 0.29 → **0.36** | 4 / 365 → **4 / 430** |
+| mesa offline (blackjack) | 5.437 → **1.333** | 22 → **0** | 1.43 → **0.96** | 23 / 7142 → **7 / 1954** |
+
+Lectura: nodos −67 % a −94 % y filtros SVG de 689 a 72–177 en colección › barajas (los que quedan son los de las cajas visibles), con tareas largas 3–30× menores (colección › barajas: 62,8 s → 2,3 s en móvil; tienda › barajas escritorio: 22,1 s → 1,6 s). El «CPU del hilo principal» en hub, perfil y mesa de escritorio queda igual o dentro del ruido de la máquina (0,13/0,18/1,09 s → 0,38/0,31/1,16 s con carga cambiante); lo medible y estable ahí es el número de nodos/filtros y las tareas largas. **Perfil no cambia** (no tenía arte pesado: 465 → 497 nodos).
+
+## F2.4 Fidelidad (diferencia de píxeles, `<img>` + texto vs SVG en línea, navegador real)
+Arcano a 300 px nativos: 0,07 % de píxeles con diferencia >32/255; a 160 px: 2,5 % (solo antialiasing de trazos de 1 px); sobre: 0,57 % (antialiasing); cartas/dorsos a tamaño de mesa: ≤0,6 % (>8/255). Capturas: `/home/claude/shots/perf2-fid-*.png` y `perf2-after-d-*.png` (hub, tienda, barajas, colección, colección › barajas, mesa).
+
+## F2.5 Decisiones y cosas que NO se hicieron
+- **`contain: strict`/`will-change` en el ambiente (estrellas/polvo/brillo):** probado, **sin ganancia medible** en un A/B simultáneo (hub 9,3 % antes, 9,6 % con las reglas, 7,4 % sin ellas) → retirado. `@property --f` con `inherits:false` también se descartó: rompe `.pack3d::after` (aura del sobre en `mobile-shop.css`).
+- **`tb-btn-glow` (mesa):** se deja; el `.btn` ya usa `::before/::after` para los rombos y no hay pseudo libre sin cambiar el aspecto.
+- **`backdrop-filter` en HUD/modal:** se mantiene (es parte del aspecto); el fondo WebGL compensa bajando resolución/fps mientras hay modal.
+- **Fondo WebGL (`bgstats.py`, software GL, estas cifras solo comparan antes/después en la misma máquina):** escritorio hub 683×400 sin cambio; con modal 683×400 → 512×300. Móvil hub 206×458 → 144×320 y cadencia 16,7 → 33,3 ms; con modal 165×366 → 108×240. Pendiente de revisar por el dueño de `bg/renderer.js`: usa `powerPreference:'low-power'`, que en portátiles/escritorios con GPU híbrida puede mandar el WebGL a la iGPU y ser causa de tirones aunque haya una RTX; no se ha cambiado.
+- Un solo bucle `requestAnimationFrame` permanente (el del fondo); no hay más.
+- Colisión de coordinación: `collection.js`, `parts.js` y `kit.js` los editan también otros agentes; se releyeron antes de cada edición y los cambios son quirúrgicos.
+
+## F2.6 Verificación
+- `node --test`: **204 de 204 pasan** (suite completa, incluye `splitSvgText`).
+- Build de Pages (public/ + shared/ montados como `_site` y servidos bajo `/toorbandcasino/`): carga el login con las 29 `modulepreload` sin ningún 404 de módulos; los únicos fallos son `/api/me` (no hay backend en un servidor estático) y Google Fonts (sin salida por el proxy). Captura `/home/claude/shots/perf2-pages-login.png`. Además todas las mediciones se hicieron contra el servidor Node.

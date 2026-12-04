@@ -59,12 +59,10 @@ export function mountRoulette(el, opts = {}) {
     const title = h('div.rl-title', h('b', 'La Rueda del Destino'), h('span.rl-round', online ? 'En línea' : 'Mesa de práctica'));
     const balNum = h('b.rl-bal-n', '—');
     const balance = h('div.rl-balance', { title: 'Tus fichas en la mesa (Óbolos, moneda ficticia)' }, h('span.rl-coin'), balNum, h('small', 'Óbolos'));
-    const btnStats = h('button.btn.sm.ghost', { type: 'button', onClick: () => openStats(view?.history || [], cfg()) }, 'Números');
+    const btnStats = h('button.btn.sm.ghost.rl-btn-nums', { type: 'button', onClick: () => openStats(view?.history || [], cfg()) }, 'Números');
     const btnHelp = h('button.btn.sm.ghost', { type: 'button', 'aria-label': 'Cómo se juega', onClick: () => openHelp(cfg()) }, '?');
-    const btnMute = h('button.btn.sm.ghost.rl-mute', { type: 'button', title: 'Sonido', onClick: () => { music.toggleMute(); paintMute(); } });
-    const paintMute = () => { btnMute.textContent = music.isMuted() ? '♪̸' : '♪'; btnMute.setAttribute('aria-pressed', String(!music.isMuted())); };
-    paintMute();
-    const top = h('header.rl-top', exitBtn, title, h('div.rl-top-r', balance, btnStats, btnHelp, btnMute));
+    const topTimer = h('span.rl-toptimer', { hidden: true, title: 'Tiempo para apostar' }); // cuenta atrás siempre a la vista en pantallas estrechas
+    const top = h('header.rl-top', exitBtn, title, h('div.rl-top-r', topTimer, balance, btnStats, btnHelp)); // el botón de sonido (vela) se acopla aquí por sí solo: audio/ui.js
 
     const wheelHost = h('div.rl-wheel');
     const banner = h('div.rl-banner', { role: 'status', 'aria-live': 'polite' });
@@ -74,9 +72,9 @@ export function mountRoulette(el, opts = {}) {
     const medal = h('div.rl-medal', { 'aria-live': 'polite' });
     const feed = h('div.rl-feed', { 'aria-live': 'polite' });
     const emotes = h('div.rl-emotes');
-    const wheelWrap = h('div.rl-wheelwrap', wheelHost, banner, timer, medal, feed, emotes);
+    const wheelWrap = h('div.rl-wheelwrap', wheelHost, banner, timer, medal, emotes);
     const historyBar = h('div.rl-history', { 'aria-label': 'Últimos números' });
-    const stage = h('section.rl-stage', wheelWrap, historyBar);
+    const stage = h('section.rl-stage', wheelWrap, historyBar, h('div.rl-feedanchor', feed)); // los premios de la mesa salen BAJO la rueda: no tapan la bola
 
     const feltHost = h('div.rl-felt-host');
     const hint = h('div.rl-hint', 'Arrastra una ficha al tapete o toca una casilla.');
@@ -116,7 +114,12 @@ export function mountRoulette(el, opts = {}) {
     const felt = createFelt(feltHost, { denoms: denoms() });
     on(window, 'beforeunload', () => rl.stopRoll());
 
-    const ro = new ResizeObserver(() => { const w = root.clientWidth; felt.setOrient(w < 760 ? 'port' : 'land'); root.dataset.orient = w < 760 ? 'port' : 'land'; root.classList.toggle('rl-wide', w >= 960); });
+    // Tres formas: ancha (≥ 960), «corta» (móvil apaisado: rueda y tapete lado a lado sin scroll) y vertical (rueda arriba, tapete girado).
+    const ro = new ResizeObserver(() => {
+      const w = root.clientWidth, hh = root.clientHeight, short = w >= 600 && w < 960 && hh <= 560, port = w < 760 && !short;
+      felt.setOrient(port ? 'port' : 'land'); root.dataset.orient = port ? 'port' : 'land';
+      root.classList.toggle('rl-wide', w >= 960); root.classList.toggle('rl-short', short);
+    });
     ro.observe(root); cleanups.push(() => ro.disconnect());
 
     // ─────────────────────────── transporte ───────────────────────────
@@ -438,18 +441,19 @@ export function mountRoulette(el, opts = {}) {
         timerBar.style.transform = `scaleX(${Math.max(0, Math.min(1, rem / (cfg().bettingMs || 25000)))})`;
         timer.classList.toggle('low', sec <= 5 && rem > 0);
         timer.hidden = false;
+        topTimer.hidden = rem <= 0; topTimer.textContent = sec + ' s'; topTimer.classList.toggle('low', sec <= 5 && rem > 0);
         if (sec !== lastTickSec) { if (sec <= 5 && sec > 0 && canBet()) rl.tick(sec <= 1); lastTickSec = sec; }
       } else if (view.phase === 'spin') {
-        timer.hidden = true;
+        timer.hidden = true; topTimer.hidden = true;
         const t = now - (view.spin?.startedAt ?? now);
         if (landedHand === view.handNo) setBanner('Ronda ' + view.handNo, 'result');
         else if (t < NOMORE_MS) { setBanner('NO VA MÁS', 'nomore'); if (nomoreHand !== view.handNo && t >= 0) { nomoreHand = view.handNo; rl.nomore(); } }
         else setBanner('La bola gira…', 'spin');
       } else if (view.phase === 'payout') {
-        timer.hidden = true;
+        timer.hidden = true; topTimer.hidden = true;
         if (view.skipped) setBanner('Nadie ha apostado: se salta la ronda', 'idle');
         else setBanner('Pagos de la ronda ' + view.handNo, 'result');
-      } else { timer.hidden = true; setBanner('Esperando jugadores…', 'idle'); }
+      } else { timer.hidden = true; topTimer.hidden = true; setBanner('Esperando jugadores…', 'idle'); }
     }
     const bannerTimer = setInterval(() => { if (!destroyed) paintBanner(); }, 200);
     cleanups.push(() => clearInterval(bannerTimer));

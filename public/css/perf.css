@@ -19,10 +19,6 @@
 .daily-glow::after { content: ''; position: absolute; inset: 3px; border-radius: inherit; border: 1px solid rgba(255, 150, 150, .385); }
 @keyframes daily-glow { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
 
-/* ── Ambiente: capas aisladas (el navegador no re-evalúa el resto de la página cuando una estrella parpadea) ── */
-.amb-stars, .amb-dust { contain: strict; }
-.amb-glow { will-change: transform, opacity; }
-
 /* Arcano de la mesa (table/kit.js · arcanaAsImage): el contenedor ocupa el hueco igual que antes el <svg> */
 .arc-img.flow { position: relative; inset: auto; width: 100%; height: 100%; display: block; }
 

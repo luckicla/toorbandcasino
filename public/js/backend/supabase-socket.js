@@ -223,7 +223,7 @@ export function createSupabaseSocket(opts = {}) {
     const s = sess;
     if (!s || s.finishing) return;
     s.finishing = true;
-    clearTimeout(s.retry); clearTimeout(s.leaveTimer); clearInterval(s.heartbeat); stopTimers(s);
+    clearTimeout(s.retry); clearTimeout(s.leaveTimer); clearInterval(s.heartbeat); stopTimers(s); s.rl?.destroy();
     let refunded = 0, balance;
     try {
       const r = await sbRpc('room_leave', { p_room: s.roomId }, s.client);
@@ -289,6 +289,37 @@ export function createSupabaseSocket(opts = {}) {
     globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalThis.document.visibilityState === 'hidden') onPageHide(); });
   }
 
+  /** Ruleta: sin anfitrión. La BD sortea y paga; este cliente consulta, pide el giro al vencer el plazo y chatea por el canal de la sala. */
+  async function startRoulette(client, room, res, ref) {
+    const u = getUser() || {};
+    let channel = null;
+    const s = sess = { client, channel: null, roomId: room.id, code: String(ref).toUpperCase(), isHost: false, room, player: null, hostId: null, hostWait: null,
+      gotRoom: true, gotState: true, leaving: false, finishing: false, hostRoom: null, rl: null, retry: null, leaveTimer: null, heartbeat: null, mark: null, touch: null, settle: null };
+    currentRoom = room.id;
+    writeSeatMark(storage(), myId, room.id);
+    s.mark = setInterval(() => writeSeatMark(storage(), myId, room.id), SEAT_MARK_MS);
+    // Carga diferida (usa shared/, que en Pages cuelga de /shared/): las pruebas de Node cargan este módulo sin esa carpeta.
+    const { createRouletteRoom } = await (opts.loadRoulette ? opts.loadRoulette() : import('./roulette-room.js'));
+    const rl = s.rl = createRouletteRoom({
+      rpc: (name, args) => sbRpc(name, args, client), roomId: room.id, myId, username: u.username, room, errMsg,
+      emit: (msg) => { if (sess === s) dispatch(msg); },
+      broadcast: (event, payload) => { try { channel?.send({ type: 'broadcast', event, payload }); } catch { /* sin Realtime sigue funcionando por sondeo */ } },
+      onFatal: (why) => { if (sess === s && !s.leaving) { console.warn('[ruleta]', why); finishLeave(/cerrada|no existe/i.test(why) ? 'closed' : 'leave'); } },
+      rng: opts.rng, ...(opts.rouletteTiming || {}),
+    });
+    // El chat y los avisos de «alguien apostó» viajan por el canal de la sala; si no hay Realtime, la mesa sigue por sondeo.
+    try {
+      channel = client.channel(`room:${room.id}`, { config: { broadcast: { self: false, ack: false }, presence: { key: myId } } });
+      channel.on('broadcast', { event: 'chat' }, ({ payload }) => rl.onChat(payload));
+      channel.on('broadcast', { event: 'poke' }, () => rl.poke());
+      s.channel = channel;
+      await subscribe(channel, null, 6000);
+      channel.track({ userId: myId, host: false });
+      trackLobby();
+    } catch (e) { try { client.removeChannel?.(channel); } catch { /* ignore */ } channel = null; s.channel = null; }
+    await rl.start();
+  }
+
   async function joinRoom(ref) {
     const user = getUser();
     if (!user) return fail('Debes iniciar sesión');
@@ -317,6 +348,7 @@ export function createSupabaseSocket(opts = {}) {
       const room = res?.room || {};
       room.id = room.id || roomId;
       joined = { client, roomId: room.id };
+      if (room.mode === 'roulette') { await startRoulette(client, room, res, ref); return; } // la BD manda: sin anfitrión
       const host = isHostOf(room, myId);
       let restore = null;
       if (host) {
@@ -411,7 +443,7 @@ export function createSupabaseSocket(opts = {}) {
     } catch (e) {
       console.warn('[sala] join', errMsg(e));
       const s = sess;
-      if (s) { sess = null; currentRoom = null; clearInterval(s.heartbeat); stopTimers(s); s.hostRoom?.halt(); try { s.client.removeChannel(s.channel); } catch { /* ignore */ } }
+      if (s) { sess = null; currentRoom = null; clearInterval(s.heartbeat); stopTimers(s); s.hostRoom?.halt(); s.rl?.destroy(); try { s.client.removeChannel(s.channel); } catch { /* ignore */ } }
       if (joined) { try { await sbRpc('room_leave', { p_room: joined.roomId }, joined.client); } catch { /* ignore */ } }
       fail(errMsg(e));
     } finally { joining = false; }
@@ -420,6 +452,7 @@ export function createSupabaseSocket(opts = {}) {
   const sendJoin = () => sess && !sess.isHost && sess.channel.send({ type: 'broadcast', event: 'join', payload: { userId: myId, player: sess.player } });
   function resend() {
     if (!sess) return;
+    if (sess.rl) { sess.rl.resend(); return; }
     if (sess.isHost) sess.hostRoom?.addPlayer(myId, sess.player); else sendJoin();
   }
 
@@ -427,6 +460,7 @@ export function createSupabaseSocket(opts = {}) {
     const s = sess;
     if (!s || s.leaving) return;
     s.leaving = true;
+    if (s.rl) { s.rl.destroy(); finishLeave('leave'); return; }
     if (s.isHost) { s.hostRoom ? s.hostRoom.close('closed') : finishLeave('leave'); return; }
     s.channel.send({ type: 'broadcast', event: 'leave', payload: { userId: myId } });
     // El anfitrión guarda nuestras fichas y contesta `left`; si no contesta, salimos igualmente.
@@ -439,14 +473,16 @@ export function createSupabaseSocket(opts = {}) {
     if (sess.isHost) sess.hostRoom.act(myId, action);
     else sess.channel.send({ type: 'broadcast', event: 'act', payload: { userId: myId, action } });
   }
-  function ready() {
+  function ready(msg) {
     if (!sess) return fail('No estás en una sala');
+    if (sess.rl) return sess.rl.send({ t: 'ready', ready: msg?.ready });
     if (sess.hostWait) return;
     if (sess.isHost) sess.hostRoom.ready(myId);
     else sess.channel.send({ type: 'broadcast', event: 'ready', payload: { userId: myId } });
   }
   function chat(text) {
     if (!sess) return fail('No estás en una sala');
+    if (sess.rl) return sess.rl.chat(text);
     if (sess.isHost) sess.hostRoom.chat(myId, text);
     else sess.channel.send({ type: 'broadcast', event: 'chat', payload: { userId: myId, from: getUser()?.username, text } });
   }
@@ -486,7 +522,8 @@ export function createSupabaseSocket(opts = {}) {
         case 'leave': return leave();
         case 'act': return act(obj.action);
         case 'chat': return chat(obj.text);
-        case 'ready': return ready();
+        case 'ready': return ready(obj);
+        case 'bets': case 'clear': return sess?.rl ? sess.rl.send(obj) : fail('No estás en una sala de ruleta');
         default: return undefined; // ping, etc.
       }
     },
@@ -515,7 +552,7 @@ export function createSupabaseSocket(opts = {}) {
       want = false; sess = null; currentRoom = null; openWaiters = [];
       if (!s) return;
       clearTimeout(s.retry); clearTimeout(s.leaveTimer); clearInterval(s.heartbeat); stopTimers(s);
-      s.hostRoom?.halt();
+      s.hostRoom?.halt(); s.rl?.destroy();
     },
   };
   return socket;

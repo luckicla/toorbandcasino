@@ -209,6 +209,9 @@ const ROUTES = [
     }
   }),
   R('POST', /^api\/slots\/bonus\/pick$/, (_m, b = {}) => rpc('slots_bonus_pick', { p_bonus: b.bonusId, p_index: Number(b.index) })),
+  // Ruleta «La Rueda del Destino» (agente G): historial de una sala y estadísticas propias.
+  R('GET', /^api\/roulette\/history$/, (_m, _b, q) => rpc('roulette_history', { p_room: q.get('room'), p_limit: Number(q.get('limit')) || 20 })),
+  R('GET', /^api\/roulette\/stats$/, () => rpc('roulette_stats')),
   R('GET', /^api\/slots\/history$/, (_m, _b, q) => rpc('slots_history', { p_limit: Number(q.get('limit')) || 50 })),
   R('GET', /^api\/slots\/stats$/, () => rpc('slots_stats')),
   R('GET', /^api\/slots\/jackpot$/, () => rpc('jackpot_state', { p_pool: 'global' })),

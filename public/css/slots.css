@@ -161,7 +161,7 @@
 /* ───────── bonus: Tirada del Destino ───────── */
 .sl-bonus { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 42%, rgba(52, 20, 74, .94), rgba(6, 3, 12, .98) 70%); opacity: 0; transition: opacity .5s; overflow: hidden; }
 .sl-bonus.on { opacity: 1; }
-.sl-bonus .bx-stage { position: relative; width: 1000px; height: 760px; flex: none; transform-origin: 50% 50%; }
+.sl-bonus .bx-stage { position: absolute; left: 50%; top: 50%; margin: -430px 0 0 -500px; width: 1000px; height: 860px; flex: none; transform-origin: 50% 50%; }
 .bx-wheel { position: absolute; left: 50%; top: 50%; width: 520px; height: 520px; margin: -260px 0 0 -260px; opacity: 0; transform: scale(.3) rotate(0deg); }
 .bx-wheel img { width: 100%; height: 100%; display: block; }
 .sl-bonus.intro .bx-wheel { animation: bxWheel 2.6s cubic-bezier(.3, .6, .3, 1) forwards; }
@@ -169,8 +169,8 @@
 .bx-title { position: absolute; left: 0; right: 0; top: 14px; text-align: center; font-family: var(--font-title); font-weight: 900; letter-spacing: .3em; text-indent: .3em; font-size: 38px; text-transform: uppercase; color: #ffe9a8; text-shadow: 0 3px 0 #5a3a08, 0 0 26px rgba(255, 190, 60, .7); opacity: 0; transition: opacity .6s; }
 .bx-sub { position: absolute; left: 0; right: 0; top: 66px; text-align: center; font-style: italic; font-size: 19px; color: #d9c79a; opacity: 0; transition: opacity .6s .2s; }
 .sl-bonus.play .bx-title, .sl-bonus.play .bx-sub, .sl-bonus.done .bx-title { opacity: 1; }
-.bx-grid { position: absolute; left: 50%; top: 116px; width: 640px; margin-left: -320px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px 24px; perspective: 1200px; }
-.bx-card { position: relative; height: 176px; cursor: pointer; transform-style: preserve-3d; opacity: 0; transform: translateY(40px) scale(.8); transition: transform .5s var(--ease-back), opacity .4s; background: none; border: 0; padding: 0; }
+.bx-grid { position: absolute; left: 50%; top: 106px; width: 500px; margin-left: -250px; display: grid; grid-template-columns: repeat(3, 148px); justify-content: space-between; gap: 18px 24px; perspective: 1200px; }
+.bx-card { position: relative; height: 207px; cursor: pointer; transform-style: preserve-3d; opacity: 0; transform: translateY(40px) scale(.8); transition: transform .5s var(--ease-back), opacity .4s; background: none; border: 0; padding: 0; }
 .sl-bonus.play .bx-card, .sl-bonus.done .bx-card { opacity: 1; transform: none; transition-delay: calc(var(--i) * 70ms); }
 .bx-card .in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .75s cubic-bezier(.3, 1.2, .4, 1); }
 .bx-card.flip .in { transform: rotateY(180deg); }

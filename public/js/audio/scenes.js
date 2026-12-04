@@ -338,6 +338,20 @@ export const SCENES = {
       drums: P(drums('half'), 0.5, 18000, 0.14, 0.08),
     },
   },
+  // Ruleta «La Rueda del Destino» (agente G): hipnótica y nocturna; arpa y campanas sobre un pedal grave, escobillas muy suaves
+  // para que el rodar de la bola y el repique de las fichas queden por encima.
+  roulette: {
+    swing: { ride: 0.55, mel: 0.55 }, bright: -0.5, gain: 0.95, label: 'rueda del destino',
+    parts: {
+      pad: P(pad('pad', { vel: 0.55, lo: 48, hi: 72, att: 1.6 }), 0.5, 1800, 0.55, 0.06),
+      bass: P(bass('pedal'), 0.8, 14000, 0.12, 0, { lay: -0.003 }),
+      comp: P(comp('sparse', { vel: 0.4, lo: 52, hi: 74 }), 0.45, 8000, 0.25, 0.18, { jit: 0.008 }),
+      keys: P(harpRoll({ vel: 0.34 }), 0.5, 12000, 0.55, 0.12, { jit: 0.01 }),
+      lead: P(lead('vibes', { form: 'frag', vel: 0.66 }), 0.85, 18000, 0.4, 0.16, { lay: 0.014, jit: 0.01 }),
+      color: P((pos, st, rng) => [...bellLow({ vel: 0.3 })(pos, st, rng), ...sparkle({ vel: 0.2, every: [5] })(pos, st, rng)], 0.55, 18000, 0.65, 0.12),
+      drums: P(drums('air'), 0.55, 18000, 0.3, 0.06),
+    },
+  },
 };
 export const SCENE_NAMES = Object.keys(SCENES);
 export const PART_NAMES = ['pad', 'bass', 'comp', 'keys', 'lead', 'lead2', 'color', 'drums'];
@@ -351,8 +365,7 @@ export function sceneForRoute(info) {
     case 'slots': return 'slots';
     case 'shop': return 'tienda';
     case 'collection': return 'coleccion';
-    case 'table': return info?.params?.mode === 'holdem' ? 'holdem' : 'blackjack';
-    case 'offline': return info?.params?.mode === 'holdem' ? 'holdem' : 'blackjack';
+    case 'table': case 'offline': return info?.params?.mode === 'holdem' ? 'holdem' : info?.params?.mode === 'roulette' ? 'roulette' : 'blackjack';
     default: return 'menu';
   }
 }
