@@ -129,14 +129,17 @@ const EMBLEM = {
   skull(k) {
     let s = k.glow(80, 70, 62, 'crimsonHi', 0.32);
     // tibias cruzadas
-    for (const rot of [-32, 32]) s += `<g transform="translate(80 120) rotate(${rot})">${k.p('M-5,-70V70', 'none', '#0a0708', 12) + k.p('M-5,-70V70', 'none', '#ece0c0', 8.6) + k.p('M-8,-60V60', 'none', '#fff', 1.4, 'opacity=".5"')
-      + [[-5, -74], [-5, 74]].map(([x, y]) => k.c(x - 5.4, y, 6.2, '#ece0c0', '#0a0708', 1.5) + k.c(x + 5.4, y, 6.2, '#ece0c0', '#0a0708', 1.5)).join('')}</g>`;
-    // cráneo
+    // tibias cruzadas en X, simétricas, detrás de la mandíbula (los cuatro extremos asoman)
+    for (const rot of [-56, 56]) s += `<g transform="translate(80 104) rotate(${rot})">${k.p('M0,-66V66', 'none', '#0a0708', 12) + k.p('M0,-66V66', 'none', '#ece0c0', 8.6) + k.p('M-2.4,-58V58', 'none', '#fff', 1.4, 'opacity=".5"')
+      + [[0, -70], [0, 70]].map(([x, y]) => k.c(x - 5.4, y, 6.2, '#ece0c0', '#0a0708', 1.5) + k.c(x + 5.4, y, 6.2, '#ece0c0', '#0a0708', 1.5)).join('')}</g>`;
+    // cráneo (algo más pequeño y más abajo para que no lo corte el marco)
+    s += '<g transform="translate(80 70) scale(.88) translate(-80 -62)">';
     s += k.skull(80, 62, 96, { jaw: true, shade: true });
     // ojos encendidos
     s += k.c(66.5, 54, 6.5, rgrad(k, [[0, '#ffe08a'], [0.5, '#e8362d'], [1, '#5a0a10']]), 'none') + k.c(93.5, 54, 6.5, rgrad(k, [[0, '#ffe08a'], [0.5, '#e8362d'], [1, '#5a0a10']]), 'none');
     s += k.glow(66.5, 54, 16, 'crimsonHi', 0.5) + k.glow(93.5, 54, 16, 'crimsonHi', 0.5);
     s += k.p('M62,20Q80,10 98,20', 'none', '#fff', 2, 'opacity=".45"');
+    s += '</g>';
     s += k.sparkle(126, 36, 3.2, '#ffd9dc') + k.sparkle(30, 100, 2.6, '#ffd9dc');
     return s;
   },

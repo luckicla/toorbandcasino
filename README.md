@@ -1,5 +1,7 @@
 # Toorband Casino
 
+**Juega aquí: https://luckicla.github.io/toorbandcasino/**
+
 Casino místico con arcanos del tarot (Blackjack y Texas Hold'em). **Moneda ficticia (Óbolos): no hay dinero real ni pasarelas de pago.**
 
 Node 22+, sin dependencias (`node:http`, `node:sqlite`, `node:crypto`).
