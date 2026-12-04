@@ -266,3 +266,4 @@
 .xm-block .panel-title { margin: 0; }
 .mode-card .xl-chips { margin-top: .3rem; }
 .how-card .xl-chips { margin: .5rem 0 .7rem; }
+.xtip:not(.pinned) { pointer-events: none; } /* sin fijar, la ficha solo se ve mientras el ratón está sobre la carta */

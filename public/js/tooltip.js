@@ -11,7 +11,7 @@
 // Modo: clase tbl-blackjack / tbl-holdem del ancestro, o [data-mode].
 import { ARCANA } from '../shared/arcana.js';
 
-const DELAY = 200, HIDE_DELAY = 120, WATCH_MS = 160, LONG_PRESS = 350, MOVE_TOL = 10;
+const DELAY = 200, HIDE_DELAY = 60, WATCH_MS = 160, LONG_PRESS = 350, MOVE_TOL = 10;
 const CSS_HREF = new URL('../css/explain.css', import.meta.url).href;
 const NAME2ID = new Map(ARCANA.map((a) => [a.name, a.id]));
 const IDS = new Set(ARCANA.map((a) => a.id));
@@ -108,7 +108,7 @@ function build() {
   tipEl.id = 'xtip';
   tipEl.setAttribute('role', 'tooltip');
   tipEl.addEventListener('pointerenter', () => clearTimeout(hideT));
-  tipEl.addEventListener('pointerleave', () => { if (cur && !cur.pinned) scheduleHide(); });
+  tipEl.addEventListener('pointerleave', () => { if (cur && !cur.pinned) scheduleHide(); }); // (sin fijar, la ficha no recibe el ratón: ver explain.css)
   document.body.append(tipEl);
   return tipEl;
 }
@@ -284,7 +284,7 @@ export function installTooltips() {
   document.addEventListener('pointerover', (e) => {
     if (!fine(e)) return;
     const t = e.target;
-    if (t instanceof Element && t.closest('.xtip')) { clearTimeout(hideT); return; }
+    if (t instanceof Element && t.closest('.xtip')) { if (cur?.pinned) clearTimeout(hideT); return; }
     const a = findAnchor(t);
     if (!a) { cancelShow(); if (cur && !cur.pinned) scheduleHide(); return; }
     if (cur && cur.el === a.el) { clearTimeout(hideT); return; }
@@ -299,7 +299,7 @@ export function installTooltips() {
     const from = e.target, to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
     if (!(from instanceof Element)) return;
     if (pendingEl && pendingEl.contains(from) && !(to && pendingEl.contains(to))) cancelShow();
-    if (cur && !cur.pinned && cur.el.contains(from) && !(to && (cur.el.contains(to) || to.closest('.xtip')))) scheduleHide();
+    if (cur && !cur.pinned && cur.el.contains(from) && !(to && cur.el.contains(to))) scheduleHide();
   }, true);
 
   document.addEventListener('pointerleave', (e) => { if (e.target === document.documentElement) { cancelShow(); if (cur && !cur.pinned) scheduleHide(); } }, true);
