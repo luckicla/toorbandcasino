@@ -62,7 +62,7 @@ function scene({ deckId, exotic, fromPack, isNew, dust, onEquip }) {
     const title = h('h2.op-title', startExo ? 'Baraja exótica' : 'Abriendo la caja');
     const overlay = h('div.opening.bxo' + (exotic ? '.exotic' : ''), { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Apertura de la caja de ' + baseName },
       h('div.op-bg'), title, rays, rays2, glow, embers, stage, beam, fxBox, flash, exoBanner, textBox, h('div.bxo-actions', btnSkip, btnEquip, btnDone));
-    document.body.append(overlay);
+    document.body.append(overlay); document.body.classList.add("pk-open");
     document.body.classList.add('modal-open');
     requestAnimationFrame(() => overlay.classList.add('in'));
 
@@ -89,7 +89,7 @@ function scene({ deckId, exotic, fromPack, isNew, dust, onEquip }) {
       bx.dispose();
       overlay.classList.remove('in'); overlay.classList.add('out');
       document.body.classList.remove('modal-open');
-      setTimeout(() => { overlay.remove(); resolve({ equipped }); }, 350);
+      if (!document.querySelector(".opening.pk")) document.body.classList.remove("pk-open"); setTimeout(() => { overlay.remove(); resolve({ equipped }); }, 350);
     }
     function onKey(e) {
       if (e.key !== 'Escape') return;

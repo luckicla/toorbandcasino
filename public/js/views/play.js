@@ -59,8 +59,9 @@ export function mount(root, { navigate }) {
   const rouletteHowEl = () => rlMod.rouletteHow({ navigate });
 
   function render() {
-    const modes = h('div.modes', modeCard('blackjack'), modeCard('holdem'));
-    const out = [modes, h('div.modes.modes-solo', rouletteEl(), slotsCard())];
+    // Los cuatro modos en paralelo (una fila en escritorio, 2×2 en tableta, columna en móvil)
+    const modes = h('div.modes.modes-all', modeCard('blackjack'), modeCard('holdem'), rouletteEl(), slotsCard());
+    const out = [modes];
     if (mode === 'roulette') out.push(h('div.divider', h('i')), rouletteHowEl());
     else if (mode) {
       const m = MODES[mode];

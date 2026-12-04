@@ -83,7 +83,7 @@ export function createFx(parent) {
   const colorOf = (c) => { let v = ringCol.get(c); if (!v) { v = rgba(c, 1); ringCol.set(c, v); } return v; };
 
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    dpr = 1; // partículas: a 1× basta (en pantallas retina el lienzo a pantalla completa costaba 2,25× más píxeles por fotograma)
     cv.width = Math.max(1, Math.round(innerWidth * dpr));
     cv.height = Math.max(1, Math.round(innerHeight * dpr));
   }

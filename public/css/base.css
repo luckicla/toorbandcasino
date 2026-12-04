@@ -932,3 +932,10 @@ input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius
 .deck-info .btn { white-space: nowrap; letter-spacing: .08em; padding-inline: .6rem; }
 .deck-exo:not(.got) { color: var(--text-dim); }
 .btn.block.daily { letter-spacing: .08em; padding-inline: .6rem; font-size: .7rem; white-space: nowrap; }
+
+/* Jugar: los cuatro modos en paralelo */
+.modes.modes-all { max-width: 1240px; grid-template-columns: 1fr; align-items: stretch; }
+@media (min-width: 640px) { .modes.modes-all { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .modes.modes-all { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.2rem; } }
+.modes.modes-all > * { min-width: 0; height: 100%; margin: 0; }
+.modes.modes-all :is(h2, h3) { font-size: clamp(1.15rem, 1.65vw, 1.55rem); letter-spacing: .12em; overflow-wrap: normal; word-break: keep-all; hyphens: none; }

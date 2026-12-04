@@ -157,3 +157,20 @@ body.pk-bg #view, body.pk-bg #hud { visibility: hidden; }
   .pk-hint { bottom: calc(max(1rem, 3vh) + 66px); }
 }
 @media (max-height: 560px) { .pk-hint, .pk-caption { bottom: calc(max(.6rem, 2vh) + 52px); } }
+
+/* ── Rendimiento de la apertura (sin cambiar el aspecto) ──
+   · Capas grandes que giran: cada una en su propia capa compuesta, rasterizada una vez (girar una textura es gratis; repintarla no).
+   · Sin modos de fusión (color-dodge / soft-light obligaban a recomponer todo lo de debajo en cada fotograma): mismo brillo con opacidad.
+   · Las auras solo reservan capa mientras su carta está a la vista. */
+.pk-mandala, .pk-rays { will-change: transform; contain: strict; backface-visibility: hidden; }
+.pk-mandala img { width: 100%; height: 100%; display: block; opacity: .6; }
+.pk-glare { mix-blend-mode: normal; background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .28), transparent 24%); }
+.pk-foil { mix-blend-mode: normal; opacity: .32; }
+.pk-aura i { will-change: auto; }
+.pk .oc.flipped .pk-aura i, .pk .oc.landed .pk-aura i { will-change: transform, opacity; }
+/* La página de detrás no se pinta mientras dura la apertura (el overlay es opaco) */
+body.pk-open #view, body.pk-open #hud, body.pk-open #ambient, body.pk-open .m-tabbar, body.pk-open .audio-ui { visibility: hidden; }
+body.pk-open #view * , body.pk-open #ambient * { animation-play-state: paused !important; }
+.opening.pk .op-bg { background: radial-gradient(ellipse at 50% 45%, #1c0f22 0%, #0b060d 60%, #050306 100%); }
+/* Seguridad: si por cualquier motivo no queda ninguna apertura abierta, la página vuelve a verse */
+body.pk-open:not(:has(> .opening, > .bxo, > .cso)) #view, body.pk-open:not(:has(> .opening, > .bxo, > .cso)) #hud, body.pk-open:not(:has(> .opening, > .bxo, > .cso)) #ambient { visibility: visible; }

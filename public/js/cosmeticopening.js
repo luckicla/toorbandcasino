@@ -56,7 +56,7 @@ function scene(pack, items, onEquip, resolve) {
   const actions = h('div.cso-actions', btnSkip, btnAll, btnAgain, btnDone);
   const overlay = h('div.cso', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Apertura del Sobre del Espejo' },
     h('div.cso-bg'), rays, rays2, glow, motes, title, packWrap, hint, row, veil, fx, flash, banner, actions);
-  document.body.append(overlay);
+  document.body.append(overlay); document.body.classList.add("pk-open");
   document.body.classList.add('modal-open');
   requestAnimationFrame(() => overlay.classList.add('in'));
   const onKey = (e) => { if (e.key === 'Escape') { skip(); if (!btnDone.hidden) close({ again: false }); } };
@@ -200,7 +200,7 @@ function scene(pack, items, onEquip, resolve) {
     document.removeEventListener('keydown', onKey);
     for (const a of [...active]) { try { a.cancel(); } catch { /* ya cancelada */ } }
     overlay.classList.remove('in'); overlay.classList.add('out');
-    setTimeout(() => overlay.remove(), 320);
+    document.body.classList.remove("pk-open"); setTimeout(() => overlay.remove(), 320);
     if (!document.querySelector('.modal-backdrop, .opening:not(.cso)')) document.body.classList.remove('modal-open');
     if (current === forceClose) current = null;
     resolve(result || { again: false });

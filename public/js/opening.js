@@ -272,7 +272,7 @@ function openingScene(pack, rawItems) {
     const floatEl = h('div.pk-float', shadow, runesEl, packInner);
     const packPos = h('div.pk-pack-pos', { role: 'button', tabindex: '0', 'aria-label': `${pack.name}: mantén pulsado o haz clic varias veces para rasgar el sobre` }, floatEl);
     const beam = h('div.pk-beam');
-    const mandala = h('div.pk-mandala', { html: mandalaSVG() });
+    const mandala = h('div.pk-mandala', h('img', { src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(mandalaSVG().replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replaceAll('currentColor', 'rgb(232,197,109)')), alt: '', decoding: 'async', draggable: 'false' }));
     // rayos: texturas pre-renderizadas (una vez) en vez de repeating-conic-gradient + mask-image sobre capas enormes
     const TEX = {
       rays: () => rayTexture({ color: '#e8c56d', alpha: 0.5, wedge: 1.2, period: 9, hold: 0, size: 640 }),
@@ -306,7 +306,12 @@ function openingScene(pack, rawItems) {
     // Fondo WebGL (window.tbcBg): si existe, el overlay se vuelve transparente y se oculta la página para que se vea girar.
     const bgPrev = BG();
     let bgRelease = null, bgSaved = null;
-    if (bgPrev) {
+    // Rendimiento: el shader de pantalla completa + las capas de la apertura encima colapsaban la GPU. Durante la apertura el fondo
+    // WebGL se PAUSA (queda su último fotograma) y el overlay usa su propio fondo; al cerrar se reanuda.
+    let bgPaused = false;
+    document.body.classList.add('pk-open'); // oculta la página de detrás (tienda con cajas 3D y animaciones): no se pinta ni se compone mientras dura la apertura
+    if (bgPrev && typeof bgPrev.pause === 'function') { try { bgPrev.pause(); bgPaused = true; } catch { /* */ } }
+    if (bgPrev && !bgPaused) {
       overlay.classList.add('has-bg'); document.body.classList.add('pk-bg');
       try { bgRelease = typeof bgPrev.hold === 'function' ? bgPrev.hold('opening') : (bgPrev.setScene('opening'), null); } catch { /* sin escena */ }
       bgCall('setFocus', 0.5, 0.5);
@@ -924,6 +929,8 @@ function openingScene(pack, rawItems) {
         bgCall('setFocus', null);
         if (bgSaved) bgCall('configure', bgSaved);                // restaura la calidad del fondo
       }
+      document.body.classList.remove('pk-open');
+      if (bgPaused) { try { bgPrev.resume(); } catch { /* */ } }
       drown(false);                                         // la música vuelve tras el ritual
       overlay.classList.remove('in'); overlay.classList.add('out');
       document.body.classList.remove('modal-open');
