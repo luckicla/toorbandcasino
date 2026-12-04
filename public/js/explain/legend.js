@@ -18,7 +18,7 @@ const arrow = () => h('span.dg-arrow', { html: '<svg viewBox="0 0 24 12" width="
 export function legendTirada() {
   const ex = (id) => h('span.xl-ex', { 'data-arcana': id }, arcanaImg(id, 'xl-img'));
   const tiles = [
-    tile('card', 'Invocar', h('div.xl-row', ex('tower'), arrow(), h('span.xl-fxbox', icoEl('destroy', 30))), [chip('rounds', 'en tu turno'), chip('lock', 'máx. 1 arcano por mano'), chip('card', 'un solo efecto')]),
+    tile('card', 'Invocar', h('div.xl-row', ex('tower'), arrow(), h('span.xl-fxbox', icoEl('destroy', 30))), [chip('rounds', 'en tu turno'), chip('lock', 'máx. 1 arcano por mano (salvo Presagio de El Mundo)'), chip('card', 'un solo efecto')]),
     tile('up', 'Derecho vs invertido',
       h('div.xl-row.xl-pair',
         h('div.xl-side.up', h('span.xl-ex', { 'data-arcana': 'sun' }, arcanaImg('sun', 'xl-img')), targetChip('self'), h('small', 'te beneficia')),
@@ -67,12 +67,14 @@ export function handRankings() {
 }
 export function rulesHoldem() {
   const board = h('div.xl-board',
-    h('span.xl-ph', h('small', 'Preflop'), cardsAnim(['AS', 'KD'], 0.2, 0.3)),
+    h('span.xl-ph', h('small', 'Pre-flop'), cardsAnim(['AS', 'KD'], 0.2, 0.3)),
     h('span.xl-ph', h('small', 'Flop'), cardsAnim(['QH', 'JC', '2D'], 1.1, 0.25)),
     h('span.xl-ph', h('small', 'Turn'), cardsAnim(['10S'], 2.2)),
     h('span.xl-ph', h('small', 'River'), cardsAnim(['3C'], 3.1)));
   return h('div.xl-grid',
-    tile('board', 'Así avanza la mano', board, [chip('blind', 'ciegas'), chip('peek', '2 cartas tuyas'), chip('board', '5 en la mesa'), chip('showdown', 'showdown')], 'xl-wide'),
+    tile('board', 'Así avanza la mano', board, [chip('blind', 'ciegas'), chip('peek', '2 cartas tuyas'), chip('board', '5 en la mesa'), chip('showdown', 'enseñar cartas')], 'xl-wide'),
+    tile('help', 'Palabras de póker', h('p.dim.small', { style: 'margin:0' }, 'Antes de repartir, todos ponen una apuesta inicial pequeña (la «ciega»).'),
+      [chip('blind', 'Ciega: apuesta inicial pequeña'), chip('peek', 'Pre-flop: solo tus 2 cartas'), chip('board', 'Flop: 3 cartas del centro'), chip('board', 'Turn: la 4.ª carta del centro'), chip('board', 'River: la 5.ª carta del centro'), chip('showdown', 'Enseñar cartas: se comparan las manos')], 'xl-wide'),
     tile('hand', 'Tu turno', h('div.xl-row.xl-acts',
       [['fold', 'Retirarte'], ['stand', 'Pasar'], ['tie', 'Igualar'], ['bet', 'Subir'], ['chips', 'All-in']].map(([i, t]) => h('span.xl-act', icoEl(i, 22), h('b', t)))), [chip('win', 'gana la mejor mano de 5'), chip('card', '2 tuyas + 5 de la mesa')]),
     tile('trophy', 'Manos, de mayor a menor', handRankings(), [], 'xl-wide xl-rank'),

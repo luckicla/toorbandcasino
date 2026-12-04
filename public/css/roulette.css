@@ -234,3 +234,35 @@
 .rl-root.rl-short .rl-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 @media (max-width: 520px) { .rl-balance small { display: none; } .rl-top-r .rl-btn-nums { display: none; } .rl-hn { width: 26px; height: 26px; font-size: .72rem; } .rl-hn.first { width: 32px; height: 32px; } .rl-ready { min-width: 96px; } }
 @media (prefers-reduced-motion: reduce) { .rl-root * { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+/* revisión móvil 2: zonas táctiles de 44 px y «Deshacer» sin desbordar el botón en vertical */
+@media (pointer: coarse) {
+  .rl-tray-chip { position: relative; }
+  .rl-tray-chip::after { content: ''; position: absolute; inset: -4px -2px; border-radius: 50%; }
+  .rl-top .btn { min-height: 44px; min-width: 44px; }
+  .rl-root[data-orient="port"] .rl-actions .btn { min-height: 44px; letter-spacing: 0; font-size: .64rem; padding-inline: 0; white-space: nowrap; }
+}
+@media (max-width: 520px) {
+  /* el aviso «Apuestas confirmadas · esperando a la mesa» se salía de la pantalla: se parte en dos líneas */
+  .rl-banner { white-space: normal; text-align: center; width: max-content; max-width: calc(100% - 16px); letter-spacing: .1em; padding: .3rem .9rem; line-height: 1.25; }
+  .rl-banner[data-kind="nomore"] { letter-spacing: .14em; padding: .4rem 1rem; }
+  .rl-root[data-orient="port"] .rl-actions .btn { font-size: .6rem; }
+}
+@media (max-width: 400px) {
+  /* 360 px: «Apuesta» chocaba con el botón «Esperando…»; fichas algo menores (zona táctil ampliada con ::after) y botón de ancho fijo */
+  .rl-root[data-orient="port"] .rl-tray-chip .rl-chip { --cs: 36px; }
+  .rl-root[data-orient="port"] .rl-tray { gap: 4px; padding: 5px 6px; }
+  .rl-root[data-orient="port"] .rl-chiprow { gap: 4px; }
+  .rl-root[data-orient="port"] .rl-stake { min-width: 48px; }
+  .rl-root[data-orient="port"] .rl-ready { width: 88px; min-width: 0; padding-inline: .2rem; letter-spacing: 0; font-size: .64rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* Vertical: el aviso del tapete va ENCIMA de la rueda (en flujo), ya no tapa su parte alta */
+.rl-root[data-orient="port"] .rl-wheelwrap { display: flex; flex-direction: column; }
+.rl-root[data-orient="port"] .rl-banner { position: relative; left: auto; top: auto; transform: none; order: -1; align-self: center; margin: 0 0 6px; animation-name: rl-pop-p; }
+.rl-root[data-orient="port"] .rl-banner[data-kind="nomore"] { animation-name: rl-stamp-p; }
+@keyframes rl-pop-p { from { transform: scale(.85); opacity: .3; } to { transform: none; opacity: 1; } }
+@keyframes rl-stamp-p { 0% { transform: scale(2.4) rotate(-5deg); opacity: 0; } 60% { transform: scale(.94) rotate(1deg); opacity: 1; } 100% { transform: none; } }
+/* Vertical: la bandeja fija es opaca (no deja ver el tapete debajo) y, al tocar/enfocar una casilla, el navegador la deja por encima de ella */
+.rl-root[data-orient="port"] { scroll-padding-bottom: 160px; }
+.rl-root[data-orient="port"] .rl-controls { background: linear-gradient(#1a1022, #0d0813); }

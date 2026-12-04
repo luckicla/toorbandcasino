@@ -27,7 +27,7 @@ export function mount(root, { navigate }) {
   const userRow = (u, right, extra) => h('div.f-row', { onClick: (e) => { if (!e.target.closest('button, a.btn')) navigate('/u/' + encodeURIComponent(u.username)); }, role: 'link', tabindex: '0', onKeydown: (e) => { if (e.key === 'Enter') navigate('/u/' + encodeURIComponent(u.username)); } },
     avatarWithFrame(u, 46, '', { animate: false }), h('div.f-main', h('b', u.displayName || u.username), titleUnder(u, 18), h('small.dim', '@' + u.username, extra && ' · ', extra)), h('div.f-right', right));
 
-  const act = (label, kind, fn, ico) => { const b = h('button.btn.sm' + (kind ? '.' + kind : ''), { type: 'button', title: label, 'aria-label': label }, ico ? h('span', { html: icon(ico, 16) }) : null, ico ? null : label); b.addEventListener('click', busy(b, async () => { try { await fn(); } catch (e) { toastError(e); } })); return b; };
+  const act = (label, kind, fn, ico, withText) => { const b = h('button.btn.sm' + (kind ? '.' + kind : '') + (withText ? '.has-label' : ''), { type: 'button', title: label, 'aria-label': label }, ico ? h('span', { html: icon(ico, 16) }) : null, (!ico || withText) ? label : null); b.addEventListener('click', busy(b, async () => { try { await fn(); } catch (e) { toastError(e); } })); return b; };
 
   /* ── Búsqueda ── */
   const doSearch = debounce(async () => {
@@ -44,7 +44,7 @@ export function mount(root, { navigate }) {
         if (st === 'friends') btn = h('span.chip.ok', 'Amigo');
         else if (st === 'outgoing') btn = h('span.chip', 'Pendiente');
         else if (st === 'incoming') btn = act('Aceptar', 'gold', async () => { await A.friendAccept(u.username); toast('Amistad sellada.', 'ok'); await refresh(); doSearch(); });
-        else btn = act('Añadir', 'gold', async () => { await A.friendRequest(u.username); toast(`Solicitud enviada a ${u.displayName || u.username}.`, 'ok'); await refresh(); doSearch(); }, 'plus');
+        else btn = act('Añadir', 'gold', async () => { await A.friendRequest(u.username); toast(`Solicitud enviada a ${u.displayName || u.username}.`, 'ok'); await refresh(); doSearch(); }, 'plus', true);
         return userRow(u, btn);
       })));
     } catch (e) { results.replaceChildren(errorState(e, doSearch)); }

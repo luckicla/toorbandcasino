@@ -18,7 +18,7 @@ const MODES = {
   holdem: {
     name: "Texas Hold'em", tag: 'Póquer', cards: [{ r: 'A', s: 'S' }, { r: 'A', s: 'D' }],
     chips: [['peek', '2 cartas ocultas'], ['board', '5 en la mesa'], ['trophy', 'Mejor mano de 5']],
-    steps: [['blind', 'Ciegas'], ['card', '2 cartas'], ['board', 'Flop · Turn · River'], ['showdown', 'Showdown']],
+    steps: [['blind', 'Ciegas'], ['card', '2 cartas'], ['board', 'Flop · Turn · River'], ['showdown', 'Enseñar cartas']],
   },
 };
 
@@ -81,7 +81,7 @@ export function mount(root, { navigate }) {
               chipRow([['t_table', 'Con jugadores y bots'], ['coin', 'Apuestas Óbolos']]), h('span.btn.gold.sm', 'Ver salas')),
             h('button.how-card.noir', { type: 'button', onClick: () => navigate('/offline/' + mode) },
               h('span.how-ico', { html: icon('solo', 40) }), h('h3', 'Offline'),
-              chipRow([['t_rival', 'Contra bots'], ['coin', 'Fichas de práctica']]), h('span.btn.sm', 'Empezar ya')))));
+              chipRow([['t_rival', 'Con bots'], ['coin', 'Fichas de práctica']]), h('span.btn.sm', 'Empezar ya')))));
     }
     stage.replaceChildren(...out);
   }

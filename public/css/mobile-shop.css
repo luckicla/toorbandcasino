@@ -244,8 +244,10 @@
   .slots { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
   .slot { min-height: 76px; padding: .3rem .35rem; gap: .45rem; min-width: 0; -webkit-tap-highlight-color: transparent; }
   .slot-card { width: 38px; }
-  .slot-info { padding-right: 1.4rem; }
-  .slot-info b { font-size: .68rem; letter-spacing: .03em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .slot-info { padding-right: 0; }
+  /* el nombre usa todo el ancho (solo su 1.ª línea deja hueco a la ✕ mediante el flotante), para que no se corte «Temp…» */
+  .slot-info b { font-size: .66rem; letter-spacing: .02em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
+  .slot-info b::before { content: ''; float: right; width: 1.5rem; height: 1.15em; }
   .slot-info small { font-size: .66rem; line-height: 1.15; }
   .slot-x { top: -3px; right: -3px; width: 44px; height: 44px; color: var(--text-dim); }
   .slot-x svg { width: 16px; height: 16px; }

@@ -24,7 +24,7 @@ export const PACKS = [
     odds: { comun: 0.76, raro: 0.2, epico: 0.035, mitico: 0.005 },
     guarantee: null,
     itemChance: 0.18, dust: [8, 20],
-    desc: 'Tres presagios bajo la luna. Lo común abunda; lo raro acecha.',
+    desc: 'Tres arcanos bajo la luna. Lo común abunda; lo raro acecha.',
   },
   {
     id: 'star', name: 'La Estrella', arcana: 'star', price: 400, cards: 4,

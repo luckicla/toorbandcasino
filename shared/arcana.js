@@ -63,7 +63,7 @@ export const ARCANA = [
 
   D(2, 'high_priestess', 'La Sacerdotisa', 'raro',
     [
-      '*Ves* la carta tapada de {banca} y las próximas [{n}] del mazo.',
+      '*Ves* la carta tapada de {banca} y {n?la próxima carta|las próximas [{n}] cartas} del mazo.',
       '{banca} *muestra* su carta tapada a toda la mesa.',
       '*Ves* [{n}] {n?carta oculta|cartas ocultas} de {rival}.',
       '*Expone* [{n}] {n?carta oculta|cartas ocultas} de {rival} a toda la mesa.',
@@ -77,7 +77,7 @@ export const ARCANA = [
       'Si ganas, *cobras* un [{n}%] extra.',
       'Si {rival} gana, *cobra* un [{n}%] menos.',
       'Si pierdes, *recuperas* el [{n}%] de lo que aportaste.',
-      '{rival} *aporta* [{n}] {n?ciega pequeña|ciegas pequeñas} al bote.',
+      'Eliges a {rival}: *aporta* [{n}] {n?ciega pequeña|ciegas pequeñas} al bote.',
     ],
     [[25, 50, 75], [30, 50, 70], [20, 30, 40], [2, 3, 4]],
     ['La Emperatriz abre su mesa.', 'El blackjack natural paga 2 a 1.', 'Banquete: todos ponen una ciega pequeña de ante.'],
@@ -108,7 +108,7 @@ export const ARCANA = [
   D(6, 'lovers', 'Los Enamorados', 'raro',
     [
       'Eliges a {rival}: si gana, *cobras* el [{n}%] de su ganancia.',
-      '*Intercambias* tus últimas [{n}] {n?carta|cartas} con {rival}.',
+      '*Intercambias* {n?tu última carta|tus últimas [{n}] cartas} con {rival}.',
       'Tu carta oculta más baja *copia* el palo de la más alta y se acerca [{n}] {n?puesto|puestos} a ella.',
       'La carta oculta más baja de {rival} *cambia* de palo y baja [{n}] {n?puesto|puestos}.',
     ],
@@ -140,9 +140,9 @@ export const ARCANA = [
 
   D(9, 'hermit', 'El Ermitaño', 'comun',
     [
-      'Tus próximas [{n}] {n?carta|cartas} que te harían pasarte se *cambian* por otra.',
+      '{n?Tu próxima carta que te haría pasarte se *cambia*|Tus próximas [{n}] cartas que te harían pasarte se *cambian*} por otra.',
       '{rival} solo puede *pedir* [{n}] {n?carta|cartas} más.',
-      '*Ves* las próximas [{n}] {n?carta comunitaria|cartas comunitarias}.',
+      '*Ves* {n?la próxima carta comunitaria|las próximas [{n}] cartas comunitarias}.',
       '{rival} *aporta* [{n}] {n?ciega pequeña|ciegas pequeñas} al bote.',
     ],
     [[1, 2, 3], [3, 2, 1], [1, 2, 3], [1, 2, 2]],
@@ -151,7 +151,7 @@ export const ARCANA = [
 
   D(10, 'wheel', 'La Rueda de la Fortuna', 'raro',
     [
-      '*Cambia* tus [{n}] {n?carta más baja|cartas más bajas} por cartas nuevas.',
+      '*Cambia* {n?tu carta más baja por una nueva|tus [{n}] cartas más bajas por cartas nuevas}.',
       '*Cambia* la última carta de {rival} por la peor de [{n}] nuevas.',
       '*Cambia* la última carta comunitaria por la mejor para ti de [{n}].',
       '*Cambia* la última carta comunitaria por la peor para {rival} de [{n}].',
@@ -186,11 +186,11 @@ export const ARCANA = [
     [
       'Si pierdes, *recuperas* el [{n}%] de tu apuesta.',
       'La carta visible de {banca} se *destruye*; sale la peor de [{n}].',
-      '*Quema* [{n}] {n?carta comunitaria|cartas comunitarias} que no te ayudan; salen otras.',
-      '*Quema* [{n}] {n?carta comunitaria|cartas comunitarias} que más ayudan a {rival}; salen otras.',
+      '*Quema* {n?una carta comunitaria que no te ayuda|[{n}] cartas comunitarias que no te ayudan}; {n?sale otra|salen otras}.',
+      '*Quema* {n?una carta comunitaria que más ayuda|[{n}] cartas comunitarias que más ayudan} a {rival}; {n?sale otra|salen otras}.',
     ],
     [[25, 40, 50], [2, 3, 4], [1, 1, 2], [1, 1, 2]],
-    ['La Muerte no hace excepciones.', 'Pasarte por 1 o 2 puntos solo te cuesta la mitad de la apuesta.', 'Al repartir el turn, una carta del flop se quema y sale otra.'],
+    ['La Muerte no hace excepciones.', 'Pasarte por 1 o 2 puntos solo te cuesta la mitad de la apuesta.', 'Al salir la cuarta carta comunitaria, se quema una del centro y sale otra.'],
     'Nada termina: solo cambia de manos.'),
 
   D(14, 'temperance', 'La Templanza', 'comun',
@@ -262,7 +262,7 @@ export const ARCANA = [
   D(20, 'judgement', 'El Juicio', 'epico',
     [
       '*Doblas* tu apuesta, robas la mejor de [{n}] cartas y te plantas.',
-      '{rival} *dobla* su apuesta y roba la peor de [{n}] cartas.',
+      '{rival} *dobla* su apuesta y roba {n?una carta|la peor de [{n}] cartas}.',
       '*Cambia* tus cartas ocultas por la mejor mano de [{n}] candidatas.',
       '*Cambia* la mejor carta oculta de {rival} por la peor de [{n}].',
     ],
@@ -275,7 +275,7 @@ export const ARCANA = [
       'Tu mano *vale 21* y te plantas; si ganas, *cobras* un [{n}%] extra.',
       '{banca} se planta ya y su suma *baja* [{n}] {n?punto|puntos}.',
       '*Ves* {L:una carta oculta|las dos cartas ocultas|las dos cartas ocultas y 2 comunitarias} de cada rival.',
-      '*Showdown* inmediato: se reparten ya las cartas que faltan.',
+      '*Enseñar cartas* ya: se reparten de golpe las cartas que faltan.',
     ],
     [[25, 50, 100], [1, 2, 3], [1, 2, 2], [0, 0, 0]],
     ['El Mundo se completa.', 'Puedes invocar hasta 2 arcanos esta mano.', 'Puedes invocar hasta 2 arcanos esta mano.'],

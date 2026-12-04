@@ -41,5 +41,5 @@ export function rouletteHow({ navigate }) {
       h('button.how-card.noir', { type: 'button', onClick: () => navigate('/rooms?mode=roulette') },
         h('span.how-ico', { html: icon('globe', 40) }), h('h3', 'Online'), chipRow([['t_table', 'Mesas públicas y privadas'], ['coin', 'Apuestas Óbolos']]), h('span.btn.gold.sm', 'Ver salas')),
       h('button.how-card.noir', { type: 'button', onClick: () => navigate('/offline/roulette') },
-        h('span.how-ico', { html: icon('solo', 40) }), h('h3', 'Offline'), chipRow([['t_rival', 'Con jugadores simulados'], ['coin', 'Fichas de práctica']]), h('span.btn.sm', 'Empezar ya'))));
+        h('span.how-ico', { html: icon('solo', 40) }), h('h3', 'Offline'), chipRow([['t_rival', 'Con bots'], ['coin', 'Fichas de práctica']]), h('span.btn.sm', 'Empezar ya'))));
 }

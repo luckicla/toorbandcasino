@@ -37,7 +37,7 @@
 
 /* --- barra superior --- */
 .tbl.mob .tbl-top { gap: .4rem; padding: max(.3rem, env(safe-area-inset-top)) .5rem .3rem; min-height: 48px; }
-.tbl.mob .tbl-top .exit { font-size: 0; width: 40px; height: 40px; padding: 0; flex: none; }
+.tbl.mob .tbl-top .exit { font-size: 0; width: 44px; height: 44px; min-height: 44px; padding: 0; flex: none; }
 .tbl.mob .tbl-top .exit .ico { font-size: 1.9rem; line-height: .5; margin-top: -.12em; }
 .tbl.mob .tbl-title { display: flex; flex-flow: row wrap; align-items: baseline; gap: 1px .7rem; min-width: 0; flex: 1 1 auto; overflow: hidden; }
 .tbl.mob .tbl-title b { flex: 0 0 100%; }   /* título arriba; debajo, en una sola línea: modo · cartas visibles · baraja */
@@ -45,9 +45,9 @@
 .tbl.mob .tbl-title .tag { display: block; border: 0; padding: 0; font-size: .56rem; letter-spacing: .14em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
 .tbl.mob .tbl-hand { display: none; }
 .tbl.mob .tbl-top .sp { display: none; }
-.tbl.mob .tbl-top .side-toggle { font-size: 0; width: 40px; height: 40px; padding: 0; flex: none; }
+.tbl.mob .tbl-top .side-toggle { font-size: 0; width: 44px; height: 44px; min-height: 44px; padding: 0; flex: none; }
 .tbl.mob .tbl-top .side-toggle::before { content: '❡'; font-size: 1.2rem; line-height: 1; color: var(--gold-hi); }
-.tbl.mob .tbl-top .xtopbtn { width: 40px; height: 40px; flex: none; }
+.tbl.mob .tbl-top .xtopbtn { width: 44px; height: 44px; min-height: 44px; flex: none; }
 
 /* --- tapete --- */
 .tbl.mob .tbl-oval { left: 3.5%; right: 3.5%; top: 2.5%; bottom: 3%; }
@@ -202,10 +202,10 @@
 .tbl.mob .grp.acts .btn.big, .tbl.mob .m-raise-trig { flex: 1 1 0; min-width: 0; height: 54px; padding: 0 .3em; font-size: .72rem; letter-spacing: .05em; }
 .tbl.mob .grp.bet, .tbl.mob .grp.raise { flex-direction: column; align-items: stretch; gap: .45rem; }
 .tbl.mob .chiprow { display: flex; gap: .4rem; width: 100%; }
-.tbl.mob .chiprow > * { flex: 1 1 0; min-width: 0; justify-content: center; height: 42px; padding: 0 .3rem; font-size: .76rem; }
+.tbl.mob .chiprow > * { flex: 1 1 0; min-width: 0; justify-content: center; height: 44px; padding: 0 .3rem; font-size: .76rem; }
 .tbl.mob .chipbtn .chip { --u: 8px; }
 .tbl.mob .sl { width: 100%; gap: .5rem; }
-.tbl.mob .sl input[type=range] { flex: 1 1 auto; width: auto; min-width: 0; height: 40px; }
+.tbl.mob .sl input[type=range] { flex: 1 1 auto; width: auto; min-width: 0; height: 44px; }
 .tbl.mob .sl .amount { min-width: 3.6ch; font-size: 1.15rem; }
 .tbl.mob input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; }
 .tbl.mob input[type=range]::-webkit-slider-thumb { width: 28px; height: 34px; margin-top: -13px; border-radius: 6px 6px 14px 14px; }
@@ -267,8 +267,8 @@
 
 /* ============================================================ HORIZONTAL: consola (mesa a la izquierda, controles a la derecha) */
 .tbl.mob-land { display: grid; grid-template-columns: minmax(0, 1fr) clamp(260px, 34vw, 340px); grid-template-rows: auto minmax(0, 1fr); --hp: .6rem; }
-.tbl.mob-land .tbl-top { grid-column: 1 / -1; grid-row: 1; min-height: 40px; padding-top: .2rem; padding-bottom: .2rem; }
-.tbl.mob-land .tbl-top .exit, .tbl.mob-land .tbl-top .side-toggle, .tbl.mob-land .tbl-top .xtopbtn { width: 36px; height: 36px; min-height: 36px; }
+.tbl.mob-land .tbl-top { grid-column: 1 / -1; grid-row: 1; min-height: 44px; padding-top: .2rem; padding-bottom: .2rem; }
+.tbl.mob-land .tbl-top .exit, .tbl.mob-land .tbl-top .side-toggle, .tbl.mob-land .tbl-top .xtopbtn { width: 44px; height: 44px; min-height: 44px; }
 .tbl.mob-land .tbl-main { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; }
 .tbl.mob-land .tbl-dock { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: .4rem; min-height: 0; overflow: visible;
   padding: .4rem .7rem calc(.5rem + env(safe-area-inset-bottom)) .7rem; border-top: 0; border-left: 1px solid rgba(201, 162, 75, .28); background: linear-gradient(90deg, rgba(8, 4, 6, .7), rgba(6, 3, 5, .94)); }
@@ -280,9 +280,9 @@
 .tbl.mob-land .ctl-msg { font-size: .56rem; padding: .25em .8em; }
 .tbl.mob-land .grp.acts .btn.big, .tbl.mob-land .m-raise-trig { height: 48px; font-size: .66rem; }
 .tbl.mob-land .grp.bet .btn.big { height: 48px; }
-.tbl.mob-land .chiprow > * { height: 38px; font-size: .7rem; }
-.tbl.mob-land .sl input[type=range] { height: 36px; }
-.tbl.mob-land .m-step { width: 40px; height: 40px; }
+.tbl.mob-land .chiprow > * { height: 44px; font-size: .7rem; }
+.tbl.mob-land .sl input[type=range] { height: 44px; }
+.tbl.mob-land .m-step { width: 44px; height: 44px; }
 .tbl.mob-land .grp.raise { padding: .35rem; gap: .35rem; }
 .tbl.mob-land .tbl-side { left: auto; right: 0; top: 0; bottom: 0; width: min(360px, 62%) !important; height: auto; max-height: none; transform: translateX(105%); border: 1px solid var(--gold-dim); border-right: 0; border-radius: 14px 0 0 14px; }
 .tbl.mob-land.side-open .tbl-side { transform: none; }
@@ -323,3 +323,6 @@
 .tbl.mob-land .bn-k { font-size: calc(var(--u) * 2.4); }
 .tbl.mob-land .bn-s { font-size: max(11px, calc(var(--u) * 1.7)); }
 .tbl.mob-land .cm-say { font-size: max(10px, calc(var(--u) * 1.4)); max-width: calc(var(--u) * 15); }
+
+/* revisión móvil 2: el «?» de las cartas de la Tirada mide 22–24 px; su zona táctil se amplía a 44 px sin cambiar el dibujo */
+.tbl.mob .tbc-q::after { content: ''; position: absolute; inset: -11px; border-radius: 50%; }

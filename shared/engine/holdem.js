@@ -1143,7 +1143,7 @@ function awardUncontested(S, E) {
   if (winner) payout[winner.id] = pot;
   S.revealed = false;
   S.winners = winner ? [{ id: winner.id, amount: pot, handName: null, best: null }] : [];
-  if (winner) E('win', `${nm(winner)} gana ${pot} sin llegar al showdown.`, { playerId: winner.id, amount: pot });
+  if (winner) E('win', `${nm(winner)} gana ${pot} sin enseñar cartas.`, { playerId: winner.id, amount: pot });
   finishPayouts(S, E, payout, false);
 }
 
@@ -1188,7 +1188,7 @@ function showdown(S, rng, E) {
     });
   }
   S.revealed = true;
-  E('showdown', 'Showdown.', {
+  E('showdown', 'Enseñar cartas.', {
     board: S.board.slice(),
     board2: S.board2,
     hands: alive.map((p) => ({ id: p.id, cards: p.cards.slice(), handName: evals[0][p.id].name })),

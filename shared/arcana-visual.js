@@ -80,7 +80,7 @@ export const TAG_INFO = {
   board: { label: 'Carta comunitaria', ico: 'board' },
   compare: { label: 'Comparar {v}', ico: 'compare' },
   handname: { label: 'Su jugada pública', ico: 'compare' },
-  showdown: { label: 'Showdown ya', ico: 'showdown' },
+  showdown: { label: 'Enseñar cartas ya', ico: 'showdown' },
   steal: { label: 'Hurtar su mejor carta', ico: 'swap' },
   total: { label: 'Suma {v}', ico: 'total' },
   hand21: { label: 'Cuenta como 21 {v}', ico: 'hand21' },

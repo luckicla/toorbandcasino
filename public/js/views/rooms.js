@@ -58,7 +58,7 @@ export function mount(root, { query, navigate }) {
     if (error && !rooms) { listBox.replaceChildren(errorState(error, () => load(true))); return; }
     if (!rooms) { listBox.replaceChildren(loading('Buscando mesas en la penumbra…')); return; }
     const shown = rooms.filter((r) => filter === 'all' || r.mode === filter);
-    listBox.replaceChildren(...(shown.length ? shown.map(roomRow) : [emptyState('No hay mesas públicas abiertas.', 'Sé el primero: crea una sala y las velas se encenderán.', h('button.btn.gold.sm', { type: 'button', onClick: createRoom }, 'Crear sala'))]));
+    listBox.replaceChildren(...(shown.length ? shown.map(roomRow) : [emptyState('No hay mesas públicas abiertas.', 'Sé el primero: crea una sala e invita a tus amigos.', h('button.btn.gold.sm', { type: 'button', onClick: createRoom }, 'Crear sala'))]));
   }
 
   async function load(manual = false) {
@@ -116,9 +116,9 @@ export function mount(root, { query, navigate }) {
       h('div.grid-2', h('div.field', h('label', 'Máx. jugadores'), maxSel), h('div.field', h('span.field-label', 'Apuestas'), stakeSeg)),
       info,
       co(h('div.field', h('span.field-label', 'Cartas de los rivales'), revealSel)),
-      co(h('div.field', h('span.field-label', 'Baraja de la sala'), deckSel)),
+      co(h('div.field', h('span.field-label', 'Diseño de las cartas'), deckSel)),
       co(h('div.field', omenSwitch(f.omen, (v) => { f.omen = v; }))),
-      h('div.row.between', { style: 'margin-top:1rem' }, chk('private', 'Sala privada', '(solo con código)'), (botsChk = chk('bots', 'Con bots', '(rellenan huecos)'))));
+      h('div.row.between', { style: 'margin-top:1rem' }, chk('private', 'Sala privada', '(solo con código)'), (botsChk = chk('bots', 'Con bots', '(rellenan los asientos libres)'))));
     upd();
     const m = openModal({
       title: 'Crear sala', content: body,

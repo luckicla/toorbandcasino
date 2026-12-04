@@ -4,7 +4,7 @@ import { TableBase } from './base.js';
 import { Dealer } from './figures.js';
 import { music } from '../audio/music.js';
 
-const PHASE = { waiting: 'A la espera', preflop: 'Pre-flop', flop: 'El Flop', turn: 'El Turn', river: 'El River', showdown: 'Showdown' };
+const PHASE = { waiting: 'A la espera', preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River', showdown: 'Enseñar cartas' };
 
 export class HoldemTable extends TableBase {
   constructor(root, ctx) {

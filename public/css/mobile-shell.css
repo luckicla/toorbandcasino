@@ -313,7 +313,7 @@ body { --tab-space: 0px; }
   .f-main b { font-size: 1.02rem; }
   .f-right { flex-wrap: nowrap; flex: none; }
   .f-right .btn.sm { padding-inline: .8rem; }
-  .f-right .btn.sm:has(.ico):not(:has(.ico + *)) { padding-inline: 0; width: 44px; }
+  .f-right .btn.sm:has(.ico):not(:has(.ico + *)):not(.has-label) { padding-inline: 0; width: 44px; }
   .f-row.has-more .f-right > button.btn:not(.f-more) { display: none; }
   .f-more { color: var(--gold); border: 1px solid var(--gold-deep); background: rgba(0, 0, 0, .3); flex: none; }
   .f-more:active { background: rgba(184, 145, 63, .2); color: var(--gold-hi); }

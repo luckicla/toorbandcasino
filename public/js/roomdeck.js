@@ -109,7 +109,7 @@ export function deckPicker({ owned = null, value = null, onChange } = {}) {
   const box = document.createElement('div');
   box.className = 'rdeck-pick';
   box.setAttribute('role', 'radiogroup');
-  box.setAttribute('aria-label', 'Baraja de la sala');
+  box.setAttribute('aria-label', 'Diseño de las cartas');
   const hint = document.createElement('p');
   hint.className = 'rdeck-hint';
   hint.setAttribute('aria-live', 'polite');
@@ -117,7 +117,7 @@ export function deckPicker({ owned = null, value = null, onChange } = {}) {
   let btns = [];
 
   function paintHint() {
-    hint.textContent = `Todos en la mesa verán las cartas con «${deckLabel(cur)}»${cur.exotic ? ' (exótica)' : ''}.`;
+    hint.textContent = `${deckLabel(cur)}${cur.exotic ? ' (exótica)' : ''}. Todos verán los naipes con este diseño.`;
   }
   function set(d, user = false) {
     cur = normDeck(d);
@@ -169,7 +169,7 @@ export function deckChip(deck) {
   c.className = 'chip deck-chip' + (d.exotic ? ' exo' : '');
   c.dataset.deck = d.id;
   const label = deckLabel(d);
-  c.title = `Baraja de la sala: ${label}${d.exotic ? ' (exótica)' : ''}. Todos juegan con ella.`;
+  c.title = `Diseño de las cartas: ${label}${d.exotic ? ' (exótica)' : ''}. Todos juegan con él.`;
   const art = backEl(d.id, d.exotic);
   if (art) c.append(art);
   c.append(document.createTextNode(label + (d.exotic ? ' ✦' : '')));
@@ -186,7 +186,7 @@ export function paintDeckTag(tag, deck) {
   const art = backEl(d.id, d.exotic);
   if (art) tag.append(art);
   tag.append(document.createTextNode(label + (d.exotic ? ' ✦' : '')));
-  tag.title = `Baraja de la sala: ${label}${d.exotic ? ' (exótica)' : ''}`;
+  tag.title = `Diseño de las cartas: ${label}${d.exotic ? ' (exótica)' : ''}`;
   tag.hidden = false;
 }
 

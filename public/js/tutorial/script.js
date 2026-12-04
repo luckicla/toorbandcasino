@@ -33,7 +33,7 @@ export async function run(env) {
   /* ① Bienvenida y Óbolos (sobre el hub real) */
   D.chapter(0);
   await D.say({ text: 'Acércate, viajero. Soy El Cartomante, guardián de esta mesa.', next: 'Acercarme', noArrow: true });
-  await D.say({ text: 'Aquí se apuesta con Óbolos: monedas ficticias, jamás dinero real.', target: () => $('.home-player .player-bal') || $('.player-bal'), next: 'Entendido' });
+  await D.say({ text: 'Aquí se apuesta con Óbolos: monedas ficticias, jamás dinero real. En la práctica usas fichas de práctica, que no gastan Óbolos.', target: () => $('.home-player .player-bal') || $('.player-bal'), next: 'Entendido' });
 
   /* ② Blackjack: Presagio opcional y un arcano DERECHO */
   D.chapter(1);
@@ -86,7 +86,7 @@ export async function run(env) {
   G.allow = () => false;
   D.idle();
   await sleep(3000);
-  await D.say({ text: '¡La banca se pasa! Derecho te ayuda; invertido te venga.', next: 'Siguiente', target: () => t.dealerEl });
+  await D.say({ text: '¡La banca se pasa! Tu Derecho te ayuda; tu Invertido castiga a la banca.', next: 'Siguiente', target: () => t.dealerEl });
   tb.destroy();
 
   /* ④ Vistazo a Hold'em: lo mismo, contra jugadores */
@@ -98,14 +98,14 @@ export async function run(env) {
   hb.G.deal(0);
   await sleep(1700);
   hb.G.allow = (a) => a.type === 'call';
-  await D.say({ text: "En Hold'em no hay banca: juegas contra otros. Tienes dos ases; iguala la apuesta.", target: () => H.bCall, hint: 'Pulsa «Igualar»', until: () => hb.G.until((v) => v.phase === 'flop' && v.turn === 'you') });
+  await D.say({ text: "En Hold'em no hay banca: juegas contra otros. Todos ponen una apuesta inicial pequeña (la «ciega»). Tienes dos ases; iguala la apuesta.", target: () => H.bCall, hint: 'Pulsa «Igualar»', until: () => hb.G.until((v) => v.phase === 'flop' && v.turn === 'you') });
   hb.G.allow = () => false;
   D.idle();
   await sleep(1400);
   await invokeFlow(ctx(hb), {
     index: 2, id: 'empress', ori: 'reversed',
     open: 'El flop te sonríe. Invoca a La Emperatriz.',
-    pick: 'Invertida, un rival paga una ofrenda al bote.',
+    pick: 'Invertida: eliges a un rival y paga una ofrenda al bote.',
     go: 'Tras invocarla, elige a tu víctima.',
   });
   await D.say({ text: '¿A quién maldices? Toca a un rival.', target: seatsTargetable(H), hint: 'Toca un rival resaltado', until: () => hb.G.until(used('empress')) });
@@ -132,8 +132,8 @@ export async function run(env) {
   const tile = (href) => () => $(`.home-center a.tile[href="${href}"]`) || $(`a.tile[href="${href}"]`) || $(`.hud-nav a[href="${href}"]`);
   const scroll = (get) => () => { const el = get(); el?.scrollIntoView?.({ block: 'center', behavior: 'instant' }); return el; };
   await D.say({ text: 'Jugar: mesas con amigos, o práctica contra bots sin gastar Óbolos.', target: scroll(() => $('.home-center .play-big') || $('.play-big')), click: true, hint: 'Toca «Jugar»' });
-  await D.say({ text: 'Colección: tus Arcanos, tu Tirada, y tus barajas y cajas.', target: scroll(tile('#/collection')), click: true, hint: 'Toca «Colección»' });
+  await D.say({ text: 'Colección: tus Arcanos, tu Tirada y tus barajas.', target: scroll(tile('#/collection')), click: true, hint: 'Toca «Colección»' });
   await D.say({ text: 'Amigos: busca compañeros y siéntate a su mesa.', target: scroll(tile('#/friends')), click: true, hint: 'Toca «Amigos»' });
-  await D.say({ text: 'Tienda: sobres de Arcanos y cajas de barajas. Tu primer sobre te espera en la Tienda.', target: scroll(tile('#/shop')), click: true, hint: 'Toca «Tienda»' });
+  await D.say({ text: 'Tienda: sobres de Arcanos y barajas. Tu primer sobre te espera en la Tienda.', target: scroll(tile('#/shop')), click: true, hint: 'Toca «Tienda»' });
   env.finish('/shop');
 }

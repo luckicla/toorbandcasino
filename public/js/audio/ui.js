@@ -46,7 +46,7 @@ export function mountMusicUI(music) {
       r.slider.style.setProperty('--p', p + '%');
       r.val.textContent = muted ? 'apagado' : p + ' %';
     }
-    toggle.textContent = muted ? 'Encender la vela' : 'Apagar la vela';
+    toggle.textContent = muted ? 'Activar sonido' : 'Silenciar';
   };
   sync();
 

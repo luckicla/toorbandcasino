@@ -104,7 +104,8 @@ body.pk-bg #view, body.pk-bg #hud { visibility: hidden; }
 .pk-glint { position: absolute; left: 0; top: 0; width: 55%; height: 100%; pointer-events: none; transform: translateX(-120%) skewX(-14deg); animation: pk-glint 3.4s ease-in-out infinite;
   background: linear-gradient(100deg, transparent 10%, rgba(255, 120, 200, .35) 35%, rgba(120, 230, 255, .5) 50%, rgba(255, 240, 120, .35) 65%, transparent 90%); }
 @keyframes pk-glint { 0%, 45% { transform: translateX(-120%) skewX(-14deg); } 85%, 100% { transform: translateX(260%) skewX(-14deg); } }
-.oc-tags { position: absolute; top: 6px; left: 0; right: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
+/* abajo (sobre la ilustración, encima de la placa del nombre): arriba tapaban el número romano de la carta */
+.oc-tags { position: absolute; top: auto; bottom: 17%; left: 0; right: 0; display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 4px; pointer-events: none; }
 .oc-tag { white-space: nowrap; font-family: var(--font-title); font-size: clamp(.5rem, calc(var(--cw) * .07), .7rem); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; padding: .22em .7em .22em .6em; color: #fff; transform: translateX(-120%); background: var(--crimson-hi); box-shadow: 0 2px 6px rgba(0, 0, 0, .6);
   clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 50%, 100% 100%, 0 100%); }
 .pk .oc.revealed .oc-tag { transform: none; transition: transform .5s var(--ease-back) .15s; }

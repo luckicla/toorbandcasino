@@ -14,7 +14,7 @@ import * as S from '../../shared/slots.js';
 import { slotSymbolSVG } from '../../shared/art/slots/symbols.js';
 import { buttonSVG, glyph } from '../../shared/art/slots/cabinet.js';
 import { coin } from '../icons.js';
-import { buildMachine, LAYOUTS, img, url } from '../slots/machine.js';
+import { buildMachine, LAYOUTS, mobileLayout, img, url } from '../slots/machine.js';
 import { createReels, loadImg } from '../slots/reels.js';
 import { createFx } from '../slots/fx.js';
 import { overlayFx } from '../slots/bonus.js';
@@ -90,7 +90,11 @@ export async function mount(root) {
   view.append(roomEl, viewport, top, feed, live);
   root.append(view);
 
-  const pickLayout = () => { const r = view.clientWidth / Math.max(1, view.clientHeight - 44); return r < 0.95 ? LAYOUTS.tall : LAYOUTS.wide; };
+  const pickLayout = () => {
+    const vw = view.clientWidth, vh = Math.max(1, view.clientHeight - 44);
+    if (vw <= 820 || Math.min(vw, vh) <= 460) return mobileLayout(vw, vh);   // diseño propio de móvil: sin escalar la máquina de escritorio
+    return vw / vh < 0.95 ? LAYOUTS.tall : LAYOUTS.wide;
+  };
 
   // elementos creados por layout (se rehacen si cambia la orientación)
   let ui = {};
@@ -124,9 +128,10 @@ export async function mount(root) {
   function fitStage() {
     const vw = view.clientWidth, vh = view.clientHeight - 44;
     scale = Math.min(vw / L.W, vh / L.H);
-    scale = clamp(scale, 0.2, 1.7);
+    scale = clamp(scale, 0.2, L.mob ? 1 : 1.7);
     M.stage.style.left = (vw - L.W) / 2 + 'px'; M.stage.style.top = 44 + (vh - L.H) / 2 + 'px';
     M.stage.style.transform = `scale(${scale})`;
+    M.stage.style.setProperty('--sc', scale.toFixed(3));   // para ampliar la zona táctil de los botones a 44 px reales (css/slots.css)
     ratio = clamp(scale * (window.devicePixelRatio || 1), 0.6, 2.4);
   }
 
@@ -140,20 +145,20 @@ export async function mount(root) {
   }
   function controls() {
     const c = L.ctl, tray = M.tray;
-    const lines = stepper('Líneas', () => setBet({ lines: bet.lines - 1 }), () => setBet({ lines: bet.lines + 1 }), L.tall ? 230 : 150);
-    const per = stepper('Por línea', () => stepPer(-1), () => stepPer(1), L.tall ? 230 : 150);
+    const lines = stepper('Líneas', () => setBet({ lines: bet.lines - 1 }), () => setBet({ lines: bet.lines + 1 }), L.mob ? c.lines.w : L.tall ? 230 : 150);
+    const per = stepper('Por línea', () => stepPer(-1), () => stepPer(1), L.mob ? c.per.w : L.tall ? 230 : 150);
     Object.assign(lines.box.style, { left: c.lines.x + 'px', top: c.lines.y + 'px' }); Object.assign(per.box.style, { left: c.per.x + 'px', top: c.per.y + 'px' });
-    const tot = h('div.sl-lcd', { style: { position: 'absolute', left: c.total.x + 'px', top: c.total.y + 'px', width: L.tall ? '170px' : '100px' } }, h('span.lab', 'Apuesta'), h('b.val'));
-    const win = h('div.sl-lcd.win', { style: { position: 'absolute', left: c.win.x + 'px', top: c.win.y + 'px', width: c.win.w + 'px', height: c.win.h + 'px', display: 'flex', flexDirection: 'column', justifyContent: 'center' } }, h('span.lab', { style: 'font-size:11px;letter-spacing:.18em;text-transform:none;font-family:var(--font-body);font-style:italic;min-height:16px' }, 'Haz girar el destino'), h('b.val', '0'));
+    const tot = h('div.sl-lcd', { style: { position: 'absolute', left: c.total.x + 'px', top: c.total.y + 'px', width: L.mob ? c.total.w + 'px' : L.tall ? '170px' : '100px' } }, h('span.lab', 'Apuesta'), h('b.val'));
+    const win = h('div.sl-lcd.win', { style: { position: 'absolute', left: c.win.x + 'px', top: c.win.y + 'px', width: c.win.w + 'px', height: c.win.h + 'px', display: 'flex', flexDirection: 'column', justifyContent: 'center' } }, h('span.lab', { style: 'font-size:11px;letter-spacing:.18em;text-transform:none;font-family:var(--font-body);font-style:italic;min-height:16px' }, 'Haz girar el destino'), h('div.sl-valrow', h('b.val', '0'), h('span.sl-unit', h('span', { html: coin(14) }), 'Óbolos')));
     const bal = c.bal && L.tall ? h('div.sl-lcd', { style: { position: 'absolute', left: c.bal.x + 'px', top: c.bal.y + 'px', width: '230px' } }, h('span.lab', 'Óbolos'), h('b.val', fmt(ST.shownBal))) : null;
-    const spin = h('button.sl-spin.ready', { type: 'button', style: { left: c.spin.x + 'px', top: c.spin.y + 'px', ...(L.tall ? { width: '180px', height: '186px' } : {}) }, 'aria-label': 'Girar', onClick: () => onSpinPress() },
-      h('img', { src: url(buttonSVG('red')), alt: '', draggable: 'false' }), h('span.cap', { style: L.tall ? { top: '56px', fontSize: '22px' } : {} }, 'GIRAR', h('small', 'espacio')));
+    const spin = h('button.sl-spin.ready', { type: 'button', style: { left: c.spin.x + 'px', top: c.spin.y + 'px', ...(L.mob ? { width: c.spin.w + 'px', height: c.spin.h + 'px' } : L.tall ? { width: '180px', height: '186px' } : {}) }, 'aria-label': 'Girar', onClick: () => onSpinPress() },
+      h('img', { src: url(buttonSVG('red')), alt: '', draggable: 'false' }), h('span.cap', { style: L.mob ? { top: Math.round(c.spin.h * 0.36) + 'px', fontSize: Math.round(c.spin.w * 0.145) + 'px' } : L.tall ? { top: '56px', fontSize: '22px' } : {} }, 'GIRAR', h('small', 'espacio')));
     tray.append(lines.box, per.box, tot, win, spin);
     if (bal) tray.append(bal);
     // utilidades
     const u = L.util, names = [['pay', 'Pagos', 'pay', 'Tabla de pagos'], ['odds', 'Cifras', 'odds', 'Probabilidades'], ['history', 'Historial', 'history', 'Historial y bestiario'], ['quests', 'Misiones', 'quests', 'Misiones diarias'], ['shield', 'Juego sano', 'shield', 'Juego sano: límites y descansos']];
-    const util = h('div.sl-util' + (u.dir === 'col' ? '.col' : ''), { style: { left: u.x + 'px', top: u.y + 'px', ...(u.dir === 'row' ? { width: L.cab.w - 20 + 'px', justifyContent: 'space-between' } : {}) } },
-      names.map(([g, label, key, ttl]) => h('button.sl-btn', { type: 'button', title: ttl, 'aria-label': ttl, onClick: () => openPanel(key), style: u.dir === 'col' ? 'width:120px;justify-content:flex-start' : 'flex:1;padding:0 4px;font-size:10px' }, h('span', { html: M.glyph(g, 18) }), label)));
+    const util = h('div.sl-util' + (u.dir === 'col' ? '.col' : ''), { style: { left: u.x + 'px', top: u.y + 'px', ...(u.dir === 'row' ? { width: (u.w || L.cab.w - 20) + 'px', justifyContent: 'space-between' } : {}) } },
+      names.map(([g, label, key, ttl]) => h('button.sl-btn', { type: 'button', title: ttl, 'aria-label': ttl, onClick: () => openPanel(key), style: u.dir === 'col' ? 'width:120px;justify-content:flex-start' : u.icons ? 'flex:1;padding:0' : 'flex:1;padding:0 4px;font-size:10px' }, h('span', { html: M.glyph(g, u.icons ? 24 : 18) }), u.icons ? null : label)));
     M.stage.append(util);
     ui = { lines, per, tot, win, bal, spin, util, winVal: win.querySelector('.val'), winLab: win.querySelector('.lab'), totVal: tot.querySelector('.val') };
   }

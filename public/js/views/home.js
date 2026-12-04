@@ -69,7 +69,7 @@ export async function mount(root, { navigate }) {
   const friendsBox = h('div.friend-mini');
   const side = h('aside.home-side',
     h('section.noir', h('h3.panel-title', 'Tu Tirada'), spread, tiradaLegend(), h('a.btn.sm.ghost.block', { href: '#/collection', style: 'margin-top:1rem' }, 'Cambiar Tirada')),
-    h('section.noir', h('h3.panel-title', 'En vela'), friendsBox));
+    h('section.noir', h('h3.panel-title', 'Conectados'), friendsBox));
 
   root.append(h('div.page.home', h('div.home-grid', player, center, side)));
 
@@ -89,7 +89,7 @@ export async function mount(root, { navigate }) {
     const on = merged.filter((f) => f.online);
     friendsBox.replaceChildren(...[
       !merged.length ? h('p.dim.center.small', 'Aún no tienes amigos. ', h('a', { href: '#/friends' }, 'Busca compañeros.'))
-        : !on.length ? h('p.dim.center.small', 'Ningún amigo en vela ahora mismo.')
+        : !on.length ? h('p.dim.center.small', 'Ningún amigo conectado ahora mismo.')
           : on.slice(0, 5).map((f) => h('a.fm-row', { href: '#/u/' + encodeURIComponent(f.username) }, avatarWithFrame(f, 36, '', { animate: false }), h('span.grow', h('b', f.displayName || f.username), h('small.dim', f.roomId ? 'En una mesa' : 'En el menú')), h('span.dot.on'))),
     ].flat());
   };

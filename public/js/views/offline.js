@@ -16,7 +16,7 @@ function mountRoulettePractice(root, { navigate }) {
   const sel = h('select.input', { 'aria-label': 'Apuestas de la mesa', onChange: (e) => { stakes = e.target.value; } }, Object.entries(names).map(([k, v]) => h('option', { value: k }, v)));
   modal = openModal({
     title: 'Mesa de práctica · La Rueda del Destino', dismissible: false,
-    content: h('div', h('p', 'Ruleta europea contra el azar y algunos jugadores simulados. Las fichas de práctica no tocan tu saldo.'), h('div.field', h('span.field-label', 'Apuestas'), sel)),
+    content: h('div', h('p', 'Ruleta europea contra el azar y algunos bots. Las fichas de práctica no tocan tu saldo.'), h('div.field', h('span.field-label', 'Apuestas'), sel)),
     actions: [
       { label: 'Volver', kind: 'ghost', onClick: () => { navigate('/play'); } },
       { label: 'Empezar', kind: 'gold', onClick: async () => {
@@ -40,7 +40,7 @@ export function mount(root, { params, navigate }) {
   loadMyDecks().then(({ owned }) => { if (!dead) { deckSel.setOwned(owned); deck = deckSel.value; } }).catch(() => {});
   modal = openModal({
     title: 'Mesa de práctica', dismissible: false,
-    content: h('div', h('div.field', h('span.field-label', 'Cartas de los rivales'), picker), h('div.field', h('span.field-label', 'Baraja de la mesa'), deckSel), h('div.field', omenSwitch(omen, (v) => { omen = v; }))),
+    content: h('div', h('div.field', h('span.field-label', 'Cartas de los rivales'), picker), h('div.field', h('span.field-label', 'Diseño de las cartas'), deckSel), h('div.field', omenSwitch(omen, (v) => { omen = v; }))),
     actions: [
       { label: 'Volver', kind: 'ghost', onClick: () => { navigate('/play'); } },
       { label: 'Empezar', kind: 'gold', onClick: async () => {

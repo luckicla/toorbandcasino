@@ -49,7 +49,7 @@ language sql immutable set search_path = public, pg_temp as $f$
     {"id":"moon","name":"Sobre de La Luna","arcana":"moon","price":150,"cards":3,
      "odds":{"comun":0.76,"raro":0.2,"epico":0.035,"mitico":0.005},
      "guarantee":null,"itemChance":0.18,"dust":[8,20],
-     "desc":"Tres presagios bajo la luna. Lo común abunda; lo raro acecha."},
+     "desc":"Tres arcanos bajo la luna. Lo común abunda; lo raro acecha."},
     {"id":"star","name":"La Estrella","arcana":"star","price":400,"cards":4,
      "odds":{"comun":0.58,"raro":0.3,"epico":0.1,"mitico":0.02},
      "guarantee":null,"itemChance":0.2,"dust":[15,40],

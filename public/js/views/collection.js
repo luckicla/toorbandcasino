@@ -113,7 +113,7 @@ export async function mount(root, { query = {} } = {}) {
     const open = () => viewDeck(d, exo);
     fan.el.addEventListener('click', () => (have || !exo ? open() : (location.hash = '#/shop?tab=barajas')));
     const btn = have
-      ? (eq ? h('button.btn.sm.ghost', { type: 'button', disabled: true }, 'Equipada')
+      ? (eq ? null   // la baraja equipada ya lo indica el chip «Equipada»: sin botón repetido
         : h('button.btn.sm.gold', { type: 'button', onClick: (e) => { e.stopPropagation(); equip(d, exo); } }, 'Equipar'))
       : exo ? null : h('a.btn.sm.ghost', { href: '#/shop?tab=barajas' }, `Comprar · ${fmt(d.price)}`);
     return h('article.dtile' + (have ? '.owned' : '.locked') + (exo ? '.exo' : '') + (eq ? '.equipped' : ''), { dataset: { deck: d.id } },
@@ -285,7 +285,7 @@ export async function mount(root, { query = {} } = {}) {
           h('div.needs', need(okC, `${c.copies}/${up.copies} copias extra`), need(okG, `${fmt(haveGl)}/${up.qty} ${up.label}`))), upBtn);
       } else if (c) actions.append(h('p.dim.center', { style: 'margin:0' }, 'Este Arcano está en su nivel máximo. Las copias sobrantes se convierten en polvo.'));
       const cost = CRAFT_COST[a.rarity] ?? 0, polvo = data.items.polvo || 0;
-      const craftBtn = h('button.btn' + (c ? '' : '.crimson'), { type: 'button', disabled: polvo < cost }, h('span', { html: icon('dust', 18) }), c ? `Crear una copia · ${cost}` : `Crear con polvo · ${cost}`);
+      const craftBtn = h('button.btn' + (c ? '' : '.crimson'), { type: 'button', disabled: polvo < cost }, h('span', { html: icon('dust', 18) }), c ? `Crear una copia: ${cost} de polvo` : `Crear con polvo: ${cost}`);
       craftBtn.addEventListener('click', busy(craftBtn, async () => {
         try { const r = await A.craft(id); applyResult(r); toast(c ? `Nueva copia de ${a.name}.` : `${a.name} se materializa entre el polvo.`, 'ok'); }
         catch (e) { toastError(e); }
