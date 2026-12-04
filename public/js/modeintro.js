@@ -20,8 +20,48 @@ function cards(n, cls) {
   return wrap;
 }
 
-/** Muestra la entrada. Devuelve done(): llama cuando la mesa esté lista; se espera un mínimo para que la animación luzca. */
-export function showModeIntro(mode, { label = '' } = {}) {
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** Sala de espera (solo online): jugadores, cuenta atrás y chat. Devuelve { el, ready: Promise, destroy }. */
+function lobby(socket, seconds) {
+  const wrap = el('div', 'mi-lobby');
+  const list = el('ul', 'mi-players');
+  const count = el('div', 'mi-count', `La mano empieza en <b>${seconds}</b>`);
+  const log = el('div', 'mi-chatlog');
+  const form = el('form', 'mi-chatform');
+  const input = el('input'); input.type = 'text'; input.maxLength = 200; input.placeholder = 'Escribe a la mesa…'; input.autocomplete = 'off';
+  const send = el('button', 'btn sm', 'Enviar'); send.type = 'submit';
+  form.append(input, send);
+  const readyBtn = el('button', 'btn gold mi-ready', 'Estoy listo'); readyBtn.type = 'button';
+  wrap.append(el('div', 'mi-lcol', ''), el('div', 'mi-rcol', ''));
+  wrap.firstChild.append(el('div', 'mi-lh', 'En la mesa'), list, count, readyBtn);
+  wrap.lastChild.append(el('div', 'mi-lh', 'Chat'), log, form);
+  const offs = [];
+  const addMsg = (m) => {
+    const line = el('div', 'mi-msg', `<b>${esc(m.from || 'Mesa')}</b> ${esc(m.text)}`);
+    log.append(line); log.scrollTop = log.scrollHeight;
+  };
+  const setPlayers = (room) => {
+    const ps = room?.players || [];
+    list.replaceChildren(...ps.map((p) => el('li', '', `<span class="mi-dot"></span>${esc(p.displayName || p.username || p.name || 'Jugador')}`)));
+    if (!ps.length) list.append(el('li', 'mi-empty', 'Esperando jugadores…'));
+  };
+  setPlayers(null);
+  try {
+    offs.push(socket.on('room', (m) => setPlayers(m.room)));
+    offs.push(socket.on('chat', (m) => addMsg(m)));
+  } catch { /* */ }
+  form.addEventListener('submit', (e) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; try { socket.send({ t: 'chat', text: t }); } catch { /* */ } input.value = ''; });
+  let left = seconds, resolve;
+  const ready = new Promise((r) => { resolve = r; });
+  const tick = setInterval(() => { left--; count.innerHTML = left > 0 ? `La mano empieza en <b>${left}</b>` : '¡Que empiece el juego!'; if (left <= 0) { clearInterval(tick); resolve(); } }, 1000);
+  readyBtn.addEventListener('click', () => { readyBtn.disabled = true; readyBtn.textContent = '¡Listo!'; clearInterval(tick); resolve(); });
+  return { el: wrap, ready, destroy() { clearInterval(tick); offs.forEach((f) => { try { f?.(); } catch { /* */ } }); }, setPlayers };
+}
+
+/** Muestra la entrada. Devuelve done(): llama cuando la mesa esté lista; se espera un mínimo para que la animación luzca.
+ *  Con { socket, wait: 10 } (online) hay sala de espera: jugadores, chat y cuenta atrás (o «Estoy listo»). */
+export function showModeIntro(mode, { label = '', socket = null, wait = 0 } = {}) {
   ensureCss();
   const m = MODES[mode] || MODES.blackjack;
   const ov = el('div', 'mode-intro mi-' + (MODES[mode] ? mode : 'blackjack'));
@@ -35,21 +75,25 @@ export function showModeIntro(mode, { label = '' } = {}) {
     el('p', 'mi-sub', label ? `${label} · ${m.sub}` : m.sub),
     el('div', 'mi-bar', '<i></i>'),
   );
+  const lb = socket && wait > 0 ? lobby(socket, wait) : null;
+  if (lb) { box.append(lb.el); ov.classList.add('mi-haslobby'); }
   ov.append(el('div', 'mi-rays'), box);
   document.body.append(ov);
   requestAnimationFrame(() => ov.classList.add('on'));
   try { music.drown(true); music.stinger?.('arcano'); } catch { /* sin audio */ }
-  const t0 = performance.now();
   let closed = false;
-  return function done() {
+  const minShow = new Promise((r) => setTimeout(r, 1900));
+  const fn = function done({ now = false } = {}) {
     if (closed) return; closed = true;
-    const wait = Math.max(0, 1900 - (performance.now() - t0));
-    setTimeout(() => {
+    Promise.all([minShow, now || !lb ? null : lb.ready]).then(() => {
+      lb?.destroy();
       ov.classList.add('out');
       try { music.drown(false); music.setScene?.(mode); } catch { /* */ }
       setTimeout(() => ov.remove(), 700);
-    }, wait);
+    });
   };
+  fn.setRoom = (room) => lb?.setPlayers(room);
+  return fn;
 }
 
 /** Transición de salida: tapa la pantalla, ejecuta go() (navegar) y se retira cuando ha cargado el menú. */

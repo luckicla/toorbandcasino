@@ -61,11 +61,11 @@ export async function mountTableView(root, { mode, online, roomId, onExit, revea
   }) : null;
 
   let introDone = null;
-  const endIntro = () => { try { introDone?.(); } catch { /* */ } introDone = null; };
-  const fail = (err, retry) => { endIntro(); status.replaceChildren(h('div.noir.table-fail', errorState(err, retry), h('div.row.center', h('button.btn.sm.ghost', { type: 'button', onClick: () => onExit?.() }, 'Volver')))); };
+  const endIntro = (o) => { try { introDone?.(o); } catch { /* */ } introDone = null; };
+  const fail = (err, retry) => { endIntro({ now: true }); status.replaceChildren(h('div.noir.table-fail', errorState(err, retry), h('div.row.center', h('button.btn.sm.ghost', { type: 'button', onClick: () => onExit?.() }, 'Volver')))); };
 
   async function start() {
-    if (!introDone) introDone = showModeIntro(mode || 'blackjack', { label: online ? 'En línea' : 'Práctica' });
+    if (!introDone) introDone = showModeIntro(mode || 'blackjack', { label: online ? 'En línea' : 'Práctica', socket: online ? socket : null, wait: online ? 10 : 0 });
     status.replaceChildren(loading(online ? 'Tomando asiento…' : 'Preparando la mesa…'));
     let mountTable;
     try { mountTable = await loadMountTable(); } catch (e) { console.error(e); return fail('La mesa de juego no se ha podido cargar. Inténtalo de nuevo en unos instantes.', start); }
@@ -91,6 +91,7 @@ export async function mountTableView(root, { mode, online, roomId, onExit, revea
       // Sin sala ni error: nada ha contestado. No se monta una mesa a ciegas (modo equivocado, «Tomando asiento…» eterno).
       if (!info.room) return fail('La mesa no responde. Comprueba tu conexión e inténtalo de nuevo.', start);
       useMode = info.room?.mode || useMode;
+      try { introDone?.setRoom?.(info.room); } catch { /* */ }
     }
     if (dead) return;
     try {
@@ -128,7 +129,7 @@ export async function mountTableView(root, { mode, online, roomId, onExit, revea
   await start();
 
   return async () => {
-    dead = true; endIntro();
+    dead = true; endIntro({ now: true });
     setLeaveGuard(null);
     clearInterval(watchTimer); clearInterval(hostTimer); offState?.();
     for (const o of overlays.splice(0)) o.remove();
