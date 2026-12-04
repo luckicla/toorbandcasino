@@ -4,6 +4,7 @@ import { A } from './api.js';
 import { store } from './store.js';
 import { h, loading, errorState, toast, fmt, confirmDialog } from './ui.js';
 import { setLeaveGuard } from './leaveguard.js';
+import { showModeIntro, showModeOutro } from './modeintro.js';
 
 const CANDIDATES = ['./table/index.js', './table/table.js', './table/main.js', './table/mount.js'];
 const JOIN_WAIT_MS = 20_000;     // máximo esperando sala/error al sentarse (Supabase tiene sus propios tiempos por debajo)
@@ -59,9 +60,12 @@ export async function mountTableView(root, { mode, online, roomId, onExit, revea
     if (why && !leaving && !dead) setTimeout(() => { if (!dead && !leaving) { leaving = true; onExit?.(); } }, 2500);
   }) : null;
 
-  const fail = (err, retry) => { status.replaceChildren(h('div.noir.table-fail', errorState(err, retry), h('div.row.center', h('button.btn.sm.ghost', { type: 'button', onClick: () => onExit?.() }, 'Volver')))); };
+  let introDone = null;
+  const endIntro = () => { try { introDone?.(); } catch { /* */ } introDone = null; };
+  const fail = (err, retry) => { endIntro(); status.replaceChildren(h('div.noir.table-fail', errorState(err, retry), h('div.row.center', h('button.btn.sm.ghost', { type: 'button', onClick: () => onExit?.() }, 'Volver')))); };
 
   async function start() {
+    if (!introDone) introDone = showModeIntro(mode || 'blackjack', { label: online ? 'En línea' : 'Práctica' });
     status.replaceChildren(loading(online ? 'Tomando asiento…' : 'Preparando la mesa…'));
     let mountTable;
     try { mountTable = await loadMountTable(); } catch (e) { console.error(e); return fail('La mesa de juego no se ha podido cargar. Inténtalo de nuevo en unos instantes.', start); }
@@ -95,12 +99,13 @@ export async function mountTableView(root, { mode, online, roomId, onExit, revea
         text: online ? 'Si te levantas ahora, la mano en curso se da por perdida y recuperas el resto de tus fichas.' : '¿Seguro que quieres dejar la partida de práctica?',
         confirmLabel: 'Salir', cancelLabel: 'Seguir jugando', danger: true,
       });
-      const exitTable = () => { leaving = true; setLeaveGuard(null); onExit?.(); };
+      const exitTable = () => { leaving = true; setLeaveGuard(null); showModeOutro(() => onExit?.(), { mode: useMode }); };
       if (online) watchFirstState();
       const res = await mountTable(holder, { mode: useMode, online: !!online, roomId, reveal, socket: online ? socket : undefined, onExit: exitTable, confirmExit: askLeave });
       setLeaveGuard(askLeave);
       dispose = res;
       status.remove();
+      endIntro();
     } catch (e) { console.error(e); fail(e?.message || 'La mesa se ha roto.', start); }
   }
   /** Tras montar la mesa online: si nadie manda el estado (join perdido, anfitrión mudo) se reintenta y, al final, se ofrece reintentar. */
@@ -123,7 +128,7 @@ export async function mountTableView(root, { mode, online, roomId, onExit, revea
   await start();
 
   return async () => {
-    dead = true;
+    dead = true; endIntro();
     setLeaveGuard(null);
     clearInterval(watchTimer); clearInterval(hostTimer); offState?.();
     for (const o of overlays.splice(0)) o.remove();

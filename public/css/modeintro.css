@@ -1,0 +1,33 @@
+.mode-intro { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; overflow: hidden; pointer-events: all;
+  background: radial-gradient(ellipse at 50% 45%, rgba(40, 10, 22, .96), rgba(6, 3, 6, .99) 70%); opacity: 0; transition: opacity .45s ease; }
+.mode-intro.mi-holdem { background: radial-gradient(ellipse at 50% 45%, rgba(8, 36, 34, .96), rgba(3, 6, 6, .99) 70%); }
+.mode-intro.on { opacity: 1; } .mode-intro.out { opacity: 0; }
+.mi-rays { position: absolute; inset: -40%; pointer-events: none; opacity: .35;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(232, 197, 109, .35) 0 1.2deg, transparent 1.2deg 9deg);
+  -webkit-mask-image: radial-gradient(circle, #000 8%, transparent 55%); mask-image: radial-gradient(circle, #000 8%, transparent 55%);
+  animation: mi-rot 60s linear infinite; }
+.mi-box { position: relative; display: grid; justify-items: center; gap: .55rem; text-align: center; padding: 1rem; transform: translateY(14px) scale(.97); transition: transform .8s cubic-bezier(.2, 1.2, .3, 1); }
+.mode-intro.on .mi-box { transform: none; }
+.mi-glyph { position: absolute; top: -1.8rem; font: 900 clamp(5rem, 16vw, 9rem) var(--font-title, Cinzel, serif); color: rgba(232, 197, 109, .07); letter-spacing: .05em; pointer-events: none; }
+.mi-fan { position: relative; width: 220px; height: 130px; margin-bottom: .4rem; }
+.mi-card { position: absolute; left: 50%; bottom: 0; width: 64px; height: 98px; margin-left: -32px; border-radius: 6px; transform-origin: 50% 120%;
+  background: radial-gradient(circle at 50% 42%, rgba(232, 197, 109, .9) 0 7%, transparent 8%), repeating-linear-gradient(45deg, rgba(232, 197, 109, .14) 0 2px, transparent 2px 7px), linear-gradient(160deg, #241019, #0c0609);
+  box-shadow: inset 0 0 0 1px #e8c56d, inset 0 0 0 4px #0b0608, inset 0 0 0 5px rgba(201, 162, 75, .6), 0 8px 16px rgba(0, 0, 0, .7);
+  opacity: 0; transform: translateY(-60px) rotate(0deg) scale(.8); animation: mi-deal .7s cubic-bezier(.2, 1.3, .35, 1) forwards; animation-delay: calc(.25s + var(--i) * .12s); }
+.mi-holdem .mi-card { background: radial-gradient(circle at 50% 42%, rgba(160, 230, 210, .85) 0 7%, transparent 8%), repeating-linear-gradient(45deg, rgba(160, 230, 210, .12) 0 2px, transparent 2px 7px), linear-gradient(160deg, #0f2423, #050c0c); }
+@keyframes mi-deal { to { opacity: 1; transform: translateX(calc((var(--i) - (var(--n) - 1) / 2) * 34px)) rotate(calc((var(--i) - (var(--n) - 1) / 2) * 11deg)); } }
+.mi-gather .mi-card { opacity: 1; transform: translateX(calc((var(--i) - (var(--n) - 1) / 2) * 34px)) rotate(calc((var(--i) - (var(--n) - 1) / 2) * 11deg)); animation: mi-gather .6s cubic-bezier(.5, 0, .7, .4) forwards; animation-delay: calc(.1s + (var(--n) - var(--i)) * .07s); }
+@keyframes mi-gather { to { transform: translateY(-10px) rotate(0deg) scale(.92); } }
+.mi-kicker { font: 600 .72rem var(--font-title, Cinzel, serif); letter-spacing: .36em; text-transform: uppercase; color: rgba(232, 197, 109, .75); opacity: 0; animation: mi-fade .6s ease forwards .7s; }
+.mi-title { margin: 0; font: 900 clamp(2.2rem, 7vw, 4rem) var(--font-title, Cinzel, serif); letter-spacing: .14em; text-transform: uppercase; color: transparent;
+  background: linear-gradient(180deg, #fff3c4, #f0cf72 40%, #b6862c 70%, #7d5718); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, .7));
+  opacity: 0; transform: translateY(8px); animation: mi-up .8s cubic-bezier(.2, 1.2, .3, 1) forwards .85s; }
+.mi-title.mi-small { font-size: clamp(1.4rem, 4vw, 2.2rem); }
+.mi-sub { margin: 0; color: var(--desc-color, #e2d6bd); font-size: 1rem; opacity: 0; animation: mi-fade .6s ease forwards 1.1s; }
+.mi-bar { width: min(260px, 60vw); height: 2px; margin-top: .6rem; background: rgba(232, 197, 109, .18); overflow: hidden; border-radius: 2px; }
+.mi-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, transparent, #e8c56d, transparent); transform: translateX(-100%); animation: mi-load 1.2s ease-in-out infinite; }
+@keyframes mi-fade { to { opacity: 1; } }
+@keyframes mi-up { to { opacity: 1; transform: none; } }
+@keyframes mi-load { to { transform: translateX(100%); } }
+@keyframes mi-rot { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .mi-rays { animation: none; } .mi-card, .mi-gather .mi-card { animation-duration: .01s; animation-delay: 0s; } }
