@@ -57,7 +57,7 @@ export async function mount(root, { navigate }) {
   const center = h('section.home-center',
     fromHTML(logoSVG(), 'home-logo'),
     h('a.play-big', { href: '#/play' },
-      h('span.play-rays'), h('span.play-plate', h('span.play-sub', 'Siéntate a la mesa'), h('span.play-main', 'Jugar'))),
+      h('span.play-rays'), h('span.play-glow'), h('span.play-plate', h('span.play-corners'), h('span.play-sub', '✦ Siéntate a la mesa ✦'), h('span.play-main', 'Jugar'), h('span.play-eye', { html: '<svg viewBox="0 0 48 20" aria-hidden="true"><path d="M2 10C10 2 38 2 46 10C38 18 10 18 2 10Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="24" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="24" cy="10" r="2" fill="currentColor"/></svg>' }), h('span.play-shine'))),
     h('div.tiles',
       tile('#/shop', 'pack', 'Tienda', 'Sobres de Arcanos'),
       tile('#/collection', 'cards', 'Colección', 'Tu Tirada y tus cartas'),

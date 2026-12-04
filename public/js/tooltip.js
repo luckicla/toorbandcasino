@@ -21,6 +21,7 @@ let tipEl = null, cur = null, showT = 0, hideT = 0, lib = null, cssP = null;
 let gen = 0, pendingEl = null, watchT = 0; // gen: invalida aperturas asíncronas; pendingEl: carta con apertura en espera
 let swallowNext = false, lpTimer = 0, lpStart = null, lastLP = 0;
 let levels = null, levelsAt = 0, levelsBusy = false;
+let shadow = null;
 const inRect = (r, x, y) => !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 // Móvil táctil: la ficha fijada es una hoja inferior (CSS .xtip.sheet) con las acciones del menú contextual (mismo MQ que css/mobile-shop.css)
@@ -287,6 +288,7 @@ export function installTooltips() {
     if (!fine(e)) return;
     const t = e.target;
     if (t instanceof Element && t.closest('.xtip')) { if (cur?.pinned) clearTimeout(hideT); return; }
+    if (shadow && inRect(shadow, e.clientX, e.clientY)) { cancelShow(); return; }
     const a = findAnchor(t);
     if (!a) { cancelShow(); if (cur && !cur.pinned) scheduleHide(); return; }
     if (cur && cur.el === a.el) { clearTimeout(hideT); return; }
@@ -300,8 +302,21 @@ export function installTooltips() {
   let mvRaf = 0, mv = null;
   const checkMove = () => {
     mvRaf = 0;
-    if (!mv || !cur || cur.pinned || cur.src !== 'mouse') return;
+    if (!mv) return;
     const { x, y } = mv;
+    if (shadow) { // el ratón estaba sobre la ficha: hasta que salga de esa zona no se vuelve a abrir nada
+      if (inRect(shadow, x, y)) return;
+      shadow = null;
+      const under = document.elementFromPoint(x, y);
+      const a = under ? findAnchor(under) : null;
+      if (a) scheduleShow(a);
+      return;
+    }
+    if (!cur || cur.pinned || cur.src !== 'mouse') return;
+    if (tipEl?.classList.contains('on')) { // ratón encima de la placa de info → se quita, aunque tape su propia carta
+      const tr = tipEl.getBoundingClientRect();
+      if (inRect(tr, x, y)) { shadow = tr; hide(); return; }
+    }
     if (inRect(cur.el.getBoundingClientRect(), x, y)) return;
     hide();
     const under = document.elementFromPoint(x, y);
