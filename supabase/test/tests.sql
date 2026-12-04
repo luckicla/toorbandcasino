@@ -112,8 +112,9 @@ select set_config('app.test_deck_exotic', '0', false);
 -- ---------------------------------------------------------------------------
 select tt.eq(tt.q($$select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity$$),
   '0', 'RLS activado en todas las tablas de public');
-select tt.eq(tt.q($$select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'$$),
-  '10', 'existen las 10 tablas (8 del contrato + user_decks + user_cosmetics)');
+select tt.eq(tt.q($$select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'
+  and relname in ('profiles','user_cards','user_items','loadouts','friendships','rooms','room_seats','daily_claims','user_decks','user_cosmetics')$$),
+  '10', 'existen las 10 tablas base (8 del contrato + user_decks + user_cosmetics)');
 select tt.eq(tt.q($$select count(*) from information_schema.role_table_grants
   where table_schema = 'public' and grantee in ('anon','authenticated')
     and privilege_type in ('INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER')$$),
@@ -820,7 +821,7 @@ select tt.eq(tt.suq($$select count(*) from public.rooms$$), '0', 'los intentos i
 
 create temp table tt_ra as select public.create_room('Mesa A', 'holdem', false, 4, 'low', true) -> 'room' as j;
 select tt.eq((select string_agg(k, ',' order by k) from jsonb_object_keys((select j from tt_ra)) k),
-  'code,hostId,id,maxPlayers,mode,name,players,private,reveal,stakes', 'create_room: forma RoomSummary con code (+hostId, reveal)');
+  'code,deck,hostId,id,maxPlayers,mode,name,omen,players,private,reveal,stakes', 'create_room: forma RoomSummary con code (+hostId, reveal, deck, omen)');
 select tt.ok((select j ->> 'code' ~ '^[A-HJ-NP-Z2-9]{6}$' from tt_ra), 'create_room: código de 6 caracteres sin I/O/0/1');
 select tt.eq((select j ->> 'hostId' from tt_ra), tt.suq($$select {Alice}::text$$), 'create_room: host = creador');
 select tt.eq((select j ->> 'players' from tt_ra), '0', 'create_room: 0 jugadores');
@@ -857,13 +858,44 @@ select tt.eq((public.create_room('E', 'holdem', false, 4, 'low', false, 'all') -
 select tt.su($$delete from public.rooms where name = 'E'$$);
 select tt.su($$update public.rooms set reveal = null where id = [roomA]::uuid$$);
 select tt.eq(public.room_by_code(tt.suq($$select [codeA]$$)) -> 'room' ->> 'reveal', 'none', 'RoomSummary: reveal NULL (sala antigua) se resuelve por modo');
+-- Presagio opcional: apagado por defecto, p_omen lo enciende
+select tt.eq((public.create_room('O', 'blackjack', false, 4, 'low', false) -> 'room') ->> 'omen', 'false', 'create_room: Presagio apagado por defecto');
+select tt.su($$delete from public.rooms where name = 'O'$$);
+select tt.eq((public.create_room('O', 'blackjack', false, 4, 'low', false, null, null, false, true) -> 'room') ->> 'omen', 'true', 'create_room: p_omen enciende el Presagio');
+select tt.eq(tt.suq($$select omen::text from public.rooms where name = 'O'$$), 'true', 'create_room: omen guardado en la tabla');
+select tt.su($$delete from public.rooms where name = 'O'$$);
+-- baraja de la sala: por defecto la equipada del creador; si se indica, debe poseerla (normal o exótica)
+select tt.su($$update public.profiles set equipped_deck = 'grabado', equipped_exotic = false where id = {Alice}$$);
+select tt.eq(((public.create_room('F', 'holdem', false, 4, 'low', false) -> 'room') -> 'deck')::text, '{"id": "grabado", "exotic": false}', 'create_room: sin p_deck usa la equipada (grabado)');
+select tt.su($$delete from public.rooms where name = 'F'$$);
+select tt.throws($$select public.create_room('F', 'holdem', false, 4, 'low', false, null, 'nope')$$, 'Baraja desconocida', 'create_room: baraja desconocida');
+select tt.throws($$select public.create_room('F', 'holdem', false, 4, 'low', false, null, 'talavera')$$, 'No posees', 'create_room: baraja que no posees');
+select tt.throws($$select public.create_room('F', 'holdem', false, 4, 'low', false, null, 'grabado', true)$$, 'No posees', 'create_room: exótica que no posees');
+select tt.eq(tt.suq($$select count(*) from public.rooms where name = 'F'$$), '0', 'create_room: los intentos de baraja inválidos no crean sala');
+select tt.su($$insert into public.user_decks (user_id, deck_id, exotic) values ({Alice}, 'talavera', false), ({Alice}, 'hielo', true)$$);
+select tt.throws($$select public.create_room('F', 'holdem', false, 4, 'low', false, null, 'talavera', true)$$, 'No posees', 'create_room: la normal no vale como exótica');
+select tt.throws($$select public.create_room('F', 'holdem', false, 4, 'low', false, null, 'hielo', false)$$, 'No posees', 'create_room: la exótica no vale como normal');
+select tt.eq(((public.create_room('F', 'holdem', false, 4, 'low', false, null, 'talavera') -> 'room') -> 'deck')::text, '{"id": "talavera", "exotic": false}', 'create_room: baraja normal poseída');
+select tt.eq(tt.suq($$select deck || '/' || deck_exotic::text from public.rooms where name = 'F'$$), 'talavera/false', 'create_room: baraja guardada en la tabla');
+select tt.su($$delete from public.rooms where name = 'F'$$);
+select tt.eq(((public.create_room('F', 'blackjack', false, 4, 'low', false, null, 'hielo', true) -> 'room') -> 'deck')::text, '{"id": "hielo", "exotic": true}', 'create_room: baraja exótica poseída');
+select tt.su($$delete from public.rooms where name = 'F'$$);
+select tt.eq(((public.create_room('F', 'blackjack', false, 4, 'low', false, null, 'grabado') -> 'room') -> 'deck')::text, '{"id": "grabado", "exotic": false}', 'create_room: grabado siempre disponible');
+select tt.su($$delete from public.rooms where name = 'F'$$);
+select tt.su($$update public.profiles set equipped_deck = 'hielo', equipped_exotic = true where id = {Alice}$$);
+select tt.eq(((public.create_room('F', 'holdem', false, 4, 'low', false) -> 'room') -> 'deck')::text, '{"id": "hielo", "exotic": true}', 'create_room: sin p_deck usa la equipada exótica');
+select tt.su($$delete from public.rooms where name = 'F'$$);
+select tt.su($$update public.profiles set equipped_deck = 'grabado', equipped_exotic = false where id = {Alice}$$);
+select tt.su($$delete from public.user_decks where user_id = {Alice}$$);
+select tt.su($$update public.rooms set deck = null, deck_exotic = false where id = [roomA]::uuid$$);
+select tt.eq((public.room_by_code(tt.suq($$select [codeA]$$)) -> 'room' -> 'deck')::text, '{"id": "grabado", "exotic": false}', 'RoomSummary: deck NULL (sala antigua) = grabado normal');
 
 -- visibilidad
 select tt.login('Bob');
 select tt.eq(jsonb_array_length(public.list_rooms() -> 'rooms')::text, '1', 'list_rooms: solo públicas y abiertas');
 select tt.eq(public.list_rooms() -> 'rooms' -> 0 ->> 'id', tt.suq($$select [roomA]$$), 'list_rooms: es la sala A');
 select tt.eq((select string_agg(k, ',' order by k) from jsonb_object_keys(public.list_rooms() -> 'rooms' -> 0) k),
-  'hostId,id,maxPlayers,mode,name,players,private,reveal,stakes', 'list_rooms: sin code');
+  'deck,hostId,id,maxPlayers,mode,name,omen,players,private,reveal,stakes', 'list_rooms: sin code');
 select tt.eq(tt.q($$select count(*) from public.rooms$$), '1', 'RLS rooms: Bob solo ve la pública abierta');
 select tt.eq(tt.q($$select count(*) from public.rooms where id = [roomB]::uuid$$), '0', 'RLS rooms: la privada no se ve');
 select tt.login('Alice');
@@ -1287,6 +1319,307 @@ insert into auth.users (id, email, raw_user_meta_data)
 reset role;
 select tt.eq(tt.suq($$select username || '/' || balance from public.profiles where id = '00000000-0000-4000-8000-0000000000e1'$$), 'Erin/1000', 'trigger: perfil creado al insertar como supabase_auth_admin');
 select tt.eq(tt.suq($$select count(*) from public.user_cards where user_id = '00000000-0000-4000-8000-0000000000e1'$$), '3', 'trigger: 3 arcanos de regalo');
+
+-- ---------------------------------------------------------------------------
+-- 13. Ruleta «La Rueda del Destino» (la BD sortea y paga)
+-- ---------------------------------------------------------------------------
+reset role;
+select tt.signup('Rita');
+select tt.signup('Rolf');
+select tt.signup('Rosa');
+select tt.su($$update public.profiles set balance = 5000 where id in ({Rita}, {Rolf}, {Rosa})$$);
+
+-- geometría de apuestas: cobertura y pagos (espejo de shared/roulette.js)
+select tt.eq(public._tbc_roulette_cover('straight', '{17}')::text, '{17}', 'ruleta: pleno');
+select tt.eq(public._tbc_roulette_cover('split', '{20,17}')::text, '{17,20}', 'ruleta: caballo horizontal (ordena)');
+select tt.eq(public._tbc_roulette_cover('split', '{17,18}')::text, '{17,18}', 'ruleta: caballo vertical');
+select tt.eq(public._tbc_roulette_cover('split', '{0,2}')::text, '{0,2}', 'ruleta: caballo con 0');
+select tt.ok(public._tbc_roulette_cover('split', '{17,19}') is null, 'ruleta: caballo no contiguo');
+select tt.ok(public._tbc_roulette_cover('split', '{3,4}') is null, 'ruleta: 3-4 no es caballo (cambio de fila)');
+select tt.ok(public._tbc_roulette_cover('split', '{0,4}') is null, 'ruleta: 0-4 no es caballo');
+select tt.eq(public._tbc_roulette_cover('street', '{7,8,9}')::text, '{7,8,9}', 'ruleta: transversal');
+select tt.ok(public._tbc_roulette_cover('street', '{8,9,10}') is null, 'ruleta: transversal desalineado');
+select tt.eq(public._tbc_roulette_cover('street', '{0,2,3}')::text, '{0,2,3}', 'ruleta: trío 0-2-3');
+select tt.ok(public._tbc_roulette_cover('street', '{0,1,3}') is null, 'ruleta: 0-1-3 no es trío');
+select tt.eq(public._tbc_roulette_cover('corner', '{8,9,11,12}')::text, '{8,9,11,12}', 'ruleta: cuadro');
+select tt.ok(public._tbc_roulette_cover('corner', '{0,1,2,3}') is null, 'ruleta: sin cuatro primeros');
+select tt.ok(public._tbc_roulette_cover('corner', '{9,10,12,13}') is null, 'ruleta: cuadro que cruza filas');
+select tt.eq(public._tbc_roulette_cover('sixline', '{1,2,3,4,5,6}')::text, '{1,2,3,4,5,6}', 'ruleta: seisena');
+select tt.ok(public._tbc_roulette_cover('sixline', '{2,3,4,5,6,7}') is null, 'ruleta: seisena imposible');
+select tt.eq(array_length(public._tbc_roulette_cover('dozen', '{2}'), 1)::text, '12', 'ruleta: docena');
+select tt.eq(public._tbc_roulette_cover('column', '{3}')::text, '{3,6,9,12,15,18,21,24,27,30,33,36}', 'ruleta: 3ª columna');
+select tt.eq(array_length(public._tbc_roulette_cover('red', '{}'), 1)::text, '18', 'ruleta: rojo');
+select tt.ok(public._tbc_roulette_cover('red', '{1}') is null, 'ruleta: rojo con números sobra');
+select tt.ok(public._tbc_roulette_cover('straight', '{37}') is null, 'ruleta: 37 no existe');
+select tt.ok(public._tbc_roulette_cover('dozen', '{4}') is null, 'ruleta: docena 4 no existe');
+-- invariante: cobertura × (pago + 1) = 36 en TODAS las apuestas (RTP 36/37)
+select tt.ok((select bool_and(array_length(public._tbc_roulette_cover(k, n), 1) * (public._tbc_roulette_pay(k) + 1) = 36) from (values
+  ('straight', '{0}'::int[]), ('split', '{0,1}'), ('street', '{0,1,2}'), ('corner', '{1,2,4,5}'), ('sixline', '{31,32,33,34,35,36}'),
+  ('dozen', '{1}'), ('column', '{2}'), ('red', '{}'), ('black', '{}'), ('odd', '{}'), ('even', '{}'), ('low', '{}'), ('high', '{}')) v(k, n)),
+  'ruleta: cobertura × (pago+1) = 36 en las 13 familias');
+select tt.eq(public._tbc_roulette_color(0) || public._tbc_roulette_color(32) || public._tbc_roulette_color(17), 'greenredblack', 'ruleta: colores');
+
+-- sala de ruleta
+set role authenticated;
+select tt.login('Rita');
+select tt.throws($$select public.create_room('x', 'roulette', false, 9, 'low', false)$$, 'Jugadores', 'ruleta: máx. 8 jugadores');
+create temp table tt_rr as select public.create_room('Rueda', 'roulette', false, 4, 'low', true) -> 'room' as j;
+select tt.set('roomR', (select j ->> 'id' from tt_rr));
+select tt.eq((select j ->> 'mode' from tt_rr), 'roulette', 'ruleta: create_room acepta el modo');
+drop table tt_rr;
+select tt.eq(tt.suq($$select bots::text from public.rooms where id = [roomR]::uuid$$), 'false', 'ruleta: sin bots aunque se pidan');
+select tt.eq(public.room_join(tt.rid('roomR')) ->> 'chips', '1000', 'ruleta: buy-in 100 × 10');
+select tt.login('Rolf');
+select tt.eq(public.room_join(tt.rid('roomR')) ->> 'chips', '1000', 'ruleta: segundo jugador');
+select tt.login('Rosa');
+select tt.throws($$select public.roulette_round([roomR]::uuid)$$, 'No estás sentado', 'ruleta: hay que estar sentado');
+select tt.throws($$select public.roulette_round([roomA]::uuid)$$, 'no es de ruleta', 'ruleta: una sala de cartas no vale');
+select tt.login('Rita');
+select tt.eq(public.roulette_round(tt.rid('roomR')) -> 'round' ->> 'no', '1', 'ruleta: se crea la ronda 1');
+select tt.eq(public.roulette_round(tt.rid('roomR')) -> 'round' ->> 'phase', 'betting', 'ruleta: fase de apuestas');
+select tt.eq(public.roulette_round(tt.rid('roomR')) -> 'round' -> 'limits' ->> 'maxTotal', '1000', 'ruleta: límites de la mesa (100×base)');
+select tt.eq(jsonb_array_length(public.roulette_round(tt.rid('roomR')) -> 'round' -> 'table')::text, '2', 'ruleta: dos jugadores en la mesa');
+select tt.throws($$select public.roulette_spin([roomR]::uuid)$$, 'Aún se puede apostar', 'ruleta: no se puede girar antes del plazo');
+
+-- apuestas inválidas
+select tt.throws($$select public.roulette_place_bets([roomR]::uuid, '[{"kind":"split","nums":[17,19],"amount":10}]')$$, 'no válida', 'ruleta: caballo no contiguo rechazado');
+select tt.throws($$select public.roulette_place_bets([roomR]::uuid, '[{"kind":"straight","nums":[17],"amount":15}]')$$, 'múltiplos', 'ruleta: múltiplos de la ficha mínima');
+select tt.throws($$select public.roulette_place_bets([roomR]::uuid, '[{"kind":"straight","nums":[17],"amount":110}]')$$, 'Máximo', 'ruleta: máximo por casilla interior (10×base)');
+select tt.throws($$select public.roulette_place_bets([roomR]::uuid, '[{"kind":"red","nums":[],"amount":510}]')$$, 'Máximo', 'ruleta: máximo por casilla exterior (50×base)');
+select tt.throws($$select public.roulette_place_bets([roomR]::uuid, '[{"kind":"red","nums":[],"amount":500},{"kind":"black","nums":[],"amount":500},{"kind":"odd","nums":[],"amount":10}]')$$, 'por ronda', 'ruleta: máximo por ronda (100×base)');
+select tt.throws($$select public.roulette_place_bets([roomR]::uuid, '[{"kind":"zero","nums":[],"amount":10}]')$$, 'no válida', 'ruleta: tipo desconocido');
+select tt.throws($$select public.roulette_place_bets([roomR]::uuid, '[{"kind":"straight","nums":[1],"amount":-10}]')$$, 'no válid', 'ruleta: importe negativo');
+select tt.throws($$select public.roulette_place_bets([roomR]::uuid, '{"kind":"red"}')$$, 'no válidas', 'ruleta: lista obligatoria');
+select tt.eq(tt.suq($$select count(*) from public.roulette_bets$$), '0', 'ruleta: las apuestas inválidas no dejan filas');
+
+-- apuestas válidas: Rita pleno al 17 (10), rojo (50), docena 2 (20) = 80 · Rolf negro (100)
+select tt.eq(public.roulette_place_bets(tt.rid('roomR'), '[{"kind":"straight","nums":[17],"amount":10},{"kind":"red","nums":[],"amount":50},{"kind":"dozen","nums":[2],"amount":20},{"kind":"straight","nums":[17],"amount":10}]') -> 'you' ->> 'total', '90', 'ruleta: junta casillas repetidas (pleno 17 = 20) y suma 90');
+select tt.eq(public.roulette_place_bets(tt.rid('roomR'), '[{"kind":"straight","nums":[17],"amount":10},{"kind":"red","nums":[],"amount":50},{"kind":"dozen","nums":[2],"amount":20}]') -> 'you' ->> 'total', '80', 'ruleta: reemplaza TODAS las apuestas anteriores');
+select tt.eq(tt.suq($$select count(*) from public.roulette_bets where user_id = {Rita}$$), '3', 'ruleta: 3 casillas guardadas');
+select tt.eq(tt.suq($$select chips::text from public.room_seats where user_id = {Rita}$$), '1000', 'ruleta: las fichas no se descuentan hasta girar');
+select tt.login('Rolf');
+select tt.eq(public.roulette_place_bets(tt.rid('roomR'), '[{"kind":"black","nums":[],"amount":100}]') -> 'you' ->> 'total', '100', 'ruleta: Rolf apuesta a negro');
+select tt.eq(jsonb_array_length(public.roulette_round(tt.rid('roomR')) -> 'round' -> 'table' -> 0 -> 'bets')::text, '3', 'ruleta: se ven las apuestas de los demás');
+select tt.ok(public.roulette_ready(tt.rid('roomR'), true) ->> 'ok' = 'true', 'ruleta: Rolf listo');
+select tt.throws($$select public.roulette_place_bets([roomR]::uuid, '[]')$$, 'confirmado', 'ruleta: confirmadas, ya no se cambian');
+select tt.login('Rita');
+select tt.ok(public.roulette_ready(tt.rid('roomR'), true) ->> 'ok' = 'true', 'ruleta: Rita lista (todos listos)');
+select tt.ok((select (public.roulette_round(tt.rid('roomR')) -> 'round' ->> 'phaseEndsAt')::numeric - (public.roulette_round(tt.rid('roomR')) -> 'round' ->> 'serverNow')::numeric <= 3500), 'ruleta: con todos listos el plazo se acorta a 3 s');
+
+-- girar: plazo vencido (se fuerza) y número forzado = 17 (pleno 35:1 + rojo + docena 2)
+reset role;
+select tt.su($$update public.roulette_rounds set bets_close_at = now() - interval '1 second' where room_id = [roomR]::uuid$$);
+select set_config('app.test_roulette_number', '17', false);
+set role authenticated;
+select tt.login('Rolf');
+select tt.eq(public.roulette_spin(tt.rid('roomR')) -> 'result' ->> 'number', '17', 'ruleta: sale el número forzado');
+reset role;
+-- 17 es negro: Rita (pleno 17: 10×36 = 360; rojo pierde 50; docena 2 [13-24]: 20×3 = 60) = 1000 - 80 + 420 = 1340 · Rolf (negro 100×2 = 200) = 1000 - 100 + 200 = 1100
+select tt.eq(tt.suq($$select chips::text from public.room_seats where user_id = {Rita}$$), '1340', 'ruleta: pagos de Rita (pleno 35:1 + docena 2:1; rojo pierde)');
+select tt.eq(tt.suq($$select chips::text from public.room_seats where user_id = {Rolf}$$), '1100', 'ruleta: Rolf cobra negro 1:1');
+select tt.eq(tt.suq($$select sum(payout)::text from public.roulette_bets where round_no = 1$$), '620', 'ruleta: pagos registrados por apuesta');
+select tt.eq(tt.suq($$select hands || '/' || wins || '/' || biggest_pot from public.profiles where id = {Rita}$$), '1/1/420', 'ruleta: estadísticas de perfil');
+select tt.eq(tt.suq($$select rounds || '/' || wagered || '/' || returned || '/' || best_net || '/' || straight_hits from public.user_roulette_stats where user_id = {Rita}$$), '1/80/420/340/1', 'ruleta: user_roulette_stats');
+select tt.eq(tt.suq($$select (chips - 1000) from public.room_seats where user_id = {Rita}$$), '340', 'ruleta: balance neto de Rita');
+set role authenticated;
+select tt.login('Rita');
+-- idempotente: pedir el giro otra vez da el mismo resultado y no vuelve a pagar
+select tt.eq(public.roulette_spin(tt.rid('roomR')) -> 'result' ->> 'number', '17', 'ruleta: segundo giro devuelve el mismo resultado');
+select tt.eq(tt.suq($$select chips::text from public.room_seats where user_id = {Rita}$$), '1340', 'ruleta: sin doble pago');
+select tt.eq(public.roulette_round(tt.rid('roomR')) -> 'round' ->> 'no', '2', 'ruleta: ya está programada la ronda 2');
+select tt.eq(public.roulette_round(tt.rid('roomR')) -> 'round' ->> 'phase', 'waiting', 'ruleta: la ronda 2 abre tras el giro y el pago');
+select tt.eq(public.roulette_round(tt.rid('roomR')) -> 'round' -> 'last' ->> 'number', '17', 'ruleta: el último resultado viaja con el estado');
+select tt.eq(public.roulette_round(tt.rid('roomR')) -> 'round' -> 'history' -> 0 ->> 'color', 'black', 'ruleta: historial con color');
+select tt.eq(jsonb_array_length(public.roulette_history(tt.rid('roomR'), 20) -> 'history')::text, '1', 'ruleta: roulette_history');
+select tt.eq(public.roulette_stats() -> 'stats' ->> 'straightHits', '1', 'ruleta: roulette_stats');
+select tt.throws($$select public.roulette_place_bets([roomR]::uuid, '[{"kind":"red","nums":[],"amount":10}]')$$, 'cerradas', 'ruleta: la ronda 2 aún no ha abierto');
+
+-- ronda 2: sin apuestas no gira, reabre el plazo; con apuestas y el 0 pierden las externas
+reset role;
+select tt.su($$update public.roulette_rounds set bets_open_at = now() - interval '20 seconds', bets_close_at = now() - interval '1 second' where room_id = [roomR]::uuid and round_no = 2$$);
+set role authenticated;
+select tt.login('Rita');
+select tt.eq(public.roulette_spin(tt.rid('roomR')) ->> 'idle', 'true', 'ruleta: sin apuestas no gira');
+select tt.eq(public.roulette_round(tt.rid('roomR')) -> 'round' ->> 'no', '2', 'ruleta: se reabre la misma ronda con plazo nuevo');
+select tt.eq(public.roulette_round(tt.rid('roomR')) -> 'round' ->> 'phase', 'betting', 'ruleta: en apuestas otra vez');
+select public.roulette_place_bets(tt.rid('roomR'), '[{"kind":"red","nums":[],"amount":100},{"kind":"even","nums":[],"amount":100},{"kind":"straight","nums":[0],"amount":10}]');
+reset role;
+select tt.su($$update public.roulette_rounds set bets_close_at = now() - interval '1 second' where room_id = [roomR]::uuid and round_no = 2$$);
+select set_config('app.test_roulette_number', '0', false);
+set role authenticated;
+select tt.eq(public.roulette_spin(tt.rid('roomR')) -> 'result' ->> 'color', 'green', 'ruleta: sale el 0');
+reset role;
+-- 1340 - 210 + 10×36 = 1490 (con el 0 pierden las externas; el pleno al 0 paga)
+select tt.eq(tt.suq($$select chips::text from public.room_seats where user_id = {Rita}$$), '1490', 'ruleta: con el 0 solo cobra el pleno');
+select set_config('app.test_roulette_number', '', false);
+
+-- suma conservada: el dinero que sale del asiento de uno es la casa; nada se crea de la nada
+select tt.eq(tt.suq($$select sum(amount - payout)::text from public.roulette_bets where round_no = 2$$), '-150', 'ruleta: ronda 2, la casa pierde 150 (210 apostado, 360 pagado)');
+
+-- sorteo real: uniforme en 0–36 (1 000 sorteos, todos dentro del rango y varios valores distintos)
+select tt.ok((select count(distinct public._tbc_rint(0, 36)) > 15 and min(public._tbc_rint(0, 36)) >= 0 and max(public._tbc_rint(0, 36)) <= 36 from generate_series(1, 1000)), 'ruleta: sorteo uniforme dentro de 0–36');
+
+-- un asiento que se levanta antes de girar recupera TODAS sus fichas (no se descuentan al apostar)
+reset role;
+select tt.su($$update public.roulette_rounds set bets_open_at = now() - interval '2 seconds', bets_close_at = now() + interval '20 seconds' where room_id = [roomR]::uuid and round_no = 3$$);
+set role authenticated;
+select tt.login('Rolf');
+select public.roulette_place_bets(tt.rid('roomR'), '[{"kind":"red","nums":[],"amount":300}]');
+select tt.eq(public.room_leave(tt.rid('roomR')) ->> 'refunded', '1100', 'ruleta: quien se levanta antes de girar cobra todas sus fichas');
+select tt.login('Rita');
+select tt.eq(public.room_leave(tt.rid('roomR')) ->> 'refunded', '1490', 'ruleta: el anfitrión se va y la mesa no se cierra');
+select tt.eq(tt.suq($$select closed::text from public.rooms where id = [roomR]::uuid$$), 'false', 'ruleta: la sala sigue abierta sin anfitrión');
+-- RLS y permisos
+select tt.throws($$select count(*) from public.roulette_bets$$, 'permission denied', 'ruleta: roulette_bets no se lee por tabla');
+select tt.throws($$select public._tbc_roulette_cover('red', '{}')$$, 'permission denied', 'ruleta: funciones internas no ejecutables');
+reset role;
+set role anon;
+select tt.throws($$select public.roulette_round(gen_random_uuid())$$, 'permission denied', 'anon: roulette_round denegado');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- 14. Tragaperras «El Oráculo» (la BD sortea, cobra y paga; el cliente solo anima)
+-- ---------------------------------------------------------------------------
+reset role;
+select tt.signup('Selene');
+select tt.signup('Sirio');
+select set_config('app.test_fast', '1', false);
+
+-- lógica pura: vectores dorados (espejo de shared/slots.js; la prueba de Node compara la configuración entera)
+select tt.eq(public._tbc_slots_eval(array[0,4,7,17,4], 10) ->> 'lineMult', '0', 'tragaperras: tirada sin premio (golden)');
+select tt.eq(public._tbc_slots_eval(array[0,18,7,31,18], 10) ->> 'lineMult', '60', 'tragaperras: premio de línea 60× (golden)');
+select tt.eq(public._tbc_slots_eval(array[0,0,7,13,0], 10) ->> 'lineMult', '2', 'tragaperras: premio pequeño 2× (golden)');
+select tt.eq(public._tbc_slots_eval(array[6,10,13,23,28], 10) ->> 'wheels', '3', 'tragaperras: tres dispersores (golden)');
+select tt.eq(public._tbc_slots_celebration(60, 10, false), 'good', 'tragaperras: 6× es premio «good»');
+select tt.eq(public._tbc_slots_celebration(5, 10, false), 'none', 'tragaperras: menos de 1× no se celebra');
+select tt.eq(public._tbc_slots_celebration(1000, 10, false), 'epic', 'tragaperras: 100× es épico');
+select tt.eq(public._tbc_slots_celebration(1, 10, true), 'jackpot', 'tragaperras: el bote siempre es «jackpot»');
+select tt.eq(tt.suq($$select amount_milli::text from public.slot_jackpot where pool_id = 'global'$$), '1000000', 'tragaperras: el bote parte de la semilla (1 000)');
+
+set role authenticated;
+select tt.login('Selene');
+select set_config('app.test_stops', '0,4,7,17,4', false);
+select tt.set('n1', gen_random_uuid()::text);
+select tt.eq(public.slots_spin('oraculo', 1, 10, tt.rid('n1')) ->> 'balance', '990', 'tragaperras: cobra la apuesta total (10) al tirar');
+select tt.eq(tt.suq($$select amount_milli::text from public.slot_jackpot where pool_id = 'global'$$), '1000250', 'tragaperras: el 2,5 % de la apuesta va al bote');
+
+-- con premio de línea
+select set_config('app.test_stops', '0,18,7,31,18', false);
+select tt.set('n2', gen_random_uuid()::text);
+select tt.set('r2', public.slots_spin('oraculo', 1, 10, tt.rid('n2'))::text);
+select tt.eq(tt.get('r2')::jsonb ->> 'balance', '1040', 'tragaperras: cobra 10 y paga 60');
+select tt.eq(tt.get('r2')::jsonb ->> 'celebration', 'good', 'tragaperras: celebración «good» para 6×');
+select tt.eq(tt.get('r2')::jsonb ->> 'lineWin', '60', 'tragaperras: lineWin 60');
+select tt.eq(jsonb_array_length(tt.get('r2')::jsonb -> 'grid')::text, '5', 'tragaperras: la rejilla trae 5 rodillos');
+-- reintento con el mismo nonce: mismo resultado, sin cobrar dos veces
+select tt.eq(public.slots_spin('oraculo', 1, 10, tt.rid('n2')) ->> 'replay', 'true', 'tragaperras: el nonce repetido devuelve el resultado guardado');
+select tt.eq(public.me() ->> 'balance', '1040', 'tragaperras: el reintento no cobra de nuevo');
+
+-- apuestas inválidas: nada se cobra
+select tt.set('n3', gen_random_uuid()::text);
+select tt.throws($$select public.slots_spin('oraculo', 3, 10, [n3]::uuid)$$, 'Apuesta no válida', 'tragaperras: apuesta por línea fuera de la escala');
+select tt.throws($$select public.slots_spin('oraculo', 1, 11, [n3]::uuid)$$, 'Apuesta no válida', 'tragaperras: más de 10 líneas');
+select tt.throws($$select public.slots_spin('oraculo', 1, 0, [n3]::uuid)$$, 'Apuesta no válida', 'tragaperras: 0 líneas');
+select tt.throws($$select public.slots_spin('otra', 1, 10, [n3]::uuid)$$, 'Máquina desconocida', 'tragaperras: máquina inexistente');
+select tt.throws($$select public.slots_spin('oraculo', 1, 10, null)$$, 'nonce', 'tragaperras: sin nonce no se tira');
+select tt.eq(public.me() ->> 'balance', '1040', 'tragaperras: las apuestas inválidas no cobran');
+
+-- dispersores: abre la Tirada del Destino; hasta abrirla no se puede tirar
+select set_config('app.test_stops', '6,10,13,23,28', false);
+select tt.set('n4', gen_random_uuid()::text);
+select tt.set('r4', public.slots_spin('oraculo', 1, 10, tt.rid('n4'))::text);
+select tt.eq(tt.get('r4')::jsonb ->> 'balance', '1030', 'tragaperras: dispersores, cobra 10 y no paga línea');
+select tt.eq(tt.get('r4')::jsonb #>> '{bonus,picks}', '3', 'tragaperras: 3 dispersores = 3 cartas');
+select tt.set('bonus', tt.get('r4')::jsonb #>> '{bonus,bonusId}');
+select tt.set('n5', gen_random_uuid()::text);
+select tt.throws($$select public.slots_spin('oraculo', 1, 10, [n5]::uuid)$$, 'Tirada del Destino', 'tragaperras: no se tira con un bonus sin abrir');
+select tt.eq(public.slots_state() #>> '{pendingBonus,picks}', '3', 'tragaperras: el estado recuerda el bonus pendiente');
+select tt.throws($$select count(*) from public.slot_bonus$$, 'permission denied', 'tragaperras: el tablero del bonus no se lee por tabla');
+reset role;
+select tt.eq(tt.suq($$select count(*) from public.slot_bonus where id = [bonus]::uuid and cardinality(cards) = 9$$), '1', 'tragaperras: el bonus reparte 9 cartas en el servidor');
+select tt.su($$update public.slot_bonus set cards = '{2,2,4,4,6,8,12,22,50}' where id = [bonus]::uuid$$);
+set role authenticated;
+select tt.login('Selene');
+select tt.eq(public.slots_bonus_pick(tt.rid('bonus'), 7) ->> 'value', '22', 'tragaperras: la carta 7 vale lo que dice el servidor');
+select tt.eq(public.slots_bonus_pick(tt.rid('bonus'), 7) ->> 'picksLeft', '2', 'tragaperras: repetir carta no gasta otra elección');
+select tt.eq(public.slots_bonus_pick(tt.rid('bonus'), 0) ->> 'picksLeft', '1', 'tragaperras: quedan elecciones');
+select tt.throws($$select public.slots_bonus_pick([bonus]::uuid, 9)$$, 'Carta no válida', 'tragaperras: carta fuera del tablero');
+select tt.set('rb', public.slots_bonus_pick(tt.rid('bonus'), 8)::text);
+select tt.eq(tt.get('rb')::jsonb ->> 'done', 'true', 'tragaperras: tras la última elección termina');
+select tt.eq(tt.get('rb')::jsonb ->> 'total', '740', 'tragaperras: paga la suma de las cartas (22+2+50) × apuesta total (10)');
+select tt.eq(tt.get('rb')::jsonb ->> 'balance', '1770', 'tragaperras: saldo 1030 + 740');
+select tt.eq(public.slots_bonus_pick(tt.rid('bonus'), 3) ->> 'total', '740', 'tragaperras: un bonus cerrado no vuelve a pagar');
+select tt.eq(public.me() ->> 'balance', '1770', 'tragaperras: el saldo no cambia tras repetir el bonus');
+select tt.eq(jsonb_array_length(tt.get('rb')::jsonb -> 'remaining')::text, '6', 'tragaperras: al terminar se revelan las 6 cartas no elegidas');
+
+-- el bonus de otra persona no se toca
+select tt.login('Sirio');
+select tt.throws($$select public.slots_bonus_pick([bonus]::uuid, 1)$$, 'No existe', 'tragaperras: otro jugador no puede abrir mi bonus');
+select tt.login('Selene');
+
+-- bote: premio al caer, vuelve a la semilla
+select set_config('app.test_stops', '0,4,7,17,4', false);
+select set_config('app.test_jackpot', '1', false);
+select tt.set('n6', gen_random_uuid()::text);
+select tt.set('r6', public.slots_spin('oraculo', 1, 10, tt.rid('n6'))::text);
+select tt.eq(tt.get('r6')::jsonb #>> '{jackpot,amount}', '1001', 'tragaperras: el bote paga lo acumulado (1 000 + 4 aportes)');
+select tt.eq(tt.get('r6')::jsonb ->> 'celebration', 'jackpot', 'tragaperras: celebración de bote');
+select tt.eq(tt.get('r6')::jsonb ->> 'balance', '2761', 'tragaperras: saldo 1770 - 10 + 1001');
+select tt.eq(tt.get('r6')::jsonb ->> 'pool', '1000', 'tragaperras: el bote vuelve a la semilla');
+select set_config('app.test_jackpot', '', false);
+select tt.eq(public.jackpot_state() #>> '{wins,0,username}', 'Selene', 'tragaperras: el último ganador sale en el muro');
+select tt.eq(public.jackpot_state() ->> 'pool', '1000', 'tragaperras: jackpot_state devuelve el bote actual');
+
+-- historial, estadísticas, bestiario
+select tt.eq(jsonb_array_length(public.slots_history(50) -> 'spins')::text, '4', 'tragaperras: el historial tiene las 4 tiradas');
+select tt.eq(public.slots_stats() #>> '{stats,spins}', '4', 'tragaperras: estadísticas: 4 tiradas');
+select tt.eq(public.slots_stats() #>> '{stats,wagered}', '40', 'tragaperras: estadísticas: 40 apostados');
+select tt.ok((public.get_bestiary() -> 'seen') @> '"bonus3"', 'tragaperras: el bestiario anota el bonus de 3');
+select tt.ok((public.get_bestiary() -> 'seen') @> '"jackpot"', 'tragaperras: el bestiario anota el bote');
+
+-- misiones: la de «abrir una Tirada del Destino» ya está cumplida y se cobra una sola vez
+select tt.eq(public.slots_claim_mission('d_rueda') #>> '{mission,claimed}', 'true', 'tragaperras: misión cobrada');
+select tt.eq(public.me() ->> 'balance', '2861', 'tragaperras: la misión paga 100 Óbolos');
+select tt.throws($$select public.slots_claim_mission('d_rueda')$$, 'Ya has cobrado', 'tragaperras: no se cobra dos veces');
+select tt.throws($$select public.slots_claim_mission('d_oraculo')$$, 'Aún no', 'tragaperras: misión incompleta');
+select tt.throws($$select public.slots_claim_mission('inventada')$$, 'no válida', 'tragaperras: misión inexistente');
+
+-- saldo insuficiente
+reset role;
+select tt.su($$update public.profiles set balance = 5 where id = {Sirio}$$);
+set role authenticated;
+select tt.login('Sirio');
+select tt.set('n7', gen_random_uuid()::text);
+select tt.throws($$select public.slots_spin('oraculo', 1, 10, [n7]::uuid)$$, 'suficientes', 'tragaperras: sin saldo no se tira');
+select tt.eq(public.me() ->> 'balance', '5', 'tragaperras: sin saldo no cobra');
+
+-- límite diario voluntario: bajar es inmediato, subir tarda 24 h
+select tt.login('Selene');
+select tt.eq(public.set_play_limits(60, null) #>> '{limits,dailyWager}', '60', 'tragaperras: poner un límite diario es inmediato');
+select tt.set('n8', gen_random_uuid()::text);
+select tt.throws($$select public.slots_spin('oraculo', 5, 10, [n8]::uuid)$$, 'límite', 'tragaperras: el límite diario frena (40 hoy + 50 > 60)');
+select tt.eq(public.set_play_limits(1000, null) #>> '{limits,dailyWager}', '60', 'tragaperras: subir el límite no es inmediato');
+select tt.ok((public.get_play_limits() #> '{limits,pending}') <> 'null'::jsonb, 'tragaperras: la subida queda pendiente 24 h');
+select tt.eq(public.set_play_limits(40, 90) #>> '{limits,dailyWager}', '40', 'tragaperras: bajar el límite es inmediato');
+select tt.eq(public.get_play_limits() #>> '{limits,breakMinutes}', '90', 'tragaperras: descanso configurable');
+select tt.throws($$select public.set_play_limits(5, null)$$, 'entre 10', 'tragaperras: límite mínimo');
+select tt.throws($$select public.set_play_limits(null, 30)$$, '45, 60 o 90', 'tragaperras: descanso fuera de la escala');
+
+-- RLS y permisos
+select tt.throws($$select public._tbc_slots_eval(array[0,0,0,0,0], 10)$$, 'permission denied', 'tragaperras: funciones internas no ejecutables');
+select tt.eq(tt.q($$select count(*) from public.slot_spins$$), '4', 'tragaperras: solo ve sus propias tiradas');
+select tt.login('Sirio');
+select tt.eq(tt.q($$select count(*) from public.slot_spins$$), '0', 'tragaperras: otro jugador no ve las tiradas ajenas');
+select tt.throws($$insert into public.slot_jackpot (pool_id, amount_milli, seed) values ('x', 1, 1)$$, 'permission denied', 'tragaperras: el bote no se escribe desde el cliente');
+select tt.throws($$update public.profiles set balance = 99999 where id = {Sirio}$$, 'permission denied', 'tragaperras: el saldo no se toca desde el cliente');
+reset role;
+set role anon;
+select tt.throws($$select public.slots_spin('oraculo', 1, 1, gen_random_uuid())$$, 'permission denied', 'anon: slots_spin denegado');
+select tt.throws($$select public.slots_state()$$, 'permission denied', 'anon: slots_state denegado');
+reset role;
+select set_config('app.test_stops', '', false);
+select set_config('app.test_fast', '', false);
+
 
 -- ---------------------------------------------------------------------------
 -- Resumen

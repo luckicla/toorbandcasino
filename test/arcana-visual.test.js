@@ -28,7 +28,7 @@ test('arcana-visual: cobertura 22 × modo × orientación × nivel y datos bien 
             for (const c of [...l.before, ...l.after]) assert.match(c, CARD, `${w}: carta ${c}`);
             for (const t of l.fx) assert.ok(TAG_INFO[t.k], `${w}: fx ${t.k}`);
           }
-          assert.ok(!/[{}NaN]/.test(v.text) || !/[{}]/.test(v.text));
+          assert.ok(!/NaN|undefined|\{[nL]/.test(v.text), `${w}: texto sin plantillas sin resolver`);
           assert.ok(v.tags.every((t) => !/NaN|undefined/.test(t.label)), `${w}: etiquetas`);
         }
       }
@@ -50,7 +50,7 @@ function collect(Eng, mode, seed, group) {
   for (let hand = 0; hand < 3; hand++) {
     const r = Eng.startHand(S, rng);
     S = r.state;
-    for (const p of S.players) p.ether = 6;
+    for (const p of S.players) p.rest = {};
     let guard = 0;
     while (guard++ < 80) {
       const pd = Eng.pending(S);

@@ -13,6 +13,7 @@ process.env.RL_AUTH_MAX = '1000';
 process.env.DISCONNECT_GRACE_MS = '300';
 process.env.TBC_TEST_EXOTIC = '0'; // sin drops exóticos aleatorios (los tests de barajas lo cambian)
 process.env.TBC_TEST_DECK_EXOTIC = '0'; // caja de baraja sin exótica aleatoria
+process.env.TBC_LOBBY_MS = '0'; // sala de espera de 10 s desactivada (su prueba la activa)
 
 let server, base, port, mod;
 
@@ -919,4 +920,139 @@ test('salas: «reveal» (cartas de los rivales) se valida, tiene valor por defec
   assert.equal(st2.view.config.reveal, 'none');
   w2.send({ t: 'leave' });
   w2.close();
+});
+
+test('salas: baraja de la sala (deck): por defecto la equipada, se valida la propiedad y llega a la lista, al código y al mensaje room del WS', async () => {
+  const a = await register('deckroom_a');
+  const other = await register('deckroom_b');
+  const mk = (u, deck, extra = {}) => api('POST', '/api/rooms', { cookie: u.cookie, body: { name: 'Baraja', mode: 'blackjack', private: false, maxPlayers: 3, stakes: 'low', bots: true, ...(deck !== undefined ? { deck } : {}), ...extra } });
+  // por defecto: la equipada (grabado)
+  let r = await mk(a);
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json.room.deck, { id: 'grabado', exotic: false });
+  // validaciones
+  assert.equal((await mk(a, { id: 'nope', exotic: false })).status, 400);
+  assert.equal((await mk(a, 'talavera')).status, 400);
+  assert.equal((await mk(a, { id: 'talavera', exotic: 'si' })).status, 400);
+  assert.equal((await mk(a, { id: 'talavera', exotic: false })).status, 403); // no la posee
+  assert.equal((await mk(a, { id: 'grabado', exotic: true })).status, 403);
+  assert.deepEqual((await mk(other, { id: 'grabado', exotic: false })).json.room.deck, { id: 'grabado', exotic: false }); // la de la casa siempre
+  // comprar: normal sí, exótica no
+  assert.equal((await api('POST', '/api/shop/deck', { cookie: a.cookie, body: { deckId: 'talavera' } })).status, 200);
+  assert.equal((await mk(a, { id: 'talavera', exotic: true })).status, 403);
+  assert.equal((await mk(other, { id: 'talavera', exotic: false })).status, 403); // la de otro usuario no
+  const t = await mk(a, { id: 'talavera', exotic: false, extra: 1 }, { name: 'Talavera' });
+  assert.equal(t.status, 200, t.text);
+  assert.deepEqual(t.json.room.deck, { id: 'talavera', exotic: false });
+  // con una baraja equipada y sin indicar la de la sala, se usa la equipada (también la exótica)
+  process.env.TBC_TEST_DECK_EXOTIC = '1';
+  try { assert.equal((await api('POST', '/api/shop/deck', { cookie: a.cookie, body: { deckId: 'marselles' } })).json.deck.exotic, true); } finally { process.env.TBC_TEST_DECK_EXOTIC = '0'; }
+  assert.equal((await api('PUT', '/api/deck', { cookie: a.cookie, body: { id: 'marselles', exotic: true } })).status, 200);
+  const e = await mk(a, undefined, { name: 'Equipada' });
+  assert.deepEqual(e.json.room.deck, { id: 'marselles', exotic: true });
+  // lista pública, búsqueda por código y mensaje room del WS
+  const list = (await api('GET', '/api/rooms', { cookie: other.cookie })).json.rooms;
+  assert.deepEqual(list.find((x) => x.id === t.json.room.id).deck, { id: 'talavera', exotic: false });
+  assert.deepEqual(list.find((x) => x.id === e.json.room.id).deck, { id: 'marselles', exotic: true });
+  assert.equal((await api('POST', '/api/shop/deck', { cookie: other.cookie, body: { deckId: 'talavera' } })).status, 200);
+  const pr = await mk(other, { id: 'talavera', exotic: false }, { name: 'Privada', private: true });
+  assert.equal(pr.status, 200, pr.text);
+  assert.deepEqual((await api('GET', '/api/rooms/code/' + pr.json.room.code, { cookie: other.cookie })).json.room.deck, { id: 'talavera', exotic: false });
+  const w = await wsConnect(other.cookie);
+  w.send({ t: 'join', roomId: t.json.room.id });
+  const m = await w.waitFor((x) => x.t === 'room' || x.t === 'error');
+  assert.equal(m.t, 'room', JSON.stringify(m));
+  assert.deepEqual(m.room.deck, { id: 'talavera', exotic: false }, 'todos ven la baraja de la sala, no la suya');
+  w.send({ t: 'leave' });
+  w.close();
+});
+
+test('sala de espera: la mano espera 10 s (o a que todos estén listos) y quien entra con la partida en marcha juega desde la siguiente mano', async () => {
+  process.env.TBC_LOBBY_MS = '2500';
+  try {
+    const a = await register('lobby_a');
+    const b = await register('lobby_b');
+    const c = await register('lobby_c');
+    const r = await api('POST', '/api/rooms', { cookie: a.cookie, body: { name: 'Espera', mode: 'blackjack', private: false, maxPlayers: 4, stakes: 'low', bots: true } });
+    assert.equal(r.status, 200, r.text);
+    const roomId = r.json.room.id;
+    const wa = await wsConnect(a.cookie);
+    const wb = await wsConnect(b.cookie);
+    const wc = await wsConnect(c.cookie);
+    const handNo = (w) => Math.max(0, ...w.msgs.filter((m) => m.t === 'state').map((m) => m.view.handNo || 0));
+
+    // 1) entra el primero: espera con plazo y sin mano; el segundo se une durante la espera
+    wa.send({ t: 'join', roomId });
+    const ra = await wa.waitFor((m) => m.t === 'room');
+    assert.ok(ra.room.lobby, 'estado de espera en room');
+    assert.ok(ra.room.lobby.until > Date.now() && ra.room.lobby.until - ra.room.lobby.serverNow <= 2500);
+    assert.deepEqual(ra.room.lobby.ready, []);
+    wb.send({ t: 'join', roomId });
+    await wb.waitFor((m) => m.t === 'room' && m.room.lobby);
+    await new Promise((res) => setTimeout(res, 2200)); // más que el arranque normal (1,5 s)
+    assert.equal(handNo(wa), 0, 'la mano no empieza mientras dura la espera');
+
+    // 2) A listo: se difunde, pero falta B
+    wa.send({ t: 'ready' });
+    const rd = await wb.waitFor((m) => m.t === 'room' && m.room.lobby?.ready.includes(String(a.user.id)));
+    assert.ok(rd);
+    assert.equal(handNo(wa), 0);
+    // 3) B listo: todos listos, la espera acaba antes de tiempo y empieza la mano
+    wb.send({ t: 'ready' });
+    await wa.waitFor((m) => m.t === 'room' && m.room.lobby === null);
+    await wa.waitFor((m) => m.t === 'state' && m.view.handNo >= 1, 5000);
+
+    // 4) entra C con la partida en marcha: sin espera, se sienta y los demás no se paran
+    const before = handNo(wa);
+    wc.send({ t: 'join', roomId });
+    const rc = await wc.waitFor((m) => m.t === 'room');
+    assert.equal(rc.room.lobby, null);
+    assert.ok(rc.room.players.some((p) => p.username === 'lobby_c'));
+    await wc.waitFor((m) => m.t === 'state');
+    wc.send({ t: 'ready' }); // sin espera: se ignora sin error
+    await new Promise((res) => setTimeout(res, 300));
+    assert.ok(!wc.msgs.some((m) => m.t === 'error'));
+    assert.ok(handNo(wa) >= before);
+    for (const w of [wa, wb, wc]) { w.send({ t: 'leave' }); w.close(); }
+
+    // 5) sin nadie listo, la espera termina sola
+    process.env.TBC_LOBBY_MS = '700';
+    const d = await register('lobby_d');
+    const r2 = await api('POST', '/api/rooms', { cookie: d.cookie, body: { name: 'Espera2', mode: 'blackjack', private: false, maxPlayers: 4, stakes: 'low', bots: true } });
+    const wd = await wsConnect(d.cookie);
+    wd.send({ t: 'join', roomId: r2.json.room.id });
+    await wd.waitFor((m) => m.t === 'room' && m.room.lobby);
+    await wd.waitFor((m) => m.t === 'room' && m.room.lobby === null, 3000);
+    await wd.waitFor((m) => m.t === 'state' && m.view.handNo >= 1, 5000);
+    wd.send({ t: 'leave' }); wd.close();
+  } finally { process.env.TBC_LOBBY_MS = '0'; }
+});
+
+test('salas: Presagio opcional («omen»): apagado por defecto, se valida y llega a la lista y al motor', async () => {
+  let n = 0;
+  const mk = async (mode, omen) => {
+    const u = await register('omen_u' + ++n);
+    const body = { name: 'P' + n, mode, private: false, maxPlayers: 3, stakes: 'low', bots: true };
+    if (omen !== undefined) body.omen = omen;
+    return { u, r: await api('POST', '/api/rooms', { cookie: u.cookie, body }) };
+  };
+  assert.equal((await mk('blackjack', 'si')).r.status, 400);
+  assert.equal((await mk('holdem', 1)).r.status, 400);
+  const off = await mk('blackjack');
+  const on = await mk('blackjack', true);
+  assert.equal(off.r.status, 200, off.r.text);
+  assert.equal(off.r.json.room.omen, false, 'por defecto sin Presagio');
+  assert.equal(on.r.json.room.omen, true);
+  const list = (await api('GET', '/api/rooms', { cookie: on.u.cookie })).json.rooms;
+  assert.equal(list.find((r) => r.id === on.r.json.room.id).omen, true);
+  assert.equal(list.find((r) => r.id === off.r.json.room.id).omen, false);
+  // El motor aplica la regla: con Presagio la vista trae `omen`; sin él, null.
+  for (const [o, want] of [[on, true], [off, false]]) {
+    const w = await wsConnect(o.u.cookie);
+    w.send({ t: 'join', roomId: o.r.json.room.id });
+    const st = await w.waitFor((m) => m.t === 'state' && m.view.handNo >= 1 && m.view.config?.omen === want);
+    assert.equal(!!st.view.omen, want);
+    w.send({ t: 'leave' });
+    w.close();
+  }
 });

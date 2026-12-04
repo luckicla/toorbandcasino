@@ -12,7 +12,7 @@ const me = (v) => v.players.find((p) => p.id === YOU);
 
 test('omenRng: el primer valor elige el Presagio pedido', () => {
   for (const id of ['star', 'sun', 'fool', 'world']) {
-    const r = bj.startHand(bj.createGame({ players: [{ id: YOU, name: 'x', chips: 100, arcana: [] }] }), omenRng(id));
+    const r = bj.startHand(bj.createGame({ players: [{ id: YOU, name: 'x', chips: 100, arcana: [] }], config: { omen: true } }), omenRng(id));
     assert.equal(r.state.omen.id, id);
   }
 });
@@ -24,20 +24,20 @@ test('stackDeck: las cartas pedidas se roban en orden y no se duplican en el res
   assert.deepEqual([d.pop(), d.pop(), d.pop(), d.pop()], top);
 });
 
-test('Blackjack 1: Estrella → 3 velas; Ermitaño derecho salva del Rey y da 21', () => {
+test('Blackjack 1: Estrella; Ermitaño derecho salva del Rey y da 21 (y descansa 3 manos)', () => {
   const g = game('blackjack', bj);
   g.deal(0);
   let v = g.view();
   assert.equal(v.omen.id, 'star');
-  assert.equal(v.you.ether, 3);
   assert.equal(g.act({ type: 'bet', amount: 10 }).error, undefined);
   v = g.view();
   assert.equal(v.phase, 'playing');
   assert.equal(me(v).hand.total, 16);
   const herm = v.you.legal.arcana.find((a) => a.id === 'hermit');
-  assert.ok(herm.upright && !herm.reversed && herm.cost === 1);
+  assert.ok(herm.upright && !herm.reversed && herm.cost === undefined && herm.rest === 0);
   assert.equal(g.act({ type: 'arcana', id: 'hermit', orientation: 'upright' }).error, undefined);
-  assert.equal(g.view().you.ether, 2);
+  assert.equal(g.view().you.arcana.find((a) => a.id === 'hermit').rest, 3, 'La carta usada descansa 3 manos (nivel I)');
+  assert.equal(g.view().you.legal.arcanaLeft, 0, 'un solo arcano por mano');
   assert.equal(g.act({ type: 'hit' }).error, undefined);
   v = g.view();
   assert.equal(v.phase, 'settle');
@@ -55,18 +55,17 @@ test('Blackjack 1 sin arcano: pedir con 16 es pasarse (el Cartomante tiene razó
   assert.equal(me(v).hand.status, 'bust');
 });
 
-test('Blackjack 2: Sol, 3 velas para el Mago; invertido hunde a la banca', () => {
+test('Blackjack 2: Sol; el Mago invertido hunde a la banca', () => {
   const g = game('blackjack', bj);
   g.deal(0); g.act({ type: 'bet', amount: 10 }); g.act({ type: 'arcana', id: 'hermit', orientation: 'upright' }); g.act({ type: 'hit' });
   g.deal(1, { auto: true });
   let v = g.view();
   assert.equal(v.omen.id, 'sun');
   assert.equal(v.phase, 'playing', 'apuesta automática');
-  assert.equal(v.you.ether, 3);
   assert.deepEqual(v.dealer.cards.map((c) => c.r + c.s), ['KH', '6S'], 'con El Sol se ven las dos cartas');
   assert.equal(me(v).hand.total, 18);
   const mag = v.you.legal.arcana.find((a) => a.id === 'magician');
-  assert.ok(mag.reversed && mag.cost === 3 && mag.targets.join() === 'dealer');
+  assert.ok(mag.reversed && mag.targets.join() === 'dealer');
   assert.equal(g.act({ type: 'arcana', id: 'magician', orientation: 'reversed', target: 'dealer' }).error, undefined);
   assert.equal(g.act({ type: 'stand' }).error, undefined);
   v = g.view();
@@ -106,9 +105,8 @@ test("Hold'em: ases, los bots son pasivos y la Emperatriz invertida engorda el b
   assert.equal(v.phase, 'flop');
   assert.equal(v.turn, YOU);
   assert.deepEqual(v.board.map((c) => c.r + c.s), HOLDEM_HAND.board.slice(0, 3).map((c) => c.r + c.s));
-  assert.equal(v.you.ether, 3);
   const emp = v.you.legal.arcana.find((a) => a.id === 'empress');
-  assert.ok(emp.reversed && emp.cost === 2 && emp.targets.length === 2);
+  assert.ok(emp.reversed && emp.targets.length === 2);
   const pot0 = v.pot;
   assert.equal(g.act({ type: 'arcana', id: 'empress', orientation: 'reversed', target: 'viuda' }).error, undefined);
   v = g.view();

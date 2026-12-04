@@ -51,3 +51,19 @@
 .mode-intro.mi-haslobby .mi-fan { height: 70px; transform: scale(.62); margin: -.6rem 0 -1rem; }
 .mode-intro .mi-box { max-height: 100dvh; overflow: auto; }
 .mode-intro.mi-haslobby .mi-fan { display: none; }
+/* Móvil: la sala de espera cabe en pantalla (vertical y horizontal bajito) y respeta las zonas seguras */
+.mode-intro { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+@media (max-width: 640px) { .mi-ready { justify-self: stretch; min-height: 48px; } .mi-chatform .btn { min-height: 44px; } .mi-players li { min-height: 28px; } }
+@media (max-height: 520px) {
+  .mode-intro .mi-box { gap: .25rem; padding: .4rem .8rem; align-content: center; }
+  .mode-intro .mi-kicker { font-size: .6rem; letter-spacing: .3em; }
+  .mode-intro .mi-title, .mode-intro .mi-title.mi-small { font-size: clamp(1.4rem, 7vh, 2rem); letter-spacing: .12em; }
+  .mode-intro .mi-sub { font-size: .85rem; }
+  .mode-intro .mi-bar { margin-top: .2rem; }
+  .mode-intro .mi-lobby { margin-top: .3rem; gap: .6rem; width: min(94vw, 640px); grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+  .mode-intro .mi-lcol, .mode-intro .mi-rcol { padding: .5rem .7rem; gap: .3rem; }
+  .mode-intro .mi-players { max-height: 76px; gap: .1rem; }
+  .mode-intro .mi-chatlog { height: 72px; }
+  .mode-intro .mi-count { margin-top: .1rem; }
+  .mode-intro .mi-ready { min-height: 40px; }
+}

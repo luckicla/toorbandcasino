@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ARCANA, BY_ID, RARITY, arcanaText, omenText, arcanaParam, arcanaCost } from '../shared/arcana.js';
+import { plainText } from '../shared/arcana-markup.js';
+import { ARCANA, BY_ID, RARITY, arcanaText, omenText, arcanaParam, arcanaRest } from '../shared/arcana.js';
 import { evaluate, bestCards, compareHands, newDeck, bjTotal, preflopScore, cardKey } from '../shared/engine/cards.js';
 import { mulberry32, shuffle } from '../shared/engine/rng.js';
 import * as BJ from '../shared/engine/blackjack.js';
@@ -32,8 +33,7 @@ test('arcana: 22 arcanos, ids del contrato, rarezas equilibradas y textos comple
   assert.equal(BY_ID.fool.rarity, 'mitico');
   for (const r of Object.keys(RARITY)) assert.ok(RARITY[r].label && RARITY[r].color);
   for (const a of ARCANA) {
-    assert.equal(a.cost.length, 3);
-    assert.ok(a.cost[2] <= a.cost[0], `${a.id}: subir de nivel no debe encarecer`);
+    assert.equal(a.cost, undefined, `${a.id}: sin costes`);
     assert.ok(a.name && a.flavor && a.omen.text && a.roman !== undefined);
     for (const mode of ['bj', 'holdem']) {
       for (const o of ['upright', 'reversed']) {
@@ -41,7 +41,8 @@ test('arcana: 22 arcanos, ids del contrato, rarezas equilibradas y textos comple
         const seen = new Set();
         for (const L of [1, 2, 3]) {
           const t = arcanaText(a.id, mode, o, L);
-          assert.ok(!/[{}]/.test(t), `plantilla sin resolver: ${t}`);
+          assert.ok(!/[{}]/.test(t.replace(/\{(rival|banca|tú|tu|mesa)\}/g, '')), `plantilla sin resolver: ${t}`);
+          assert.ok(!/\n/.test(t) && plainText(t).length <= 110, `una sola línea corta: ${t}`);
           seen.add(t);
           assert.ok(Number.isFinite(arcanaParam(a.id, mode, o, L)));
         }
@@ -49,7 +50,7 @@ test('arcana: 22 arcanos, ids del contrato, rarezas equilibradas y textos comple
       assert.ok(omenText(a.id, mode).length > 10);
     }
   }
-  assert.equal(arcanaCost('world', 1), 5);
+  assert.deepEqual([1, 2, 3].map(arcanaRest), [3, 2, 1]);
 });
 
 // ───────────────────────── cartas ─────────────────────────
@@ -252,7 +253,7 @@ test('holdem: view oculta cartas ajenas hasta el showdown', () => {
 function plainBj(players = 1, deckTail) {
   let s = BJ.createGame({ players: Array.from({ length: players }, (_, i) => ({ id: 'p' + i, name: 'P' + i, chips: 1000, arcana: [] })), config: { minBet: 10, maxBet: 100 }, seed: 5 });
   s = BJ.startHand(s, mulberry32(3)).state;
-  s.mods = { faceVal: 10, limit: 21, bjPay: 1.5, hitBelow: 17, softHit17: false, winMult: 1, lossRefund: 0, tieWins: false, doubleAny: false, fiveCard: false, bonus21: false, pairBonus: false, doubleBonus: false, bustHalf: false, showNext: false, dealerBoth: false, dealerNoSoft: false, dealerFrozen: false, dealerPenalty: 0, holeRevealed: false, towerReroll: false, lowOut: false, etherAll: 0, mercyAll: false };
+  s.mods = { faceVal: 10, limit: 21, bjPay: 1.5, hitBelow: 17, softHit17: false, winMult: 1, lossRefund: 0, tieWins: false, doubleAny: false, fiveCard: false, bonus21: false, pairBonus: false, doubleBonus: false, bustHalf: false, showNext: false, dealerBoth: false, dealerNoSoft: false, dealerFrozen: false, dealerPenalty: 0, holeRevealed: false, towerReroll: false, lowOut: false, mercyAll: false, maxArcana: 1, restReset: false, restLess: 0 };
   if (deckTail) s.deck.push(...C(deckTail).reverse());
   return s;
 }
@@ -336,10 +337,9 @@ test('blackjack: timeoutAction y pending', () => {
 
 // ───────────────────────── efectos concretos de arcanos ─────────────────────────
 
-function bjWith(arcanaId, level, deckTail, players = 2, ether = 6) {
+function bjWith(arcanaId, level, deckTail, players = 2) {
   let s = plainBj(players, deckTail);
   s.players[0].arcana = [{ id: arcanaId, level }];
-  s.players[0].ether = ether;
   return s;
 }
 const act = (E, s, pid, a) => {
@@ -348,22 +348,24 @@ const act = (E, s, pid, a) => {
   return r.state;
 };
 
-test('arcano bj: La Torre derecha destruye tu última carta y robas otra; invertida destruye la mejor carta de un rival', () => {
+test('arcano bj: La Torre derecha destruye tu peor carta y robas otra; invertida destruye la mejor carta de un rival', () => {
   // p0: 4S 5H (9) ; p1: KS 9H (19) ; banca: 6D 9C ; siguientes: 8D 3C
   let s = bjWith('tower', 1, '4S KS 6D 5H 9H 9C 8D 3C');
   s = bet(s, 'p0', 10);
   s = bet(s, 'p1', 10);
   assert.equal(s.turn, 'p0');
   let t = act(BJ, s, 'p0', { type: 'arcana', id: 'tower', orientation: 'upright' });
-  assert.deepEqual(t.players[0].hand.cards.map(cardKey), ['4S', '8D']);
-  assert.ok(t.burned.map(cardKey).includes('5H'));
-  assert.equal(t.players[0].ether, 4);
+  assert.deepEqual(t.players[0].hand.cards.map(cardKey), ['5H', '8D']);
+  assert.ok(t.burned.map(cardKey).includes('4S'));
+  assert.equal(t.players[0].rest.tower, 3, 'la carta usada descansa 3 manos (nivel I)');
+  assert.equal(BJ.legal(t, 'p0').arcana[0].rest, 3);
+  assert.equal(BJ.legal(t, 'p0').arcanaLeft, 0);
   t = act(BJ, s, 'p0', { type: 'arcana', id: 'tower', orientation: 'reversed', target: 'p1' });
   assert.deepEqual(t.players[1].hand.cards.map(cardKey), ['9H']);
   assert.ok(t.burned.map(cardKey).includes('KS'));
 });
 
-test('arcano bj: La Sacerdotisa ve la carta tapada; El Sol (presagio) muestra ambas cartas de la banca', () => {
+test('arcano bj: La Sacerdotisa ve la carta tapada o la muestra a toda la mesa', () => {
   let s = bjWith('high_priestess', 1, '10S 6D 5H 9C 8D 3C', 1);
   s = bet(s, 'p0', 10);
   assert.equal(BJ.view(s, 'p0').you.peek, null);
@@ -372,13 +374,12 @@ test('arcano bj: La Sacerdotisa ve la carta tapada; El Sol (presagio) muestra am
   assert.equal(cardKey(v.you.peek.dealerHole), '9C');
   assert.equal(v.you.peek.next.length, 1);
   assert.equal(v.dealer.cards[1], null, 'los demás siguen sin verla');
-  const s2 = { ...t, mods: { ...t.mods, dealerBoth: true } };
-  assert.equal(cardKey(BJ.view(s2, 'p0').dealer.cards[1]), '9C');
+  const u = act(BJ, s, 'p0', { type: 'arcana', id: 'high_priestess', orientation: 'reversed', target: 'dealer' });
+  assert.equal(cardKey(BJ.view(u, 'p0').dealer.cards[1]), '9C');
 });
 
 test('arcano bj: El Mundo derecho cuenta 21; La Muerte invertida cambia la carta visible de la banca', () => {
   let s = bjWith('world', 1, '10S 6D 5H 9C 8D 3C', 1);
-  s.players[0].ether = 6;
   s = bet(s, 'p0', 10);
   const t = act(BJ, s, 'p0', { type: 'arcana', id: 'world', orientation: 'upright' });
   assert.equal(t.phase, 'settle');
@@ -394,6 +395,7 @@ function holdemRig(arcanaId, level, { board = '', phase = 'preflop', hands = ['A
   let s = HE.createGame({ players: ['p0', 'p1', 'p2'].map((id, i) => ({ id, name: id, chips: 1000, arcana: i === 0 ? [{ id: arcanaId, level }] : [] })), config: { smallBlind: 5, bigBlind: 10 }, seed: 4 });
   s = HE.startHand(s, mulberry32(4)).state;
   s.mods = Object.fromEntries(Object.entries(s.mods).map(([k, v]) => [k, typeof v === 'number' ? 0 : false]));
+  s.mods.maxArcana = 1;
   s.fx.exposed = {};
   s.fx.seen = {};
   s.players.forEach((p, i) => { p.cards = C(hands[i]); });
@@ -406,7 +408,6 @@ function holdemRig(arcanaId, level, { board = '', phase = 'preflop', hands = ['A
   s.burned = [];
   s.phase = phase;
   s.turn = 'p0';
-  s.players[0].ether = 6;
   return s;
 }
 
@@ -430,7 +431,6 @@ test('arcano holdem: La Rueda rehace el river, La Muerte quema una carta comunit
   let t = act(HE, s, 'p0', { type: 'arcana', id: 'wheel', orientation: 'reversed', target: 'p1' });
   assert.equal(t.board.length, 5);
   assert.deepEqual(t.board.slice(0, 4).map(cardKey), board.split(' ').slice(0, 4));
-  assert.equal(t.players[0].ether, 6 - 2);
   s = holdemRig('death', 1, { board: '2C 7D 9H', phase: 'flop' });
   t = act(HE, s, 'p0', { type: 'arcana', id: 'death', orientation: 'upright' });
   assert.equal(t.board.length, 3);
@@ -443,16 +443,24 @@ test('arcano holdem: La Rueda rehace el river, La Muerte quema una carta comunit
   assert.equal(t.players.reduce((x, p) => x + p.chips, 0), 3000);
 });
 
-test('arcano holdem: El Emperador invertido cobra tributo; El Colgado se retira ganando éter; La Fuerza reembolsa al retirarse', () => {
+test('arcano holdem: El Emperador invertido cobra tributo; La Estrella se retira recuperando parte; La Fuerza reembolsa al retirarse', () => {
   let s = holdemRig('emperor', 1);
   let t = act(HE, s, 'p0', { type: 'arcana', id: 'emperor', orientation: 'reversed', target: 'p2' });
   assert.equal(t.players[0].chips, s.players[0].chips + 5);
   assert.equal(t.players[2].chips, s.players[2].chips - 5);
-  s = holdemRig('hanged_man', 1);
-  t = act(HE, s, 'p0', { type: 'arcana', id: 'hanged_man', orientation: 'upright' });
+  s = holdemRig('star', 3);
+  s.players[0].bet = 20;
+  s.players[0].total = 20;
+  s.players[0].chips -= 20;
+  s.currentBet = 20;
+  t = act(HE, s, 'p0', { type: 'arcana', id: 'star', orientation: 'upright' });
   assert.equal(t.players[0].folded, true);
-  assert.equal(t.players[0].ether, 6 - 1 + 2 > 6 ? 6 : 6 - 1 + 2);
+  assert.equal(t.players[0].chips, 1000 - 20 + 15);
   assert.notEqual(t.turn, 'p0');
+  s = holdemRig('hanged_man', 1);
+  t = act(HE, s, 'p0', { type: 'arcana', id: 'hanged_man', orientation: 'upright', target: 'p1' });
+  assert.ok(HE.view(t, 'p0').you.notes.some((x) => /Pareja/.test(x)), 'ves la clase de mano del rival');
+  assert.equal(HE.view(t, 'p2').you.notes.length, 0);
   s = holdemRig('strength', 3);
   s.players[0].bet = 20;
   s.players[0].total = 20;
@@ -554,13 +562,13 @@ function checkInvariants(mode, s, total0) {
     const cnt = {};
     for (const c of cs) cnt[cardKey(c)] = (cnt[cardKey(c)] || 0) + 1;
     assert.ok(Object.values(cnt).every((n) => n <= 2));
-    for (const p of s.players) assert.ok(p.chips >= 0 && p.ether >= 0 && p.ether <= 6);
+    for (const p of s.players) assert.ok(p.chips >= 0);
   } else {
     assert.equal(sumHeChips(s), total0, 'fichas holdem');
     const cs = cardsHe(s);
     assert.equal(cs.length, 52, 'cartas holdem');
     assert.equal(new Set(cs.map(cardKey)).size, 52, 'cartas duplicadas');
-    for (const p of s.players) assert.ok(p.chips >= 0 && p.ether >= 0 && p.ether <= 6 && p.total >= 0);
+    for (const p of s.players) assert.ok(p.chips >= 0 && p.total >= 0);
   }
   finiteDeep(JSON.parse(JSON.stringify(s)));
 }
@@ -579,7 +587,6 @@ function tryInvoke(mode, id, orient, level, seed) {
   for (let h = 0; h < 60; h++) {
     s = E.startHand(s, rng).state;
     if (s.phase === 'waiting' || s.players[0].chips <= 0) return null;
-    s.players[0].ether = 6;
     let guard = 0;
     let done = false;
     while (!E.pending(s).handOver) {
@@ -648,38 +655,62 @@ for (const mode of ['blackjack', 'holdem']) {
   });
 }
 
-test('arcanos: el éter empieza en 1, sube 1 por mano y tiene tope 6', () => {
-  for (const mode of ['blackjack', 'holdem']) {
-    const E = ENG[mode];
-    let s = E.createGame({ players: ['a', 'b'].map((id) => ({ id, name: id, chips: 1000, arcana: [] })), config: mode === 'blackjack' ? { minBet: 10, maxBet: 100 } : { smallBlind: 5, bigBlind: 10 }, seed: 1 });
-    assert.equal(s.players[0].ether, 1);
-    const rng = mulberry32(5);
-    let prev = 1;
-    for (let h = 0; h < 12; h++) {
-      s = E.startHand(s, rng).state;
-      assert.ok(s.players[0].ether >= Math.min(prev + 1, 6) || s.players[0].ether === 6, `${mode} éter mano ${h}`);
-      assert.ok(s.players[0].ether <= 6);
-      prev = s.players[0].ether;
-      let guard = 0;
-      while (!E.pending(s).handOver && guard++ < 200) {
-        const pid = E.pending(s).playerId;
-        s = E.applyAction(s, pid, E.timeoutAction(s, pid), rng).state;
+test('arcanos: máx. 1 por mano y la carta usada descansa 3/2/1 manos según el nivel', () => {
+  for (const lvl of [1, 2, 3]) {
+    const rest = 4 - lvl;
+    let s = BJ.createGame({ players: [{ id: 'a', name: 'a', chips: 5000, arcana: [{ id: 'tower', level: lvl }, { id: 'star', level: 1 }] }, { id: 'b', name: 'b', chips: 5000, arcana: [] }], config: { minBet: 10, maxBet: 100 }, seed: 3 });
+    const rng = mulberry32(9);
+    s = BJ.startHand(s, rng).state;
+    s = bet(s, 'a', 10);
+    s = bet(s, 'b', 10);
+    assert.equal(s.players[0].used.length, 0);
+    if (BJ.pending(s).playerId !== 'a') continue;
+    s = act(BJ, s, 'a', { type: 'arcana', id: 'tower', orientation: 'upright' });
+    assert.equal(s.players[0].rest.tower, rest);
+    const second = BJ.applyAction(s, 'a', { type: 'arcana', id: 'star', orientation: 'upright' }, mulberry32(1));
+    assert.ok(second.error, 'solo un arcano por mano');
+    assert.equal(BJ.view(s, 'a').you.arcana.find((x) => x.id === 'tower').rest, rest);
+    // termina la mano y cuenta cuántas manos descansa
+    let hands = 0;
+    for (let h = 0; h < 6 && hands < 5; h++) {
+      let g = 0;
+      while (!BJ.pending(s).handOver && g++ < 200) {
+        const pid = BJ.pending(s).playerId;
+        s = BJ.applyAction(s, pid, BJ.timeoutAction(s, pid), rng).state;
       }
+      s = BJ.startHand(s, rng).state;
+      if (!s.players[0].rest.tower) break;
+      hands++;
     }
-    assert.equal(s.players[0].ether, 6);
+    assert.equal(hands, rest, `nivel ${lvl}: descansa ${rest} manos`);
   }
 });
 
-test('arcanos: requisitos de éter y Tirada se respetan', () => {
+test('arcanos: el descanso y la Tirada se respetan; El Mundo (Presagio) permite 2 arcanos', () => {
   let s = BJ.createGame({ players: [{ id: 'a', name: 'a', chips: 1000, arcana: [{ id: 'world', level: 1 }] }, { id: 'b', name: 'b', chips: 1000, arcana: [] }], config: { minBet: 10, maxBet: 100 }, seed: 3 });
   s = BJ.startHand(s, mulberry32(9)).state;
   s = bet(s, 'a', 10);
   s = bet(s, 'b', 10);
   if (BJ.pending(s).playerId === 'a') {
-    const noEther = BJ.applyAction(s, 'a', { type: 'arcana', id: 'world', orientation: 'upright' }, mulberry32(1));
-    assert.ok(noEther.error, 'El Mundo cuesta 5 éter y solo tiene 2');
     const notOwned = BJ.applyAction(s, 'a', { type: 'arcana', id: 'tower', orientation: 'upright' }, mulberry32(1));
     assert.ok(notOwned.error);
+    s.players[0].rest.world = 2;
+    const resting = BJ.applyAction(s, 'a', { type: 'arcana', id: 'world', orientation: 'upright' }, mulberry32(1));
+    assert.match(resting.error, /descansa 2 manos/);
+  }
+});
+
+test('Presagio: apagado por defecto y encendido con config.omen', () => {
+  for (const mode of ['blackjack', 'holdem']) {
+    const E = ENG[mode];
+    const cfg = mode === 'blackjack' ? { minBet: 10, maxBet: 100 } : { smallBlind: 5, bigBlind: 10 };
+    const mk = (extra) => E.startHand(E.createGame({ players: ['a', 'b'].map((id) => ({ id, name: id, chips: 1000, arcana: [] })), config: { ...cfg, ...extra }, seed: 1 }), mulberry32(3));
+    const off = mk({});
+    assert.equal(E.view(off.state, 'a').omen, null);
+    assert.ok(!off.events.some((e) => e.type === 'omen'));
+    const on = mk({ omen: true });
+    assert.ok(E.view(on.state, 'a').omen && on.state.omen.id);
+    assert.ok(on.events.some((e) => e.type === 'omen'));
   }
 });
 

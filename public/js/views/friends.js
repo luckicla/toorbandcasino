@@ -12,7 +12,7 @@ export function mount(root, { navigate }) {
   const page = h('div.page.page-narrow.stack');
   root.append(page);
 
-  const searchIn = h('input.input', { type: 'search', placeholder: 'Buscar jugador por nombre de usuario…', autocomplete: 'off', 'aria-label': 'Buscar jugador', maxlength: '20' });
+  const searchIn = h('input.input', { type: 'search', placeholder: 'Buscar por nombre de usuario…', autocomplete: 'off', 'aria-label': 'Buscar jugador', maxlength: '20' });
   const results = h('div.f-results');
   const lists = h('div.stack');
 

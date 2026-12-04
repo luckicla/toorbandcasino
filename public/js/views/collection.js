@@ -1,13 +1,18 @@
 // Colección: rejilla de los 22 Arcanos, detalle con tilt 3D, mejorar/crear y editor de Tirada.
 import { A } from '../api.js';
 import { store } from '../store.js';
-import { ARCANA, BY_ID, arcanaSVG, svgMask, rarityLabel, RARITY_ORDER, arcanaOf } from '../assets.js';
+import { ARCANA, BY_ID, arcanaSVG, arcanaImg, svgMask, rarityLabel, RARITY_ORDER, arcanaOf } from '../assets.js';
 import { h, fromHTML, tilt, gyroTilt, toast, toastError, openModal, loading, errorState, fmt, debounce, busy } from '../ui.js';
 import { icon } from '../icons.js';
 import { loadDecks, DECKS, DEFAULT_DECK, normDeck, equippedDeck, equipDeck, deckName } from '../decks.js';
 import { deckBox3D, openDeckViewer } from '../deckui.js';
 import { isMob, swipeTabs, touchDrag, variantPager } from '../mobile.js';   // móvil: pestañas deslizables, arrastre con el dedo, variantes en carrusel
 import { explainBadge, showArcanaTip } from '../tooltip.js';
+import { whenVisible } from '../lazy.js';
+import { arcanaRest } from '../../shared/arcana.js';
+import { arcanaTextInto } from '../arcanarich.js';
+
+const restTxt = (lv) => { const n = arcanaRest(lv); return `${n} ${n === 1 ? 'mano' : 'manos'}`; };
 
 export const title = 'Colección';
 
@@ -102,7 +107,7 @@ export async function mount(root, { query = {} } = {}) {
 
   function deckTile(d, exo, i) {
     const have = hasDeck(d.id, exo), eq = isEq(d.id, exo);
-    const fan = deckBox3D(d.id, { exotic: exo && have, silhouette: !have, index: i, tiltMax: 12 });
+    const fan = deckBox3D(d.id, { exotic: exo && have, silhouette: !have, index: i, tiltMax: 12, lazy: true });
     deckCleanups.push(fan.dispose);
     const name = exo ? (d.exoticName || d.name) : d.name;
     const open = () => viewDeck(d, exo);
@@ -155,7 +160,9 @@ export async function mount(root, { query = {} } = {}) {
   function tileEl(a) {
     const c = owned(a.id);
     const inTirada = data.loadout.includes(a.id);
-    const art = fromHTML(arcanaSVG(a.id, { foil: !!c?.foil }), 'ctile-art');
+    // arte como <img> (+ numeral y nombre en línea) construido al acercarse a la pantalla: ver arcanaImg y lazy.js
+    const art = h('div.ctile-art');
+    tileOffs.push(whenVisible(art, () => art.append(arcanaImg(a.id, { foil: !!c?.foil }))));
     const el = h('div.ctile.r-' + a.rarity + (c ? '.owned' : '.locked') + (inTirada ? '.in-tirada' : ''),
       { tabindex: '0', role: 'button', 'aria-label': c ? `${a.name}, nivel ${c.level}` : `${a.name}, sin conseguir`, draggable: c && !isMob() ? 'true' : 'false', dataset: { arc: a.id } },
       art,
@@ -176,7 +183,9 @@ export async function mount(root, { query = {} } = {}) {
     return el;
   }
 
+  let tileOffs = [];
   function paintGrid() {
+    tileOffs.forEach((f) => f()); tileOffs = [];
     const list = ARCANA.filter((a) => (rarityFilter === 'all' || a.rarity === rarityFilter) && (!onlyOwned || owned(a.id)));
     gridEl.replaceChildren(...(list.length ? list.map(tileEl) : [h('p.dim.center', { style: 'grid-column:1/-1;padding:2rem' }, 'Ningún Arcano coincide con el filtro.')]));
   }
@@ -218,8 +227,8 @@ export async function mount(root, { query = {} } = {}) {
         const a = arcanaOf(id), c = owned(id);
         const lv = c?.level || 1;
         slot.append(
-          h('div.slot-card.r-' + a.rarity, fromHTML(arcanaSVG(id, { foil: !!c?.foil }), 'slot-art')),
-          h('div.slot-info', h('b', a.name), h('small', `Nivel ${ROMAN_LV[lv]} · `, h('span.ether', (a.cost?.[lv - 1] ?? '?') + ' éter'))),
+          h('div.slot-card.r-' + a.rarity, h('div.slot-art', arcanaImg(id, { foil: !!c?.foil }))),
+          h('div.slot-info', h('b', a.name), h('small', `Nivel ${ROMAN_LV[lv]} · `, h('span.rest-n', 'descansa ' + restTxt(lv)))),
           h('button.icon-btn.slot-x', { type: 'button', 'aria-label': 'Quitar de la Tirada', html: icon('close', 18), onClick: () => setLoadout(data.loadout.filter((x) => x !== id)) }));
         slot.addEventListener('click', (e) => { if (!e.target.closest('.slot-x')) openDetail(id); });
       } else slot.append(h('div.slot-empty', h('span', { html: icon('plus', 24) }), h('small', `Hueco ${['I', 'II', 'III'][i]}`)));
@@ -254,13 +263,12 @@ export async function mount(root, { query = {} } = {}) {
       const gameSeg = h('div.seg.fill', [['bj', 'Blackjack'], ['holdem', "Hold'em"]].map(([k, l]) => h('button', { type: 'button', class: game === k ? 'on' : '', onClick: () => { game = k; paintFx(); gameSeg.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', ['bj', 'holdem'][i] === k)); } }, l)));
       const fx = h('div.fx-box');
       function paintFx() {
-        const text = a[orient]?.[game];
         fx.className = 'fx-box ' + orient;
-        fx.replaceChildren(h('div.fx-head', h('span', { html: icon(orient === 'upright' ? 'arrowup' : 'swap', 18) }), orient === 'upright' ? 'Derecho: te beneficia' : 'Invertido: maldice a un rival o a la banca'), h('p', text || 'Sin descripción.'));
+        fx.replaceChildren(h('div.fx-head', h('span', { html: icon(orient === 'upright' ? 'arrowup' : 'swap', 18) }), orient === 'upright' ? 'Derecho: te beneficia' : 'Invertido: maldice a un rival o a la banca'), arcanaTextInto(h('p'), id, game, orient, lv || 1));
       }
       paintFx();
 
-      const costRow = h('div.costs', [1, 2, 3].map((n) => h('div.cost' + (lv === n ? '.cur' : ''), h('small', 'Nivel ' + ROMAN_LV[n]), h('b', (a.cost?.[n - 1] ?? '–') + ' éter'))));
+      const restRow = h('div.rests', { title: 'Manos que descansa el arcano tras usarlo' }, [1, 2, 3].map((n) => h('div.rest-lv' + (lv === n ? '.cur' : ''), h('small', 'Nivel ' + ROMAN_LV[n]), h('b', 'Descansa ' + restTxt(n)))));
 
       const actions = h('div.detail-actions');
       if (c && lv < 3) {
@@ -286,7 +294,7 @@ export async function mount(root, { query = {} } = {}) {
       if (c) actions.append(h('button.btn.sm' + (inT ? '.ghost' : ''), { type: 'button', onClick: () => toggleLoadout(id) }, h('span', { html: icon(inT ? 'minus' : 'plus', 16) }), inT ? 'Quitar de la Tirada' : 'Añadir a la Tirada'));
 
       // móvil: las 4 variantes (juego × orientación) en pestañas + carrusel; la carta se voltea con las invertidas
-      const pager = variantPager(a, { start: (game === 'bj' ? 0 : 2) + (orient === 'upright' ? 0 : 1), onChange: (g, o) => { game = g; orient = o; big.classList.toggle('rev', o === 'reversed'); } });
+      const pager = variantPager(a, { level: lv || 1, start: (game === 'bj' ? 0 : 2) + (orient === 'upright' ? 0 : 1), onChange: (g, o) => { game = g; orient = o; big.classList.toggle('rev', o === 'reversed'); } });
       const qBtn = h('button.detail-q', { type: 'button', 'aria-label': 'Ficha del Arcano', title: 'Ficha del Arcano', onClick: () => showArcanaTip(big, id, { pinned: true }) }, '?');
       wrap.replaceChildren(
         h('div.detail-art', big, qBtn, h('p.hint.center', matchMedia('(pointer: coarse)').matches ? 'Arrastra sobre la carta para inclinarla' : 'Mueve el cursor sobre la carta')),
@@ -295,9 +303,9 @@ export async function mount(root, { query = {} } = {}) {
             h('div.row', { style: 'gap:.5rem' }, h('span.chip.r-' + a.rarity, rarityLabel(a.rarity)),
               c ? h('span.chip', 'Nivel ' + ROMAN_LV[lv]) : h('span.chip.crimson', 'Sin conseguir'), c?.foil && h('span.chip', 'Foil'), c && c.copies > 0 && h('span.chip', `${c.copies} ${c.copies === 1 ? 'copia extra' : 'copias extra'}`))),
           a.flavor && h('p.flavor', `«${a.flavor}»`),
-          costRow,
+          restRow,
           h('div.grid-2.fx-desktop', orientSeg, gameSeg), h('div.fx-desktop', fx), pager.el,
-          a.omen?.text && h('div.omen', h('small.caps', 'Como Presagio'), h('p', a.omen.text)),
+          a.omen?.text && h('div.omen', h('small.caps', 'Como Presagio (opcional)'), h('p', h('b', 'Blackjack: '), a.omen.bj), h('p', h('b', "Hold'em: "), a.omen.holdem)),
           actions));
     }
     refreshDetail = render;
@@ -312,5 +320,5 @@ export async function mount(root, { query = {} } = {}) {
   }
 
   load();
-  return () => { cleanups.forEach((c) => c && c()); deckCleanups.forEach((c) => c && c()); };
+  return () => { cleanups.forEach((c) => c && c()); deckCleanups.forEach((c) => c && c()); tileOffs.forEach((f) => f()); };
 }

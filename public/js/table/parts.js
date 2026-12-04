@@ -1,12 +1,15 @@
 // Toorband Casino · mesa · piezas de interfaz: asiento, presagio, tirada (abanico + invocación), panel, aviso.
 import { decorateSeat } from '../cosmeticsart.js';
-import { h, clamp, fmt, countTo, avatarNode, candleRow, setCandles, chipStack, setStack, CardZone, centerOf, cardEl, cardKey, reduced, SVGNS } from './kit.js';
+import { richInto } from '../arcanarich.js';
+import { h, clamp, fmt, countTo, avatarNode, chipStack, setStack, CardZone, centerOf, cardEl, cardKey, reduced, SVGNS } from './kit.js';
 
 const RR = 44; // radio del anillo en el viewBox (100); el tamaño real lo fija el CSS para quedar fuera del avatar
 const RING = 2 * Math.PI * RR;
 const GOLD = '#f0d283', CRIM = '#d3405a';
 
-const MARKS = { silenced: 'Silenciado', noDouble: 'Sin doblar', mustReach: 'Debe llegar', hitLimit: 'Cartas limitadas', surrendered: 'Rendido' };
+const REST_BY_LEVEL = [3, 2, 1]; // manos que descansa un arcano tras usarlo (nivel I, II, III): igual que shared/arcana.js
+const restTxt = (n) => `${n} ${n === 1 ? 'mano' : 'manos'}`;
+const MARKS = { noDouble: 'Sin doblar', mustReach: 'Debe llegar', hitLimit: 'Cartas limitadas', surrendered: 'Rendido' };
 const ACT = { fold: 'Se retira', check: 'Pasa', call: 'Iguala', raise: 'Sube', allin: 'All-in', hit: 'Pide', stand: 'Se planta', double: 'Dobla', bet: 'Apuesta', arcana: 'Invoca' };
 export function fmtAction(a, art) {
   if (!a) return '';
@@ -123,11 +126,10 @@ export class Seat {
     this.nm = h('div', { class: 'nm' });
     this.chipsN = h('span', { class: 'n' }, '0');
     this.stChips = h('div', { class: 'st-chips' }, h('i', { class: 'chip t1' }), this.chipsN);
-    this.candles = candleRow(6);
     this.status = h('div', { class: 'status' });
     this.bubble = h('div', { class: 'bubble' });
     this.marks = h('div', { class: 'marks' });
-    this.main = h('div', { class: 'seat-main' }, this.avBox, this.nm, h('div', { class: 'st-row' }, this.stChips, this.candles), this.status, this.marks);
+    this.main = h('div', { class: 'seat-main' }, this.avBox, this.nm, h('div', { class: 'st-row' }, this.stChips), this.status, this.marks);
     el.append(this.cardsBox, this.betBox, this.main, this.bubble);
     el.addEventListener('click', () => { if (el.classList.contains('targetable')) table.pickTarget(this.id); });
     this.setAvatar(p);
@@ -162,7 +164,6 @@ export class Seat {
     }
     setStack(this.bet, o.bet ?? p.bet ?? 0);
     this.betBox.classList.toggle('on', (o.bet ?? p.bet ?? 0) > 0);
-    setCandles(this.candles, p.ether ?? 0);
     el.classList.toggle('bot', !!p.bot);
     el.classList.toggle('folded', !!o.folded);
     el.classList.toggle('allin', !!p.allIn);
@@ -287,8 +288,8 @@ export class Tirada {
     this.t = table;
     this.el = h('div', { class: 'tirada' });
     this.label = h('div', { class: 'tir-label' }, h('span', {}, 'La Tirada'));
-    this.ether = candleRow(6);
-    this.label.append(this.ether);
+    this.note = h('span', { class: 'tir-note' });
+    this.label.append(this.note);
     this.fan = h('div', { class: 'fan' });
     this.vision = h('div', { class: 'vision', hidden: true }, h('span', {}, 'Visión'), (this.visionCards = h('div', { class: 'vc' })));
     this.el.append(this.label, this.fan, this.vision);
@@ -297,7 +298,9 @@ export class Tirada {
   }
   update(you) {
     const list = you?.arcana || [];
-    setCandles(this.ether, you?.ether ?? 0);
+    const left = you?.legal?.arcanaLeft;
+    const note = !list.length || typeof left !== 'number' ? '' : left > 0 ? (left === 1 ? '1 arcano por mano' : `hasta ${left} arcanos por mano`) : 'Ya invocaste esta mano';
+    if (this.note.textContent !== note) this.note.textContent = note;
     this.el.classList.toggle('empty', !list.length);
     while (this.cards.length > list.length) this.cards.pop().el.remove();
     list.forEach((a, i) => {
@@ -306,28 +309,30 @@ export class Tirada {
       if (!c) {
         const el = h('button', { class: 'fc', type: 'button' });
         const art = h('div', { class: 'fc-art' });
-        const cost = h('div', { class: 'fc-cost' });
+        const state = h('div', { class: 'fc-state' });
         const lv = h('div', { class: 'fc-lv' });
-        const used = h('div', { class: 'fc-used' }, h('span', {}, 'Usada'));
+        const used = h('div', { class: 'fc-used' }, h('span', {}));
         const key = h('div', { class: 'fc-key' }, String(i + 1));
-        el.append(art, cost, lv, used, key);
+        el.append(art, state, lv, used, key);
         el.addEventListener('click', () => this.t.openInvoke(i));
         this.fan.append(el);
-        c = this.cards[i] = { el, art, cost, lv, used, id: null };
+        c = this.cards[i] = { el, art, state, lv, used, id: null };
       }
       if (c.id !== a.id) { c.id = a.id; c.art.innerHTML = this.t.art.arcana(a.id); }
-      const afford = (you.ether ?? 0) >= a.cost;
+      const rest = Math.max(0, a.rest | 0);
       const legalOk = this.t.arcanaAllowed(a.id);
+      const ready = !rest && legalOk;
       c.el.style.setProperty('--i', i);
       c.el.style.setProperty('--n', list.length);
-      c.el.classList.toggle('used', !!a.usedThisHand);
-      c.el.classList.toggle('poor', !afford && !a.usedThisHand);
-      c.el.classList.toggle('locked', !legalOk && afford && !a.usedThisHand);
-      c.el.classList.toggle('ready', legalOk && afford && !a.usedThisHand);
-      c.cost.textContent = a.cost;
-      c.cost.title = `Coste: ${a.cost} de éter`;
+      c.el.classList.toggle('rest', rest > 0);
+      c.el.classList.toggle('locked', !rest && !legalOk);
+      c.el.classList.toggle('ready', ready);
+      c.state.textContent = rest ? '' : 'Lista';
+      const ust = c.used.firstChild;
+      const utxt = rest ? `Descansa ${rest}` : '';
+      if (ust.textContent !== utxt) ust.textContent = utxt;
       c.lv.textContent = ['I', 'II', 'III'][clamp((a.level || 1) - 1, 0, 2)];
-      c.el.title = `${def?.name || a.id} · nivel ${a.level || 1} · ${a.cost} éter${a.usedThisHand ? ' · ya usada esta mano' : ''}`;
+      c.el.title = `${def?.name || a.id} · nivel ${a.level || 1} · ${rest ? `descansa ${restTxt(rest)}` : 'lista'}`;
       c.el.setAttribute('aria-label', c.el.title);
       c.el.disabled = false;
     });
@@ -382,25 +387,28 @@ export class InvokeModal {
     this.def = def;
     this.cardIn.innerHTML = this.t.art.arcana(a.id);
     this.title.textContent = def?.name || a.id;
-    this.sub.textContent = `Nivel ${['I', 'II', 'III'][clamp((a.level || 1) - 1, 0, 2)]} · Coste ${a.cost} de éter`;
+    const lvl = clamp((a.level || 1), 1, 3);
+    this.sub.textContent = `Nivel ${['I', 'II', 'III'][lvl - 1]} · tras usarla descansa ${restTxt(REST_BY_LEVEL[lvl - 1])}`;
     const mk = (btn, ttl, ori) => {
       btn.textContent = '';
       const tx = this.t.art.text(a.id, mode, ori, a.level || 1);
-      btn.append(h('span', { class: 'opt-t' }, ttl), h('span', { class: 'opt-x' }, tx || '—'));
+      btn.append(h('span', { class: 'opt-t' }, ttl), richInto(h('span', { class: 'opt-x' }), tx || '—'));
       if (needsTarget(def, ori, tx)) btn.append(h('span', { class: 'opt-tg' }, 'Elige objetivo: asiento' + (mode === 'blackjack' ? ' o banca' : '')));
     };
     mk(this.optU, 'Derecho', 'upright');
     mk(this.optR, 'Invertido', 'reversed');
     const you = this.t.view.you;
-    this.canPay = (you.ether ?? 0) >= a.cost && !a.usedThisHand;
+    const rest = Math.max(0, a.rest | 0);
+    this.canPay = !rest; // «puede pagar» = no está descansando
     this.okU = this.canPay && this.t.orientOk(a.id, 'upright');
     this.okR = this.canPay && this.t.orientOk(a.id, 'reversed');
     this.optU.classList.toggle('off', !this.okU);
     this.optR.classList.toggle('off', !this.okR);
     this.canUse = this.okU || this.okR;
     const myTurn = this.t.view.turn === you.id;
-    this.hint.textContent = a.usedThisHand ? 'Ya la invocaste esta mano.'
-      : !this.canPay ? `Te falta éter (necesitas ${a.cost}, tienes ${you.ether ?? 0}).`
+    const left = you.legal?.arcanaLeft;
+    this.hint.textContent = rest ? `Descansa ${restTxt(rest)} más.`
+      : left === 0 ? 'Ya has invocado un arcano esta mano.'
       : !this.canUse ? (myTurn ? 'Ahora mismo este arcano no tiene efecto posible.' : 'Solo puedes invocar en tu turno.') : '';
     this.pick(this.okU || !this.okR ? 'upright' : 'reversed');
     this.back.hidden = false;
@@ -533,12 +541,17 @@ export class SidePanel {
     for (const l of lines.slice(start)) this.pushLine(l, old.length > 0 || !this.t.firstRender);
     this.lines = lines;
     while (this.logEl.children.length > 120) this.logEl.firstChild.remove();
-    this.logEl.scrollTop = this.logEl.scrollHeight;
+    this.stick();
+  }
+  /** Baja la crónica al final UNA vez por fotograma (leer scrollHeight tras cada línea forzaba un layout por línea). */
+  stick() {
+    if (this._stick) return;
+    this._stick = requestAnimationFrame(() => { this._stick = 0; this.logEl.scrollTop = this.logEl.scrollHeight; });
   }
   pushLine(text, fresh = true) {
-    const cls = /arcano|invoca|presagio|éter|invert|derecho/i.test(text) ? 'arc' : /gana|ganas|bote|blackjack/i.test(text) ? 'win' : /pierde|quema|pasa de|retira/i.test(text) ? 'lose' : '';
+    const cls = /arcano|invoca|presagio|invert|derecho/i.test(text) ? 'arc' : /gana|ganas|bote|blackjack/i.test(text) ? 'win' : /pierde|quema|pasa de|retira/i.test(text) ? 'lose' : '';
     this.logEl.append(h('div', { class: 'ln ' + cls + (fresh ? ' fresh' : '') }, text));
-    this.logEl.scrollTop = this.logEl.scrollHeight;
+    this.stick();
   }
   addChat(m) {
     const t = new Date(m.at || Date.now());

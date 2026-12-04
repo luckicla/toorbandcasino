@@ -19,6 +19,8 @@ const rgb = (c) => `rgb(${c.map((x) => Math.round(x * 255)).join(',')})`;
 
 function readPrefs() {
   const p = { mode: 'auto', scale: 0.5, pixel: 1, crt: 1, fps: 60, adaptive: true, maxPixels: 640000, minScale: 0.3 };
+  // Móvil / pantalla táctil: menos píxeles y 30 fps (el remolino es difuso, no se nota) → la mitad de trabajo de GPU y batería.
+  try { if (window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 700) Object.assign(p, { scale: 0.35, fps: 30, maxPixels: 360000, minScale: 0.25 }); } catch { /* sin matchMedia */ }
   try { const m = localStorage.getItem('tbc.bg'); if (m === 'gl' || m === 'css' || m === 'off') p.mode = m; } catch { /* sin storage */ }
   Object.assign(p, window.__TBC_BG || {});
   return p;
@@ -41,6 +43,7 @@ function createBg() {
   let raf = 0, last = 0, lastDraw = 0, interval = 1000 / cfg.fps, paused = false, born = 0, tableTimer = 0;
   let scale = cfg.scale, slow = 0, frames = 0, cooldown = 40, fpsEma = 60, drawMs = 0;
   let lost = 0, ready = false;
+  let low = false;     // con un modal / apertura encima el fondo apenas se ve: menos resolución y 30 fps (se restaura al cerrar)
 
   /* ───────── escenas ───────── */
   function applyScene(spec, { snap = false, duration } = {}) {
@@ -111,8 +114,10 @@ function createBg() {
     raf = requestAnimationFrame(step);
     if (paused) return;
     const el = now - lastDraw;
-    // con un modal abierto (backdrop-filter sobre el canvas) basta con 30 fps
-    const iv = document.body.classList.contains('modal-open') ? Math.max(interval, 33) : interval;
+    // con un modal u overlay encima (backdrop-filter sobre el canvas, apertura de sobres…) basta con 30 fps y menos resolución
+    const wantLow = document.body.classList.contains('modal-open') || holds.length > 0;
+    if (wantLow !== low) { low = wantLow; resize(); }
+    const iv = low ? Math.max(interval, 33) : interval;
     if (el < iv - 2) return;
     const dt = clamp((now - (last || now)) / 1000, 0, 0.1);
     last = now; lastDraw = now;
@@ -137,7 +142,7 @@ function createBg() {
   function resize() {
     if (!renderer || !canvas) return;
     const w = window.innerWidth || 1, h = window.innerHeight || 1;
-    let s = scale;
+    let s = low ? Math.max(0.25, scale * 0.75) : scale;
     const px = w * h * s * s;
     if (px > cfg.maxPixels) s *= Math.sqrt(cfg.maxPixels / px);
     renderer.resize(w * s, h * s);

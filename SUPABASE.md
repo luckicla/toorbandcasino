@@ -31,7 +31,7 @@ get_collection()                      -> {cards, items, loadout}
 upgrade_card(p_id) / craft_card(p_id) -> {card, items}
 set_loadout(p_ids text[])             -> {loadout}
 list_rooms()                          -> {rooms}  (públicas, abiertas, actualizadas hace < 2 min)
-create_room(p_name,p_mode,p_private,p_max,p_stakes,p_bots) -> {room}  (host = creador, code solo al creador, máx 3 abiertas)
+create_room(p_name,p_mode,p_private,p_max,p_stakes,p_bots,p_reveal?,p_deck?,p_deck_exotic?,p_omen?) -> {room}  (p_deck/p_deck_exotic: baraja de la sala, debe poseerla, null = la equipada del creador, se guarda en `rooms.deck`/`deck_exotic` y sale en `RoomSummary.deck:{id,exotic}`; p_omen: Presagio opcional, false por defecto; host = creador, code solo al creador, máx 3 abiertas)
 room_by_code(p_code)                  -> {room}
 room_join(p_room uuid)                -> {room, chips}  (buy-in flexible: min(100×base, saldo), mínimo 20×base; idempotente)
 room_sync(p_room, p_seats jsonb, p_results jsonb) -> ok  (SOLO host: [{user_id,chips}] y [{user_id,won,pot}] → stats/xp; chips por usuario ≤ 20× su buy-in)

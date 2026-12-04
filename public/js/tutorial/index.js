@@ -51,7 +51,7 @@ function ensureTableCss() {
 async function openTable(D, mode) {
   const [kit, bj, hd, engine] = await Promise.all([
     import('../table/kit.js'), import('../table/blackjack.js'), import('../table/holdem.js'),
-    import(`../../../shared/engine/${mode === 'holdem' ? 'holdem' : 'blackjack'}.js`),
+    import(`../../shared/engine/${mode === 'holdem' ? 'holdem' : 'blackjack'}.js`),
   ]);
   await ensureTableCss();
   const art = await kit.loadArt();

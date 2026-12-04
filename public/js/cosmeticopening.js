@@ -115,7 +115,7 @@ function scene(pack, items, onEquip, resolve) {
       for (let s = 0; s < 4; s++) { const aa = a + (Math.random() - 0.5) * 0.7; x += Math.cos(aa) * len / 4; y += Math.sin(aa) * len / 4 * 1.4; d += `L${x.toFixed(1)},${y.toFixed(1)}`; }
       lines.push(d);
     }
-    cracks.innerHTML = lines.map((d) => `<path d="${d}" fill="none" stroke="#fff" stroke-width=".9" stroke-linecap="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1" style="filter:drop-shadow(0 0 2px #cdb8ff)"/>`).join('');
+    cracks.innerHTML = lines.map((d) => `<path d="${d}" fill="none" stroke="#fff" stroke-width=".9" stroke-linecap="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/>`).join('');
     cracks.querySelectorAll('path').forEach((p, k) => A(p, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 420, delay: k * 40, easing: 'ease-out' }));
   }
 
@@ -221,7 +221,7 @@ function scene(pack, items, onEquip, resolve) {
     // se agrieta, tiembla y estalla
     crack();
     shake(packEl, 3, 520); await wait(380);
-    shake(packEl, 7, 600); A(packEl, [{ filter: 'brightness(1)' }, { filter: 'brightness(2.2) saturate(.4)' }], { duration: 640, easing: 'ease-in' }); await wait(560);
+    shake(packEl, 7, 600); A(glow, [{ opacity: 0.55 }, { opacity: 1 }], { duration: 640, easing: 'ease-in', fill: 'forwards' }); await wait(560);
     const [cx, cy] = centerOf(packEl);
     shatter(); flashOn(0.95, 900); ring(cx, cy, '#d9c9ff', 520, 1000);
     packWrap.style.visibility = 'hidden';

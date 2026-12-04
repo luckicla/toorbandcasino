@@ -25,16 +25,21 @@ function ensureSheet(re, href) {
 // table.css primero y mobile-table.css después (mismo peso de selector: gana el último)
 const ensureCss = () => ensureSheet(/\/css\/table\.css(\?|$)/, CSS_HREF).then(() => ensureSheet(/\/css\/mobile-table\.css(\?|$)/, MOB_HREF));
 
-/** Baraja equipada del jugador: opts.deck, el usuario del store. Nunca rompe la mesa. */
+/**
+ * Baraja de la mesa: la de la SALA (opts.deck: online la dicta la sala y todos ven lo mismo; en práctica, la elegida) o, si no
+ * llega, la equipada del usuario. Devuelve { deck:{id,exotic}, painters|null }; nunca rompe la mesa.
+ */
 async function deckPainters(opts) {
   try {
     let deck = opts.deck;
     if (!deck) { try { deck = (await import('../store.js')).store.user?.equippedDeck; } catch { /* dev.html sin store */ } }
-    if (!deck || (typeof deck === 'object' && !deck.id)) return null;
+    if (!deck || (typeof deck === 'object' && !deck.id)) return { deck: null, painters: null };
     const m = await import('../decks.js');
     await m.loadDecks();
-    return m.tablePainters(deck);
-  } catch (e) { console.warn('[mesa] baraja no disponible, uso la clásica', e); return null; }
+    const d = m.normDeck(deck);
+    try { await (await import('../roomdeck.js')).loadRoomDeckArt(); } catch { /* sin miniaturas */ }
+    return { deck: d, painters: m.tablePainters(d) };
+  } catch (e) { console.warn('[mesa] baraja no disponible, uso la clásica', e); return { deck: null, painters: null }; }
 }
 
 async function pickExport(path, names) {
@@ -44,6 +49,12 @@ async function pickExport(path, names) {
 }
 
 export function mountTable(el, opts = {}) {
+  // Ruleta («La Rueda del Destino»): mesa propia en public/js/roulette/ (misma interfaz de mensajes y mismo ciclo de vida).
+  if (opts.mode === 'roulette') {
+    let inner = null, dead = false;
+    import('../roulette/index.js').then((m) => { if (!dead) inner = m.mountRoulette(el, opts); }).catch((e) => { console.error(e); if (!dead) el.textContent = 'La ruleta no se ha podido cargar.'; });
+    return { destroy() { dead = true; inner?.destroy(); } };
+  }
   const mode = opts.mode === 'holdem' ? 'holdem' : 'blackjack';
   const online = !!opts.online;
   music.setScene(mode);
@@ -73,11 +84,11 @@ export function mountTable(el, opts = {}) {
     const [art0] = await Promise.all([loadArt(), ensureCss()]);
     if (destroyed) return;
     // La baraja equipada sale del usuario ya cargado (/api/me al arrancar la SPA, actualizado al equipar), online y offline.
-    const deckP = await deckPainters(opts);
+    const { deck, painters: deckP } = await deckPainters(opts);
     if (destroyed) return;
     const art = deckP ? { ...art0, pcard: deckP.card, pback: deckP.back } : art0;
     const ctx = {
-      art, online, exit,
+      art, online, exit, deck, // deck = {id, exotic} de la sala: cabecera de la mesa y sonidos de repartir/voltear/barajar
       label: online ? 'En línea' : 'Práctica',
       send: () => ({ error: 'Sin conexión.' }),
       chat: online ? (t) => chatFn?.(t) : null,
@@ -130,6 +141,7 @@ export function mountTable(el, opts = {}) {
       mode, engine, collection,
       knownArcana: ctx.art.ARCANA.map((a) => a.id),
       reveal: opts.reveal,
+      omen: opts.omen === true,
       youName: user?.displayName || user?.username || 'Tú',
       youAvatar: user?.avatarUrl || null,
       onView: (v) => renderer.render(v),

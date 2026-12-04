@@ -1,6 +1,6 @@
 // Puente con el arte (shared/art/*) y los datos (shared/arcana.js).
 // Se cargan dinámicamente: si algo falta o falla, hay un sustituto sobrio para que la SPA nunca se rompa.
-import { memoArt } from '../shared/art/cache.js';
+import { memoArt, svgImageUrl, splitSvgText, overlaySvg } from '../shared/art/cache.js';
 
 const mods = {};
 export let ARCANA = [];
@@ -18,7 +18,7 @@ const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X',
 
 function buildFallbackData() {
   ARCANA = FALLBACK.map(([id, name, rarity], num) => ({
-    id, num, roman: ROMAN[num], name, rarity, cost: [1, 1, 1].map((_, i) => ({ comun: 1, raro: 2, epico: 3, mitico: 4 }[rarity] - (i > 0 ? 1 : 0))).map((c) => Math.max(1, c)),
+    id, num, roman: ROMAN[num], name, rarity,
     upright: { bj: 'Efecto derecho en Blackjack.', holdem: "Efecto derecho en Hold'em." },
     reversed: { bj: 'Efecto invertido en Blackjack.', holdem: "Efecto invertido en Hold'em." },
     omen: { text: 'Efecto global como Presagio.' }, flavor: '',
@@ -53,7 +53,7 @@ export async function loadArt() {
 
 export const RARITY_ORDER = ['comun', 'raro', 'epico', 'mitico'];
 export const rarityLabel = (r) => RARITY[r]?.label || r;
-export const arcanaOf = (id) => BY_ID[id] || { id, name: id, roman: '?', rarity: 'comun', cost: [1, 1, 1], upright: {}, reversed: {}, omen: {}, flavor: '' };
+export const arcanaOf = (id) => BY_ID[id] || { id, name: id, roman: '?', rarity: 'comun', upright: {}, reversed: {}, omen: {}, flavor: '' };
 
 function safe(name, fallback) {
   return (...args) => {
@@ -71,6 +71,51 @@ export const arcanaSVG = safe('arcanaSVG', (id) => {
   <text x="150" y="450" text-anchor="middle" font-family="Cinzel,Georgia,serif" font-size="22" fill="#d9c79a">${esc(a.name)}</text></svg>`;
 });
 export const arcanaArt = safe('arcanaArt', (id) => arcanaSVG(id));
+
+/**
+ * SVG con texto -> `div.arc-img` con un <img> (todo el dibujo SIN <text>) y encima un SVG minúsculo SOLO con los <text>
+ * (shared/art/cache.js · splitSvgText). Mismo resultado visual (el texto se sigue pintando en línea con Cinzel, que un <img> no ve)
+ * con 2–3 nodos en vez de cientos o miles, y el navegador rasteriza la imagen una vez. Devuelve null si no procede
+ * (animaciones propias en <style>, texto dentro de grupos con clip/filtro, sin <svg>…): el llamador cae a SVG en línea.
+ */
+function splitImg(raw, label) {
+  const sp = typeof raw === 'string' ? splitSvgText(raw) : null;
+  if (!sp) return null;
+  const src = svgImageUrl(sp.body, { allowText: true });
+  if (!src) return null;
+  const wrap = document.createElement('div');
+  wrap.className = 'arc-img';
+  const img = document.createElement('img');
+  img.src = src; img.alt = ''; img.decoding = 'async'; img.draggable = false;
+  wrap.append(img);
+  if (sp.texts.length) wrap.insertAdjacentHTML('beforeend', overlaySvg(sp, `role="img" aria-label="${String(label || '').replace(/"/g, '&quot;')}"`));
+  wrap._src = src;
+  return wrap;
+}
+const inlineWrap = (svg) => { const w = document.createElement('div'); w.className = 'arc-img inline'; w.innerHTML = svg; return w; };
+
+/** Arcano completo como imagen + texto en línea (ver splitImg). Los arcanos con foil (animado) y el fallback van en línea. Devuelve el elemento. */
+export function arcanaImg(id, opts = {}) {
+  const m = mods.arcanaSVG;
+  let w = null;
+  try { w = m?.raw ? splitImg(m.raw(id, opts), arcanaOf(id).name) : null; } catch { w = null; }
+  return w || inlineWrap(arcanaSVG(id, opts));
+}
+
+/**
+ * Sobre: el dibujo como imagen + el texto en línea (ver splitImg; el texto conserva su grupo con recorte), y la silueta para la
+ * máscara que usan sus capas 3D, el brillo y el holo (5 usos por sobre) como `blob:` compartida con la imagen en vez de un
+ * `data:` de 55–135 KB repetido en cada estilo. Devuelve { el, mask }.
+ */
+export function packImg(packId) {
+  let w = null;
+  try { w = mods.packSVG?.raw ? splitImg(mods.packSVG.raw(packId), arcanaOf(packId).name) : null; } catch { w = null; }
+  if (w) return { el: w, mask: `url("${w._src}")` };
+  const svg = packSVG(packId);
+  let mask = '';
+  try { const raw = mods.packSVG?.raw?.(packId); const u = raw && svgImageUrl(raw, { allowText: true }); if (u) mask = `url("${u}")`; } catch { /* data: */ }
+  return { el: inlineWrap(svg), mask: mask || svgMask(svg) };
+}
 
 export const logoSVG = safe('logoSVG', () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360"><g fill="none" stroke="#b8913f" stroke-width="3"><circle cx="300" cy="150" r="110"/><path d="M170 150q130-120 260 0q-130 120-260 0z"/><circle cx="300" cy="150" r="38" fill="#8e1b24"/></g>
   <text x="300" y="300" text-anchor="middle" font-family="Cinzel,Georgia,serif" font-size="54" font-weight="700" fill="#d9c79a" letter-spacing="8">TOORBAND</text><text x="300" y="340" text-anchor="middle" font-family="Cinzel,Georgia,serif" font-size="26" fill="#b8913f" letter-spacing="22">CASINO</text></svg>`);

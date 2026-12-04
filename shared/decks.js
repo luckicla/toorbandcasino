@@ -22,7 +22,7 @@ export const DECKS = [
   { id: 'vitral', name: 'Vitral del Réquiem', desc: 'Cristales de colores entre plomos negros, como un rosetón de catedral.', price: 1500, theme: 'gótico', exoticName: 'Vitral Solar' },
   { id: 'muertos', name: 'Catrina de Cempasúchil', desc: 'Calaveras floridas, papel picado y la fiesta de los que ya se fueron.', price: 1600, theme: 'día de muertos', exoticName: 'Noche de Ánimas' },
   { id: 'nouveau', name: 'Lirio Nouveau', desc: 'Líneas de látigo, lirios y damas de cabellos infinitos, a lo modernista.', price: 1700, theme: 'art nouveau', exoticName: 'Pavo Real Iridiscente' },
-  { id: 'steampunk', name: 'Autómata de Latón', desc: 'Engranajes, remaches y aviadores con gafas de cobre.', price: 1900, theme: 'steampunk', exoticName: 'Autómata de Éter' },
+  { id: 'steampunk', name: 'Autómata de Latón', desc: 'Engranajes, remaches y aviadores con gafas de cobre.', price: 1900, theme: 'steampunk', exoticName: 'Autómata de Vapor' },
   { id: 'hielo', name: 'Cristal de Escarcha', desc: 'Facetas de hielo, copos fractales y reyes de nieve eterna.', price: 2000, theme: 'hielo', exoticName: 'Cristal Eterno' },
   { id: 'egipcia', name: 'Sarcófago de Lapislázuli', desc: 'Oro, turquesa y jeroglíficos del reino de las dos tierras.', price: 2200, theme: 'egipcio', exoticName: 'Tumba de Oro Vivo' },
   { id: 'carmesi', name: 'Espinas Carmesí', desc: 'Rosas con espinas, sangre sobre negro y reyes que nunca duermen.', price: 2400, theme: 'gótico carmesí', exoticName: 'Obsidiana y Brasas' },

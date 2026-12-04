@@ -191,10 +191,31 @@ const ROUTES = [
   R('POST', /^api\/rooms$/, (_m, b = {}) => rpc('create_room', {
     p_name: b.name ?? '', p_mode: b.mode, p_private: !!b.private, p_max: b.maxPlayers, p_stakes: b.stakes, p_bots: b.bots === true,
     ...(b.reveal ? { p_reveal: b.reveal } : {}), // solo si se elige: así un esquema sin actualizar sigue aceptando la llamada
+    ...(b.deck?.id ? { p_deck: b.deck.id, p_deck_exotic: b.deck.exotic === true } : {}), // baraja de la sala (si no, la equipada del creador)
+    ...(b.omen === true ? { p_omen: true } : {}), // Presagio opcional (apagado por defecto)
   })),
   R('GET', /^api\/rooms\/code\/([^/]+)$/, async (m) => {
     try { return await rpc('room_by_code', { p_code: dec(m[1]).toUpperCase() }); } catch (e) { const x = toApiError(e); if (x.status === 400) x.status = 404; throw x; }
   }),
+  // Tragaperras «El Oráculo» (agente F): la base de datos sortea, cobra y paga (RPC security definer con CSPRNG).
+  R('GET', /^api\/slots$/, () => rpc('slots_state')),
+  R('POST', /^api\/slots\/spin$/, async (_m, b = {}) => {
+    try { return await rpc('slots_spin', { p_machine: b.machine ?? 'oraculo', p_per_line: b.perLine, p_lines: b.lines, p_nonce: b.nonce }); }
+    catch (e) {
+      const x = toApiError(e);
+      if (/Despacio/.test(x.message)) x.status = 429; else if (/l[ií]mite de hoy/.test(x.message)) x.status = 403; else if (/suficientes/.test(x.message)) x.status = 402;
+      else if (/Tirada del Destino sin abrir/.test(x.message)) { x.status = 409; x.data = { pendingBonus: (await rpc('slots_state').catch(() => null))?.pendingBonus || null }; }
+      throw x;
+    }
+  }),
+  R('POST', /^api\/slots\/bonus\/pick$/, (_m, b = {}) => rpc('slots_bonus_pick', { p_bonus: b.bonusId, p_index: Number(b.index) })),
+  R('GET', /^api\/slots\/history$/, (_m, _b, q) => rpc('slots_history', { p_limit: Number(q.get('limit')) || 50 })),
+  R('GET', /^api\/slots\/stats$/, () => rpc('slots_stats')),
+  R('GET', /^api\/slots\/jackpot$/, () => rpc('jackpot_state', { p_pool: 'global' })),
+  R('POST', /^api\/slots\/mission\/claim$/, (_m, b = {}) => rpc('slots_claim_mission', { p_id: String(b.id || '') })),
+  R('GET', /^api\/bestiary$/, () => rpc('get_bestiary')),
+  R('GET', /^api\/play-limits$/, () => rpc('get_play_limits')),
+  R('PUT', /^api\/play-limits$/, (_m, b = {}) => rpc('set_play_limits', { p_daily_wager: b.dailyWager ?? null, p_break_minutes: b.breakMinutes ?? null })),
 ];
 
 /** Equivalente a api(method, path, body) de api.js. `path` es lógico: 'api/me', 'api/users?q=x'… */

@@ -1,7 +1,8 @@
 // Tienda: sobres en 2.5D (CSS 3D) y apertura épica.
 import { A } from '../api.js';
 import { store } from '../store.js';
-import { packSVG, svgMask } from '../assets.js';
+import { packImg } from '../assets.js';
+import { whenVisible } from '../lazy.js';
 import { playOpening, forceCloseOpening } from '../opening.js';
 import { h, fromHTML, tilt, gyroTilt, toast, toastError, loading, errorState, fmt, obolos } from '../ui.js';
 import { icon, coin } from '../icons.js';
@@ -53,12 +54,17 @@ export async function mount(root, { query = {} } = {}) {
     const grid = h('div.packs');
     const tiltTargets = [];
     packs.forEach((p, i) => {
-      const svg = packSVG(p.id);
-      const mask = svgMask(svg);
-      const face = h('div.pack3d-face', fromHTML(svg, 'pack3d-art'), h('div.pack3d-holo'), h('div.pack3d-glare'));
+      const artBox = h('div.pack3d-art');   // el arte (≈1.000 nodos) se construye al acercarse a la pantalla: con otra pestaña activa no se construye
+      const face = h('div.pack3d-face', artBox, h('div.pack3d-holo'), h('div.pack3d-glare'));
       const layers = [3, 2, 1].map((k) => h('div.pack3d-layer', { style: { transform: `translateZ(${-k * 4}px)`, filter: `brightness(${1 - k * .18})` } }));
-      const pack3d = h('div.pack3d', { style: { '--pack-mask': mask, '--fd': -i * 1.1 + 's' }, role: 'img', 'aria-label': p.name },
+      const pack3d = h('div.pack3d.pack-pending', { style: { '--fd': -i * 1.1 + 's' }, role: 'img', 'aria-label': p.name },
         h('div.pack3d-float', h('div.pack3d-tilt', ...layers, face)), h('div.pack3d-shadow'));
+      cleanups.push(whenVisible(pack3d, () => {
+        const art = packImg(p.id);   // dibujo + silueta (blob compartida) para la máscara de las capas 3D, el brillo y el holo
+        artBox.append(art.el);
+        pack3d.style.setProperty('--pack-mask', art.mask);
+        pack3d.classList.remove('pack-pending');
+      }));
       cleanups.push(tilt(pack3d, { max: 18 }));
       tiltTargets.push(pack3d);
       pack3d.addEventListener('click', () => (isMob() ? packSheet(card) : buy(p)));   // en móvil el toque abre el detalle (no compra a ciegas)
@@ -128,7 +134,7 @@ export async function mount(root, { query = {} } = {}) {
   }
 
   function deckCard(d, i) {
-    const fan = deckBox3D(d.id, { index: i });
+    const fan = deckBox3D(d.id, { index: i, lazy: true });   // lazy: el arte de la caja se construye al acercarse a la pantalla
     cleanups.push(fan.dispose);
     deckBoxes.push(fan.el);
     fan.el.addEventListener('click', () => view(d));

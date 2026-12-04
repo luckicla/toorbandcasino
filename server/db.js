@@ -113,6 +113,93 @@ const MIGRATIONS = [
     PRIMARY KEY (user_id, cosmetic_id)
   );
   `,
+  // v4: tragaperras «El Oráculo» (docs/diseno-tragaperras-ruleta.md §9.2) y límites de juego
+  `
+  CREATE TABLE IF NOT EXISTS slot_spins (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    machine TEXT NOT NULL DEFAULT 'oraculo',
+    per_line INTEGER NOT NULL,
+    lines INTEGER NOT NULL,
+    bet INTEGER NOT NULL,
+    stops TEXT NOT NULL,
+    line_win INTEGER NOT NULL DEFAULT 0,
+    bonus_win INTEGER NOT NULL DEFAULT 0,
+    jackpot_win INTEGER NOT NULL DEFAULT 0,
+    total_win INTEGER NOT NULL DEFAULT 0,
+    bonus_id TEXT,
+    nonce TEXT NOT NULL,
+    result TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (user_id, nonce)
+  );
+  CREATE INDEX IF NOT EXISTS idx_slot_spins_user ON slot_spins(user_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS slot_bonus (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    spin_id TEXT NOT NULL,
+    cards TEXT NOT NULL,
+    picks INTEGER NOT NULL,
+    picked TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
+    payout INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    resolved_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_slot_bonus_user ON slot_bonus(user_id, status);
+  CREATE TABLE IF NOT EXISTS slot_jackpot (
+    pool_id TEXT PRIMARY KEY,
+    amount_milli INTEGER NOT NULL,
+    seed INTEGER NOT NULL DEFAULT 1000,
+    hits INTEGER NOT NULL DEFAULT 0,
+    last_user INTEGER,
+    last_amount INTEGER,
+    last_at INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS slot_jackpot_wins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pool_id TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL,
+    bet INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS user_slot_stats (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    spins INTEGER NOT NULL DEFAULT 0,
+    wagered INTEGER NOT NULL DEFAULT 0,
+    returned INTEGER NOT NULL DEFAULT 0,
+    bonuses INTEGER NOT NULL DEFAULT 0,
+    best_mult REAL NOT NULL DEFAULT 0,
+    best_win INTEGER NOT NULL DEFAULT 0,
+    biggest_line TEXT
+  );
+  CREATE TABLE IF NOT EXISTS slot_seen (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    first_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, key)
+  );
+  CREATE TABLE IF NOT EXISTS slot_daily (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    spins INTEGER NOT NULL DEFAULT 0,
+    steps TEXT NOT NULL DEFAULT '[]',
+    bonuses INTEGER NOT NULL DEFAULT 0,
+    xp INTEGER NOT NULL DEFAULT 0,
+    wagered INTEGER NOT NULL DEFAULT 0,
+    claimed TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (user_id, day)
+  );
+  CREATE TABLE IF NOT EXISTS user_limits (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    daily_wager INTEGER,
+    break_minutes INTEGER NOT NULL DEFAULT 45,
+    pending_daily_wager INTEGER,
+    effective_at INTEGER
+  );
+  INSERT OR IGNORE INTO slot_jackpot (pool_id, amount_milli, seed) VALUES ('global', 1000000, 1000);
+  `,
 ];
 
 /** Añade una columna solo si no existe (migración idempotente). */

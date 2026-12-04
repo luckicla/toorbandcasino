@@ -550,7 +550,7 @@ body.is-dragging .slot { border-color: var(--gold-hi); animation: slot-call 1.2s
 @keyframes slot-call { 50% { box-shadow: 0 0 16px rgba(232, 197, 109, .35); } }
 .slot.over { background: rgba(232, 197, 109, .14); border-color: var(--gold-hi); transform: scale(1.02); }
 .slot-card { width: 48px; flex: none; aspect-ratio: 3 / 5; filter: drop-shadow(0 3px 5px #000); } .slot-art, .slot-art svg { width: 100%; height: 100%; }
-.slot-info { display: grid; gap: .15rem; min-width: 0; } .slot-info b { font-family: var(--font-title); font-size: .85rem; letter-spacing: .06em; font-weight: 600; line-height: 1.15; } .slot-info small { color: var(--text-dim); } .ether { color: #9ad0ff; }
+.slot-info { display: grid; gap: .15rem; min-width: 0; } .slot-info b { font-family: var(--font-title); font-size: .85rem; letter-spacing: .06em; font-weight: 600; line-height: 1.15; } .slot-info small { color: var(--text-dim); } .rest-n { color: var(--gold-hi); }
 .slot-x { position: absolute; top: 2px; right: 2px; width: 30px; height: 30px; }
 .slot-empty { display: grid; place-items: center; width: 100%; gap: .2rem; color: var(--gold-lo); }
 
@@ -571,9 +571,9 @@ body.is-dragging .slot { border-color: var(--gold-hi); animation: slot-call 1.2s
 .detail-info { display: grid; gap: 1rem; align-content: start; min-width: 0; }
 .detail-head h2 { margin: .15rem 0 .5rem; font-size: clamp(1.4rem, 3.4vw, 2rem); letter-spacing: .12em; text-transform: uppercase; color: var(--gold-hi); }
 .flavor { margin: 0; font-style: italic; color: var(--text-dim); border-left: 2px solid var(--crimson); padding-left: .9rem; }
-.costs { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
-.cost { text-align: center; padding: .45rem; border: 1px solid var(--gold-deep); background: rgba(0, 0, 0, .3); } .cost small { display: block; color: var(--text-faint); font-family: var(--font-title); letter-spacing: .1em; font-size: .64rem; text-transform: uppercase; } .cost b { color: #9ad0ff; font-family: var(--font-title); font-weight: 600; }
-.cost.cur { border-color: var(--gold-hi); background: rgba(232, 197, 109, .1); box-shadow: 0 0 12px rgba(232, 197, 109, .2); }
+.rests { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.rest-lv { text-align: center; padding: .45rem; border: 1px solid var(--gold-deep); background: rgba(0, 0, 0, .3); } .rest-lv small { display: block; color: var(--text-faint); font-family: var(--font-title); letter-spacing: .1em; font-size: .64rem; text-transform: uppercase; } .rest-lv b { color: var(--gold-hi); font-family: var(--font-title); font-weight: 600; }
+.rest-lv.cur { border-color: var(--gold-hi); background: rgba(232, 197, 109, .1); box-shadow: 0 0 12px rgba(232, 197, 109, .2); }
 .fx-box { padding: .9rem 1rem; border: 1px solid var(--gold-deep); background: rgba(0, 0, 0, .35); min-height: 6.4rem; transition: .3s; }
 .fx-box.upright { border-color: #4f7d4b; background: linear-gradient(180deg, rgba(60, 120, 55, .12), rgba(0, 0, 0, .35)); } .fx-box.reversed { border-color: var(--crimson); background: linear-gradient(180deg, rgba(142, 27, 36, .2), rgba(0, 0, 0, .35)); }
 .fx-head { display: flex; align-items: center; gap: .5rem; font-family: var(--font-title); letter-spacing: .12em; font-size: .72rem; text-transform: uppercase; margin-bottom: .4rem; } .fx-box.upright .fx-head { color: #9ad898; } .fx-box.reversed .fx-head { color: #ff9ba2; }

@@ -35,7 +35,7 @@ export async function run(env) {
   await D.say({ text: 'Acércate, viajero. Soy El Cartomante, guardián de esta mesa.', next: 'Acercarme', noArrow: true });
   await D.say({ text: 'Aquí se apuesta con Óbolos: monedas ficticias, jamás dinero real.', target: () => $('.home-player .player-bal') || $('.player-bal'), next: 'Entendido' });
 
-  /* ② Blackjack: Presagio, velas de Éter y un arcano DERECHO */
+  /* ② Blackjack: Presagio opcional y un arcano DERECHO */
   D.chapter(1);
   D.idle('Barajando el Mazo del Destino…');
   const tb = await env.openTable('blackjack');
@@ -43,7 +43,7 @@ export async function run(env) {
   G.allow = () => false;
   G.deal(0);
   await sleep(1300);
-  await D.say({ text: 'Cada mano, el destino revela un Presagio. Hoy, La Estrella: ¡una vela más para todos!', target: () => [t.omen.el, t.tirada.label], next: 'Siguiente' });
+  await D.say({ text: 'Esta mesa tiene Presagios: cada mano revela una regla para todos. Hoy, La Estrella: ¡todos los arcanos están listos!', target: () => [t.omen.el, t.tirada.label], next: 'Siguiente' });
 
   G.allow = (a) => a.type === 'bet';
   await D.say({ text: 'Haz tu apuesta con fichas de juguete.', target: () => t.btnBet, hint: 'Pulsa «Apostar»', until: () => G.until((v) => v.phase === 'playing') });
@@ -55,7 +55,7 @@ export async function run(env) {
     index: 0, id: 'hermit', ori: 'upright',
     open: 'Sumas 16 y una figura te pasaría de 21. Pide ayuda a un Arcano.',
     pick: 'Derecho te favorece a ti; invertido maldice a tus rivales. Elige Derecho.',
-    go: 'El Ermitaño alza su linterna: descartará la carta que te pasaría. Cuesta 1 vela.',
+    go: 'El Ermitaño alza su linterna: descartará la carta que te pasaría. Luego descansará 3 manos.',
   });
   D.idle();
   await sleep(2400);
@@ -77,7 +77,7 @@ export async function run(env) {
     index: 1, id: 'magician', ori: 'reversed',
     open: 'Veo el mazo: su próximo naipe es un 5, y le daría 21. ¡Invoca al Mago!',
     pick: 'Invertido maldice a la banca. Elige Invertido.',
-    go: 'Gastas todo tu Éter, y la banca tomará la peor de dos cartas.',
+    go: 'Un arcano por mano: la banca tomará la peor de dos cartas.',
   });
   D.idle();
   await sleep(2600);
@@ -106,7 +106,7 @@ export async function run(env) {
     index: 2, id: 'empress', ori: 'reversed',
     open: 'El flop te sonríe. Invoca a La Emperatriz.',
     pick: 'Invertida, un rival paga una ofrenda al bote.',
-    go: 'Cuesta 2 velas. Tras invocarla, elige a tu víctima.',
+    go: 'Tras invocarla, elige a tu víctima.',
   });
   await D.say({ text: '¿A quién maldices? Toca a un rival.', target: seatsTargetable(H), hint: 'Toca un rival resaltado', until: () => hb.G.until(used('empress')) });
   hb.G.allow = () => false;

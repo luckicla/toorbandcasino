@@ -188,7 +188,7 @@ async function die(b) {
   if (b.socket._halt) b.socket._halt(); else b.socket.disconnect();
 }
 
-const FAST = { turnMs: 400, betweenHandsMs: 40, botDelay: [1, 3], startDelayMs: 10, graceMs: 150 };
+const FAST = { lobbyMs: 0, turnMs: 400, betweenHandsMs: 40, botDelay: [1, 3], startDelayMs: 10, graceMs: 150 };
 const GFAST = { joinRetryMs: 40, joinTimeoutMs: 1500, leaveWaitMs: 400, heartbeatMs: 60, hostReturnMs: 1200, presenceSettleMs: 100 };
 
 async function seat(mode, { guestAutoplay = true, hostAutoplay = true } = {}) {

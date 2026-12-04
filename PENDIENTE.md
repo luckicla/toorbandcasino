@@ -2,9 +2,9 @@
 
 Orden recomendado:
 
-1. **Simplificación de arcanos** (rama `wip2-2026-12-04`): sin Éter; 1 arcano por mano y la carta descansa N manos (I:3, II:2, III:1); un efecto por carta, derecho = te beneficia, invertido = contraparte mala contra rival/banca; Presagio opcional al crear sala (apagado por defecto). Hay que volver a ejecutar `supabase/schema.sql`.
+1. **HECHO (agente A, falta commit)** — **Simplificación de arcanos**: 1 arcano por mano y la carta descansa N manos (I:3, II:2, III:1); un efecto por carta, derecho = te beneficia, invertido = contraparte mala contra rival/banca; Presagio opcional al crear sala o práctica (apagado por defecto; `omen` en `POST /api/rooms`, `p_omen` en `create_room`). Hay que volver a ejecutar `supabase/schema.sql`.
 2. **Apertura de sobres** (rama `wip2-2026-12-04`): quitar tirones y cambiar los efectos de rareza por un aura nebulosa pequeña alrededor de la carta.
-3. **Baraja de la sala + sonidos por baraja** (nuevo):
+3. **Baraja de la sala + sonidos por baraja** (HECHO en el árbol de trabajo, falta commit; hay que volver a ejecutar `supabase/schema.sql`):
    - Al crear sala, el creador elige una de SUS barajas (normal o exótica que posea; por defecto la equipada). Todos en la mesa ven las cartas con esa baraja (en vez de cada uno la suya). En offline se usa la equipada (o se elige antes de empezar).
    - Guardar `deck: {id, exotic}` en la sala: `POST /api/rooms`, `create_room(p_deck text, p_deck_exotic boolean)` (validar que el creador la posee), `RoomSummary.deck`, mensaje `room` del WS / Realtime; chip con la baraja en la lista de salas y en la cabecera de la mesa.
    - Selector visual en «Crear sala» con las cajas/abanicos de las barajas que posees.

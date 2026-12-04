@@ -70,8 +70,8 @@ function fakeEngine() {
     view(s, id) {
       return {
         mode: 'blackjack', phase: s.phase, handNo: s.hand, omen: { id: 'moon' }, turn: s.turn, deadline: null, log: [],
-        players: s.players.map((p) => ({ id: p.id, name: p.name, chips: p.chips, bet: 0, ether: 1, bot: !!p.bot })),
-        you: { id, ether: 1, arcana: s.players.find((p) => p.id === id).arcana.map((a) => ({ ...a, usedThisHand: false, cost: 1 })), legal: { stand: s.turn === id } },
+        players: s.players.map((p) => ({ id: p.id, name: p.name, chips: p.chips, bet: 0, bot: !!p.bot })),
+        you: { id, arcana: s.players.find((p) => p.id === id).arcana.map((a) => ({ ...a, usedThisHand: false, rest: 0 })), legal: { stand: s.turn === id } },
       };
     },
     addPlayer(s, p) { s = clone(s); s.players.push({ ...p, acted: false }); return s; },
@@ -201,7 +201,7 @@ test('needsTarget y fmtAction', () => {
   assert.equal(needsTarget({}, 'reversed', ''), true);
   assert.equal(needsTarget({}, 'upright', 'Robas dos cartas.'), false);
   assert.equal(needsTarget({}, 'upright', 'Ves una carta oculta de un rival a tu elección.'), true);
-  assert.equal(needsTarget({}, 'upright', 'Todos los rivales pierden éter.'), false);
+  assert.equal(needsTarget({}, 'upright', 'Todos los rivales pierden la mitad de su apuesta.'), false);
   assert.equal(needsTarget({ target: { upright: true } }, 'upright', ''), true);
   assert.equal(fmtAction('raise 40'), 'Sube 40');
   assert.equal(fmtAction({ type: 'allin' }), 'All-in');
@@ -249,7 +249,6 @@ for (const mode of ['blackjack', 'holdem']) {
     for (const v of views) {
       assert.equal(v.mode, mode);
       assert.ok(v.players.length >= 3 && v.players.length <= 6);
-      for (const p of v.players) assert.ok(p.ether >= 0 && p.ether <= 6, 'éter fuera de rango');
       assert.equal(v.you.id, YOU);
       assert.equal(v.you.arcana.length, 3);
     }

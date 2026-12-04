@@ -20,7 +20,8 @@ const { INSTR } = await imp('public/js/audio/instruments.js');
 const { Engine } = await imp('public/js/audio/engine.js');
 const { Director } = await imp('public/js/audio/director.js');
 const { music } = await imp('public/js/audio/music.js');
-const { sfx } = await imp('public/js/audio/sfx.js');
+const { sfx, DECK_SFX, DECK_EVENTS, deckSfx } = await imp('public/js/audio/sfx.js');
+const { DECKS } = await imp('shared/decks.js');
 
 /* ---------- Web Audio simulado con validación ---------- */
 const bad = [];
@@ -116,7 +117,7 @@ test('DSP: Karplus-Strong afinado (±3 cents), IR estéreo, samples sin saltos',
 
 const ctxOf = (bar) => ({ pos: T.position(bar), rng: T.mulberry32(bar) });
 test('escenas: 6 arreglos, partes conocidas, eventos válidos en el superciclo completo', () => {
-  assert.deepEqual(Object.keys(SCENES).sort(), ['blackjack', 'coleccion', 'holdem', 'login', 'menu', 'tienda']);
+  for (const base of ['blackjack', 'coleccion', 'holdem', 'login', 'menu', 'tienda', 'slots']) assert.ok(SCENES[base], 'escena ' + base); // las escenas de modos nuevos (tragaperras, ruleta…) se suman
   for (const [name, sc] of Object.entries(SCENES)) {
     let total = 0;
     const st = Object.fromEntries(PART_NAMES.map((p) => [p, {}]));
@@ -141,7 +142,7 @@ test('ruta → escena', () => {
   const r = (view, params) => sceneForRoute({ route: { view }, params });
   assert.equal(r('login'), 'login'); assert.equal(r('home'), 'menu'); assert.equal(r('shop'), 'tienda');
   assert.equal(r('collection'), 'coleccion'); assert.equal(r('table'), 'blackjack');
-  assert.equal(r('offline', { mode: 'holdem' }), 'holdem'); assert.equal(sceneForRoute(null), 'menu');
+  assert.equal(r('offline', { mode: 'holdem' }), 'holdem'); assert.equal(sceneForRoute(null), 'menu'); assert.equal(r('slots'), 'slots');
 });
 
 test('director: 6 escenas y transiciones en el siguiente compás, sin argumentos inválidos', () => {
@@ -178,6 +179,46 @@ test('stingers y efectos: se construyen con argumentos válidos; alias', () => {
   });
   assert.deepEqual(warns, []);
   assert.deepEqual(bad.slice(0, 5), []);
+});
+
+test('sonidos por baraja: las 21 barajas tienen repartir/voltear/barajar con argumentos válidos y la exótica añade su toque', () => {
+  bad.length = 0;
+  assert.deepEqual(DECK_EVENTS, ['deal', 'flip', 'shuffle']);
+  assert.equal(DECKS.length, 21);
+  for (const d of DECKS) for (const ev of DECK_EVENTS) assert.equal(typeof DECK_SFX[d.id]?.[ev], 'function', `${d.id}.${ev}`);
+  assert.equal(Object.keys(DECK_SFX).length, DECKS.length, 'ni más ni menos que las del catálogo');
+  const count = (E) => { let n = 0; const o = E.ctx.createOscillator; E.ctx.createOscillator = function () { n++; return o.call(this); }; const s = E.ctx.createBufferSource; E.ctx.createBufferSource = function () { n++; return s.call(this); }; return () => n; };
+  const warns = quiet(() => {
+    for (const d of DECKS) for (const ev of DECK_EVENTS) {
+      const E = new Engine(new MockCtx(), { offline: true });
+      const n = count(E);
+      const dur = deckSfx({ id: d.id, exotic: false }, ev)(E, 1, {});
+      assert.ok(dur > 0.2 && dur < 4, `${d.id}.${ev} ${dur}`);
+      const normal = n();
+      const E2 = new Engine(new MockCtx(), { offline: true });
+      const n2 = count(E2);
+      deckSfx({ id: d.id, exotic: true }, ev)(E2, 1, { gain: 0.8, pan: -0.3 });
+      assert.ok(n2() > normal, `${d.id}.${ev}: la exótica suma su toque extra (${n2()} > ${normal})`);
+    }
+    // id desconocido o cadena: usa la baraja de la casa; un evento que no es de baraja no existe
+    const E = new Engine(new MockCtx(), { offline: true });
+    assert.ok(deckSfx('nope', 'deal')(E, 1, {}) > 0);
+    assert.ok(deckSfx('talavera', 'shuffle')(E, 1, {}) > 0);
+    assert.equal(deckSfx({ id: 'hielo' }, 'chips'), null);
+  });
+  assert.deepEqual(warns, []);
+  assert.deepEqual(bad.slice(0, 5), []);
+});
+
+test('sonidos por baraja: cada baraja suena distinta (los sets no son copias) y sin audio vivo no hacen nada', () => {
+  const sig = (id, ev) => { const E = new Engine(new MockCtx(), { offline: true }); const f = []; const o = E.ctx.createOscillator; E.ctx.createOscillator = function () { const x = o.call(this); const set = x.frequency.setValueAtTime.bind(x.frequency); x.frequency.setValueAtTime = (v, t) => { f.push(Math.round(v)); return set(v, t); }; return x; }; const dur = deckSfx(id, ev)(E, 1, { pan: 0 }); return JSON.stringify([f.sort((a, b) => a - b), Math.round(dur * 100)]); };
+  for (const ev of ['deal', 'flip']) {
+    const seen = new Map();
+    for (const d of DECKS) { if (d.id === 'grabado') continue; const k = sig(d.id, ev); assert.ok(!seen.has(k), `${d.id}.${ev} repite el set de ${seen.get(k)}`); seen.set(k, d.id); }
+  }
+  assert.equal(sfx.play('deal', { deck: { id: 'talavera', exotic: false } }), false);
+  assert.equal(sfx.play('shuffle', { deck: { id: 'hielo', exotic: true } }), false);
+  assert.equal(sfx.play('shuffle'), false);
 });
 
 test('API: sin navegador no hace nada ni lanza; volúmenes separados y acotados', () => {

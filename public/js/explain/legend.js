@@ -14,36 +14,29 @@ const cards = (list) => h('span.dg-cards.xl-cards', list.map((c) => miniCard(c))
 const cardsAnim = (list, start = 0, gap = 0.45) => h('span.dg-cards.xl-cards.xl-anim', list.map((c, i) => { const m = miniCard(c); m.style.setProperty('--i', start + i * gap); return m; }));
 const arrow = () => h('span.dg-arrow', { html: '<svg viewBox="0 0 24 12" width="24" height="12" aria-hidden="true"><path d="M1 6h19M15 1.500L21 6l-6 4.500" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"/></svg>' });
 
-function candles(total = 6, lit = null) {
-  const row = h('span.xcandles', { role: 'img', 'aria-label': 'Seis velas de éter' });
-  for (let i = 0; i < total; i++) row.append(h('i' + (lit == null ? '.wave' : i < lit ? '.on' : ''), { style: { '--i': i }, html: `<svg viewBox="0 0 24 24" width="28" height="38" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="fl" d="M12 1.500c2.200 2.700 2.800 4.600 0 6.800-2.800-2.200-2.200-4.100 0-6.800z"/><rect x="8.500" y="9" width="7" height="13" rx="1"/></svg>` }));
-  return row;
-}
-
 /* ═════════════ La Tirada ═════════════ */
 export function legendTirada() {
   const ex = (id) => h('span.xl-ex', { 'data-arcana': id }, arcanaImg(id, 'xl-img'));
   const tiles = [
-    tile('ether', 'Éter = velas', h('div.xl-row', candles(6)), [chip('card', '1 al empezar'), chip('plus', '+1 cada mano'), chip('limit', 'máx. 6')], 'xl-ether'),
-    tile('card', 'Invocar', h('div.xl-row', ex('tower'), arrow(), h('span.xl-fxbox', icoEl('destroy', 30))), [chip('rounds', 'en tu turno'), chip('lock', '1 vez por mano'), chip('ether', 'pagas velas')]),
+    tile('card', 'Invocar', h('div.xl-row', ex('tower'), arrow(), h('span.xl-fxbox', icoEl('destroy', 30))), [chip('rounds', 'en tu turno'), chip('lock', 'máx. 1 arcano por mano'), chip('card', 'un solo efecto')]),
     tile('up', 'Derecho vs invertido',
       h('div.xl-row.xl-pair',
         h('div.xl-side.up', h('span.xl-ex', { 'data-arcana': 'sun' }, arcanaImg('sun', 'xl-img')), targetChip('self'), h('small', 'te beneficia')),
         h('span.xl-vs', 'vs'),
         h('div.xl-side.rev', h('span.xl-ex.flip', { 'data-arcana': 'sun' }, arcanaImg('sun', 'xl-img', true)), targetChip('rival'), h('small', 'maldice'))),
       [chip('up', 'derecho: tú', 'good'), chip('down', 'invertido: rival o banca', 'bad')]),
-    tile('omen', 'Presagio',
+    tile('omen', 'Presagio (opcional)',
       h('div.xl-row.xl-omen',
         h('span.xl-deck', [0, 1, 2].map((i) => h('i', { style: { '--i': i } }))), arrow(),
         h('span.xl-ex.glow', { 'data-arcana': 'wheel' }, arcanaImg('wheel', 'xl-img')),
         h('span.xl-seats', [0, 1, 2, 3].map((i) => h('i', { style: { '--i': i }, html: '' })))),
-      [chip('omen', 'al empezar la mano'), chip('t_table', 'afecta a toda la mesa')], 'xl-presage'),
+      [chip('omen', 'se activa al crear la sala'), chip('t_table', 'afecta a toda la mesa')], 'xl-presage'),
     tile('peek', 'Pasa el ratón por una carta',
       h('div.xl-row', h('span.xl-ex', { 'data-arcana': 'magician' }, arcanaImg('magician', 'xl-img')), arrow(), h('span.xl-fxbox.hov', icoEl('peek', 30))),
       [chip('peek', 'detalle de cada arcano'), chip('pin', 'clic = fijar'), chip('hand', 'móvil: mantén pulsado')]),
-    tile('rank', 'Niveles I – III',
-      h('div.xl-row.xl-levels', ['I', 'II', 'III'].map((r, i) => h('span.xl-lv', h('b', r), h('span.xcost-c', { html: Array.from({ length: 3 - i }, () => icoEl('ether', 14).innerHTML).join('') })))),
-      [chip('best', 'más potente'), chip('ether', 'cuesta menos')]),
+    tile('rounds', 'Descansa · niveles I – III',
+      h('div.xl-row.xl-levels', [['I', 3], ['II', 2], ['III', 1]].map(([r, n]) => h('span.xl-lv', h('b', r), h('span.xrest-c', h('b.xn', String(n)), h('small', n === 1 ? ' mano' : ' manos'))))),
+      [chip('rounds', 'la carta usada descansa'), chip('best', 'más nivel, menos descanso')]),
   ];
   return h('div.xl-grid', tiles);
 }
@@ -119,7 +112,7 @@ export async function openHelp({ mode = null, tab = null } = {}) {
   const { ensureExplainCss } = await import('../tooltip.js');
   await ensureExplainCss();
   const key = mode === 'holdem' ? 'holdem' : mode === 'blackjack' ? 'blackjack' : null;
-  const tabs = [['tirada', 'La Tirada', 'ether'], ['reglas', key === 'holdem' ? "Reglas del Hold'em" : key === 'blackjack' ? 'Reglas del Blackjack' : 'Reglas', 'book']];
+  const tabs = [['tirada', 'La Tirada', 'rounds'], ['reglas', key === 'holdem' ? "Reglas del Hold'em" : key === 'blackjack' ? 'Reglas del Blackjack' : 'Reglas', 'book']];
   let cur = tab || 'tirada';
   let rulesMode = key || 'blackjack';
   const body = h('div.xl-body');
@@ -135,10 +128,10 @@ export async function openHelp({ mode = null, tab = null } = {}) {
   return openModal({ title: 'Cómo se juega', wide: true, className: 'xl-modal', content: h('div', bar, sub, body) });
 }
 
-/** Tira de iconos para el hub («Tu Tirada»): éter, presagio, derecho/invertido + botón de ayuda. */
+/** Tira de iconos para el hub («Tu Tirada»): descanso, presagio opcional, derecho/invertido + botón de ayuda. */
 export function tiradaLegend() {
   const c = (ic, t) => h('span.xchip.xl-chip', icoEl(ic, 14), h('span.xchip-t', t));
   return h('div.xhint.xlegend', { style: 'justify-content:center;margin-top:.9rem' },
-    c('ether', 'Éter'), c('omen', 'Presagio'), c('up', 'Derecho'), c('down', 'Invertido'),
+    c('rounds', 'Descansa'), c('omen', 'Presagio opcional'), c('up', 'Derecho'), c('down', 'Invertido'),
     h('button.xtopbtn', { type: 'button', title: 'Cómo funciona La Tirada', 'aria-label': 'Cómo funciona La Tirada', onclick: () => openHelp({ tab: 'tirada' }), html: icoEl('help', 20).innerHTML }));
 }

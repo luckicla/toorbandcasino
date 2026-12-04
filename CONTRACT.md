@@ -27,18 +27,18 @@ test/*.test.js     (cada agente los suyos)
 `shared/arcana.js` exporta:
 ```js
 export const ARCANA = [{ id, num, roman, name /*'El Loco'*/, rarity /*'comun'|'raro'|'epico'|'mitico'*/,
-  cost:[c1,c2,c3] /*éter por nivel*/, upright:{bj, holdem}, reversed:{bj, holdem} /*textos ES*/,
-  omen:{ text } /*efecto global cuando sale como Presagio*/, flavor }];
+  upright:{bj, holdem}, reversed:{bj, holdem} /*UNA línea ES con marcado: [25%] {rival} *roba* (shared/arcana-markup.js)*/,
+  params:{bj:{u:[n1,n2,n3], r:[...]}, holdem:{...}}, omen:{ text, bj, holdem } /*regla global si la sala tiene Presagios*/, flavor }];
 export const BY_ID = {...}; export const RARITY = { comun:{label,color}, ... };
+export const REST_BY_LEVEL = [3, 2, 1]; export const MAX_PER_HAND = 1;   // arcanaRest(nivel), arcanaParam, arcanaText, omenText
 ```
 
 ## Mecánica propia (NO Balatro): «La Tirada»
 - Antes de jugar eliges tu **Tirada**: hasta 3 arcanos de tu colección (loadout).
-- **Éter**: empiezas cada partida con 1; +1 al empezar cada mano; máximo 6.
-- En tu turno (o en cualquier momento de tu fase, según el arcano) **invocas** un arcano de tu Tirada pagando éter. Cada arcano 1 vez por mano.
-- Se invoca **derecho** (te beneficia) o **invertido** (maldice a un rival/la banca). Tarot auténtico.
-- **Presagio**: al empezar cada mano se revela un arcano al azar del Mazo del Destino con efecto global para toda la mesa esa mano.
-- **Niveles I–III**: mejorar baja el coste y/o potencia el efecto.
+- **Máx. 1 arcano por mano** (2 si el Presagio de El Mundo está activo). Sin recursos que gastar: la carta usada **descansa** las siguientes manos según su nivel (I: 3, II: 2, III: 1). En la mesa cada carta de la Tirada está «Lista» o «Descansa N».
+- Cada arcano tiene **un solo efecto**: **derecho** te beneficia; **invertido** es la contraparte mala contra un rival o la banca. Tarot auténtico.
+- **Presagio** (opcional, apagado por defecto): solo en salas/prácticas con `omen:true`. Al empezar cada mano se revela una regla global al azar para toda la mesa.
+- **Niveles I–III**: mejorar potencia el efecto y acorta el descanso.
 
 ## Motores (shared/engine/blackjack.js y holdem.js) — API idéntica
 ```js
@@ -53,7 +53,8 @@ addPlayer(state, p) / removePlayer(state, id) -> state
 pending(state) -> { playerId|null, phase, handOver:bool }
 ```
 `rng` = función que devuelve [0,1). Estado serializable (JSON). Cartas `{r:'A'|'2'..'10'|'J'|'Q'|'K', s:'S'|'H'|'D'|'C'}`; carta oculta = `null`.
-`events`: `[{type, text, ...}]` (`deal`,`omen`,`arcana`,`bet`,`action`,`win`,`bust`,`showdown`…) para animar y para el log.
+`config`: añade `omen:boolean` (Presagios) y `reveal`.
+`events`: `[{type, text, ...}]` (`deal`,`omen` (solo con Presagios),`arcana`,`bet`,`action`,`win`,`bust`,`showdown`…) para animar y para el log.
 
 Acciones:
 - Blackjack: `{type:'bet',amount}` `{type:'hit'}` `{type:'stand'}` `{type:'double'}`
@@ -62,9 +63,9 @@ Acciones:
 
 ### View común
 ```js
-{ mode:'blackjack'|'holdem', phase, handNo, omen:{id}|null, turn:playerId|null, deadline:msEpoch|null, log:[string] /*últimos 30*/,
-  players:[{ id,name,avatarUrl,chips,bet,ether,arcanaUsed:[ids], lastAction, bot, ... }],
-  you:{ id, ether, arcana:[{id,level,usedThisHand,cost}], legal:{...acciones posibles y límites} } }
+{ mode:'blackjack'|'holdem', phase, handNo, omen:{id,text}|null /*null sin Presagios*/, turn:playerId|null, deadline:msEpoch|null, log:[string] /*últimos 30*/,
+  players:[{ id,name,avatarUrl,chips,bet,arcanaUsed:[ids], lastAction, bot, ... }],
+  you:{ id, arcana:[{id,level,usedThisHand,rest /*manos que le quedan de descanso*/}], legal:{...acciones posibles y límites, arcanaLeft} } }
 ```
 - Blackjack extra: `phase:'betting'|'playing'|'dealer'|'settle'`, `dealer:{cards,total|null}`, cada player `hand:{cards,total,soft,status:'waiting'|'playing'|'stand'|'bust'|'blackjack',doubled}`, `result:{delta}|null`.
 - Hold'em extra: `phase:'waiting'|'preflop'|'flop'|'turn'|'river'|'showdown'`, `board`, `pot`, `currentBet`, `minRaise`, `dealerSeat`, cada player `seat,folded,allIn,cards:[c|null,c|null],handName|null`, `winners:[{id,amount,handName}]|null`. `you.cards`. `you.legal = {fold,check,call:n|false,raise:{min,max}|false,allin:n}`.
@@ -93,14 +94,14 @@ POST /api/collection/upgrade {id}                 -> {card, items}
 POST /api/collection/craft {id}                   -> {card, items}     (gasta polvo)
 PUT  /api/loadout {arcana:[ids ≤3]}               -> {loadout}
 GET  /api/rooms                                   -> {rooms:[RoomSummary]}  (solo públicas)
-POST /api/rooms {name,mode,private,maxPlayers,stakes,bots} -> {room}
+POST /api/rooms {name,mode,private,maxPlayers,stakes,bots,reveal?,omen?,deck?:{id,exotic}} -> {room}   (omen:boolean, Presagio opcional, false por defecto)
 GET  /api/rooms/code/:code                        -> {room}
 ```
 - `User` (propio): `{id,username,displayName,bio,avatarUrl,balance,level,xp,createdAt}`
 - `PublicUser`: `{username,displayName,bio,avatarUrl,level}`
 - `Pack`: `{id,name,arcana /*id de la portada*/,price,cards,odds:{comun,raro,epico,mitico},desc}`
 - `Item`: `{kind:'arcana',id,foil,isNew,dupe}` | `{kind:'item',id:'glifo_menor'|'glifo_mayor'|'polvo',qty}`
-- `RoomSummary`: `{id,name,mode,private,players,maxPlayers,stakes,code? (solo al creador)}`; stakes = `'low'|'mid'|'high'` (low: bj 10–100 / holdem 5/10; mid ×5; high ×25). Buy-in = 100× apuesta mínima / ciega grande, se descuenta del saldo al sentarse y se devuelve al salir.
+- `RoomSummary`: `{id,name,mode,private,players,maxPlayers,stakes,omen,deck:{id,exotic},code? (solo al creador)}`; stakes = `'low'|'mid'|'high'` (low: bj 10–100 / holdem 5/10; mid ×5; high ×25). Buy-in = 100× apuesta mínima / ciega grande, se descuenta del saldo al sentarse y se devuelve al salir.
 
 Economía: saldo inicial 1000 Óbolos y 3 arcanos comunes de regalo; diario 250. Mejora a II: 2 copias extra + 3 glifo_menor; a III: 3 copias extra + 2 glifo_mayor. Duplicados a nivel máx → polvo (comun 10, raro 25, epico 60, mitico 150). Crear: comun 40, raro 100, epico 250, mitico 600 de polvo.
 
@@ -123,7 +124,8 @@ Grabado antiguo / xilografía sobre pergamino, tinta negra con tramado, dorado v
 - Propiedad: `{id, exotic:boolean}`. Normal se compra en la tienda; exótica SOLO en sobres. Si ya la tienes exótica repetida → 500 de polvo.
 - Node: `GET /api/shop` añade `decks:[Deck & {owned, exoticOwned}]`; `POST /api/shop/deck {deckId}` → `{balance, decks}`; `GET /api/collection` añade `decks:[{id,exotic}]` y `equippedDeck:{id,exotic}`; `PUT /api/deck {id, exotic}` → `{equippedDeck}`; `User` añade `equippedDeck`. Item de sobre nuevo: `{kind:'deck', id, exotic:true, isNew, dust?}`.
 - Supabase: `buy_deck(p_deck)`, `set_deck(p_deck, p_exotic)`; `get_shop`, `get_collection`, `me` y `open_pack` con lo mismo.
-- La mesa pinta todas las cartas con la baraja equipada del jugador que mira.
+- **Baraja de la sala**: al crear sala el creador elige una baraja que POSEE (`deck:{id,exotic}`; sin indicar, su equipada; 400 desconocida/mal formada, 403 no poseída, la exótica solo si posee la exótica). Se guarda en la sala y llega en `RoomSummary.deck` (lista, `GET /api/rooms/code/:code` y mensaje `room` del WS). La mesa pinta TODAS las cartas con la baraja de la sala (no con la de cada jugador); en offline, la equipada o la elegida antes de empezar. Chip con la baraja en la lista de salas y en la cabecera de la mesa; selector visual en «Crear sala» (`public/js/roomdeck.js`).
+- **Sonidos por baraja** (`public/js/audio/sfx.js`, `DECK_SFX[id] = {deal, flip, shuffle}`): `sfx.play('deal'|'flip'|'shuffle', {deck:{id,exotic}})`; las 21 tienen set propio por síntesis y la exótica añade un toque extra. La mesa los usa con la baraja de la sala.
 - **Cajas**: cada baraja se vende en su caja (arte `deckBoxSVG(deckId,{exotic, open})` en `shared/art/deckboxes.js`). Comprar = abrir la caja: siempre da la normal y con `DECK_BOX_EXOTIC_ODDS` (2 %) también la exótica si no la tenías. `POST /api/shop/deck` y `buy_deck` devuelven además `deck:{id, exotic:boolean}` (exotic=true si tocó).
 
 ## Cosméticos de perfil

@@ -34,7 +34,9 @@ export class TableBase {
     this.title = h('div', { class: 'tbl-title' },
       h('b', {}, mode === 'blackjack' ? 'Blackjack' : 'Texas Hold’em'),
       h('span', { class: 'tag' }, ctx.label || (ctx.online ? 'En línea' : 'Práctica')),
-      this.revealTag = h('span', { class: 'tag reveal-tag', hidden: true }));
+      this.revealTag = h('span', { class: 'tag reveal-tag', hidden: true }),
+      this.omenTag = h('span', { class: 'tag omen-tag', hidden: true, title: 'Cada mano se revela una regla global al azar para toda la mesa.' }, 'Presagios'),
+      this.deckTag = h('span', { class: 'tag deck-tag', hidden: true })); // baraja de la sala (chip)
     this.handLbl = h('div', { class: 'tbl-hand' });
     this.btnSide = h('button', { class: 'btn ghost side-toggle', type: 'button', title: 'Crónica y chat', 'aria-pressed': 'true' }, 'Crónica');
     this.btnSide.onclick = () => this.toggleSide();
@@ -143,7 +145,7 @@ export class TableBase {
       const gap = board && d.n > 1 ? 300 : many ? 130 : 175;
       const delay = i * gap;
       const rect = rects[i];
-      sfx.play?.('deal', { delay: delay / 1000 });
+      sfx.play?.('deal', { delay: delay / 1000, deck: this.ctx.deck });
       const res = dealFlight(d.el, deck, { delay, faceUp: d.faceUp, board, n: d.n, j: d.j, idx: d.idx, anchor: anchors[i], layer: this.fx, lr, rect, trails: many ? 1 : 2 });
       d.zone?.badge?.holdUntil(now + res.land + 40);
       if (!calm) {
@@ -153,7 +155,7 @@ export class TableBase {
     });
   }
   flip(el) {
-    sfx.play?.('flip');
+    sfx.play?.('flip', { deck: this.ctx.deck });
     const a = el._inner.animate([{ transform: 'rotateY(180deg)' }, { transform: 'rotateY(90deg) ', offset: 0.45 }, { transform: 'rotateY(0deg)' }], { duration: 560, easing: 'cubic-bezier(.3,.7,.2,1)' });
     el.animate([{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-12px) scale(1.12)', offset: 0.5 }, { transform: 'none' }], { duration: 560 });
     if (!reduced()) {
@@ -177,7 +179,9 @@ export class TableBase {
     const prev = this.view;
     this.view = view;
     const rv = view.config?.reveal; // regla de cartas de los rivales (chip en la cabecera)
+    this.omenTag.hidden = !view.config?.omen; // Presagios activos en esta mesa
     if (rv) { this.revealTag.hidden = false; this.revealTag.textContent = revealText(rv); this.revealTag.title = revealTitle(rv); }
+    if (this.ctx.deck && !this._deckTagged) { this._deckTagged = true; import('../roomdeck.js').then((m) => m.paintDeckTag(this.deckTag, this.ctx.deck)).catch(() => {}); }
     this.setWait(null);
     this.root.classList.remove('connecting');
     const you = view.you;
@@ -190,7 +194,7 @@ export class TableBase {
     this.order = order;
     const newHand = !prev || prev.handNo !== view.handNo;
     this._newHand = newHand;
-    if (newHand) this.beforeNewHand?.(view, prev);
+    if (newHand) { if (prev) sfx.play?.('shuffle', { deck: this.ctx.deck }); this.beforeNewHand?.(view, prev); } // el Cartomante baraja con el sonido de la baraja de la sala
 
     // asientos
     const ids = new Set(order.map((p) => p.id));

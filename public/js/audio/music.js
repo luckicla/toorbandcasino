@@ -170,6 +170,17 @@ export const music = {
     try { fn(engine, now + 0.01 + delay, opts); return true; } catch (e) { console.warn('[audio] sfx', name, e); return false; }
   },
 
+  /** Efecto con síntesis propia (p. ej. los sonidos por baraja de sfx.js): fn(engine, t, opts) → duración. Mismo control que sfx(): audio vivo, volumen de efectos, retardo y enfriamiento. */
+  sfxFn(key, fn, opts = {}, cooldown = 0.03) {
+    if (typeof fn !== 'function' || !live() || state.sfx <= 0.001) return false;
+    const now = ctx.currentTime;
+    const delay = opts.delay > 0 ? opts.delay : 0;
+    const k = 'f:' + key + ':' + Math.round(delay * 20);
+    if (now - (last[k] ?? -9) < cooldown) return false;
+    last[k] = now;
+    try { fn(engine, now + 0.01 + delay, opts); return true; } catch (e) { console.warn('[audio] sfx', key, e); return false; }
+  },
+
   /** on=false devuelve la música tras la apertura de sobres. */
   drown(on = true) {
     if (!started) return;

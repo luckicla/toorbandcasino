@@ -13,9 +13,9 @@
 //   sufijos: '*' la ves solo tú · '!' expuesta a toda la mesa · '~' cambiada (tapada)
 //   fx: tags que se pintan como fichas al final del carril. opts: { tot:[antes,después] } fija la suma mostrada.
 //   Los ejemplos son ilustrativos: las cartas nuevas del mazo son aleatorias en el juego real.
-import { arcanaParam, arcanaCost, arcanaText, omenText, BY_ID, MAX_ETHER } from './arcana.js';
+import { arcanaParam, arcanaText, omenText, BY_ID, MAX_PER_HAND, REST_BY_LEVEL } from './arcana.js';
 
-export { MAX_ETHER };
+export { MAX_PER_HAND, REST_BY_LEVEL };
 
 /* ───────────── catálogos ───────────── */
 export const TARGET_INFO = {
@@ -58,7 +58,6 @@ export const TAG_INFO = {
   chips: { label: 'Fichas {v}', ico: 'chips' },
   bet: { label: 'Apuesta {v}', ico: 'bet' },
   pay: { label: 'Pagas {v}', ico: 'pay' },
-  ether: { label: 'Éter {v}', ico: 'ether' },
   lock: { label: 'Bloquear {v}', ico: 'lock' },
   force: { label: 'Obligar a pedir {v}', ico: 'force' },
   limit: { label: 'Máx. cartas {v}', ico: 'limit' },
@@ -82,7 +81,7 @@ export const TAG_INFO = {
   compare: { label: 'Comparar {v}', ico: 'compare' },
   handname: { label: 'Su jugada pública', ico: 'compare' },
   showdown: { label: 'Showdown ya', ico: 'showdown' },
-  silence: { label: 'Silencio', ico: 'silence' },
+  steal: { label: 'Hurtar su mejor carta', ico: 'swap' },
   total: { label: 'Suma {v}', ico: 'total' },
   hand21: { label: 'Cuenta como 21 {v}', ico: 'hand21' },
   tie: { label: 'Empate', ico: 'tie' },
@@ -123,11 +122,11 @@ const e = (t, tags, demo, req = []) => ({ t, tags, demo, req });
 export const ARCANA_VISUAL = {
   fool: {
     bj: {
-      u: e('self', ['swapAll', 'refund:n%'], [['you', 'KS 5H', '8D AC', ['refund:n%']]]),
+      u: e('self', ['swapAll', 'best:n'], [['you', '5S 2H', '8D AC']]),
       r: e('dealer', ['swapAll', 'worst:n'], [['dealer', 'KD ?', '6C ?~']]),
     },
     holdem: {
-      u: e('self', ['swapAll', 'ether:+n'], [['you', 'KS 4D', '6C 2H', ['ether:+n']]]),
+      u: e('self', ['swapAll', 'best:n'], [['you', '7C 2D', 'AS KD']]),
       r: e('rival', ['swapAll', 'worst:n'], [['rival', 'AS AH', '7C 2D']]),
     },
   },
@@ -138,13 +137,13 @@ export const ARCANA_VISUAL = {
     },
     holdem: {
       u: e('self', ['swap:1', 'best:n'], [['you', 'AS 2D', 'AS KD']]),
-      r: e('rival', ['swap:1', 'ether:+n'], [['you', '3D 9C', 'KS 9C', ['ether:+n']], ['rival', 'KS 5H', '3D 5H', ['ether:-n']]]),
+      r: e('rival', ['steal'], [['you', '3D 9C', 'KS 9C'], ['rival', 'KS 5H', '3D 5H']]),
     },
   },
   high_priestess: {
     bj: {
       u: e('self', ['peek', 'deck:n'], [['dealer', 'KD ?', 'KD 6S*'], ['deck', '? ?', '4H* 9C*']]),
-      r: e('rival', ['ether:-n', 'silence'], [['rival', '', '', ['ether:-n', 'silence']]]),
+      r: e('dealer', ['expose'], [['dealer', 'KD ?', 'KD 6S!']]),
     },
     holdem: {
       u: e('rival', ['peek:n'], [['rival', '? ?', 'KH* ?']]),
@@ -157,7 +156,7 @@ export const ARCANA_VISUAL = {
       r: e('rival', ['cut:n%'], [['rival', 'KS 9H', 'KS 9H', ['win', 'cut:n%']]]),
     },
     holdem: {
-      u: e('self', ['refund:n%', 'protect'], [['you', 'KS 4D', 'KS 4D', ['fold', 'refund:n%']]]),
+      u: e('self', ['refund:n%'], [['you', 'KS 4D', 'KS 4D', ['refund:n%']]]),
       r: e('rival', ['pot', 'sb:n'], [['rival', '', '', ['sb:n', 'pot']]]),
     },
   },
@@ -220,7 +219,7 @@ export const ARCANA_VISUAL = {
     },
     holdem: {
       u: e('board', ['peek:n', 'board'], (n) => [['board', 'AH 7D 2C', 'AH 7D 2C 9S*' + (n >= 2 ? ' 3C*' : '')]], ['preRiver']),
-      r: e('rival', ['ether:-n'], [['rival', '', '', ['ether:-n']]]),
+      r: e('rival', ['sb:n', 'pot'], [['rival', '', '', ['sb:n', 'pot']]]),
     },
   },
   wheel: {
@@ -249,13 +248,13 @@ export const ARCANA_VISUAL = {
       r: e('rival', ['stand', 'total:-n'], [['rival', 'KS 8H', 'KS 8H', ['stand', 'total:-n']]]),
     },
     holdem: {
-      u: e('self', ['fold', 'ether:+n'], [['you', 'KS 4D', 'KS 4D', ['fold', 'ether:+n']]]),
+      u: e('rival', ['handname'], [['rival', '? ?', '? ?', ['handname']]]),
       r: (n) => e('rival', ['handname', ...(n ? [`expose:${n}`] : [])], [['rival', '? ?', n >= 2 ? 'KH! 9C!' : n === 1 ? 'KH! ?' : '? ?', ['handname']]]),
     },
   },
   death: {
     bj: {
-      u: e('self', ['ether:+n', 'win'], [['you', 'KS 9H', 'KS 9H', ['win', 'ether:+n']]]),
+      u: e('self', ['refund:n%'], [['you', 'KS 9H', 'KS 9H', ['refund:n%']]]),
       r: e('dealer', ['swap:1', 'worst:n'], [['dealer', 'KD ?', '2C ?']]),
     },
     holdem: {
@@ -296,11 +295,11 @@ export const ARCANA_VISUAL = {
   star: {
     bj: {
       u: e('self', ['fold', 'refund:n%'], [['you', 'KS 5H', 'KS 5H', ['fold', 'refund:n%']]]),
-      r: e('rival', ['ether:+n'], [['rival', '', '', ['ether:-n']], ['you', '', '', ['ether:+n']]]),
+      r: e('rival', ['fold', 'refund:n%'], [['rival', 'KS 5H', 'KS 5H', ['fold', 'refund:n%']]]),
     },
     holdem: {
-      u: e('self', ['ether:+n', 'win'], [['you', 'KS KD', 'KS KD', ['win', 'ether:+n']]]),
-      r: e('rival', ['ether:+n'], [['rival', '', '', ['ether:-n']], ['you', '', '', ['ether:+n']]]),
+      u: e('self', ['fold', 'refund:n%'], [['you', 'KS 4D', 'KS 4D', ['fold', 'refund:n%']]]),
+      r: e('rival', ['fold', 'refund:n%'], [['rival', 'KS 4D', 'KS 4D', ['fold', 'refund:n%']]]),
     },
   },
   moon: {
@@ -340,7 +339,7 @@ export const ARCANA_VISUAL = {
     },
     holdem: {
       u: (n, L) => e('self', [`peek:${n}`, ...(L >= 3 ? ['board'] : [])], [['rival', '? ?', n >= 2 ? 'KH* 9C*' : 'KH* ?'], ...(L >= 3 ? [['board', 'AH 7D 2C', 'AH 7D 2C 9S* 3C*']] : [])]),
-      r: e('table', ['showdown', 'ether:+n'], [['board', 'AH 7D 2C', 'AH 7D 2C 9S 3C', ['showdown', 'win', 'ether:+n']]]),
+      r: e('table', ['showdown'], [['board', 'AH 7D 2C', 'AH 7D 2C 9S 3C', ['showdown']]]),
     },
   },
 };
@@ -352,8 +351,8 @@ export const OMEN_VISUAL = {
   high_priestess: { bj: ['peek:próxima carta (todos)'], holdem: ['peek:carta de tu izquierda'] },
   empress: { bj: ['rule:Blackjack paga 2 a 1'], holdem: ['sb:+1 de ante (todos)'] },
   emperor: { bj: ['dstand:16'], holdem: ['lock:subir más de 4 ciegas grandes'] },
-  hierophant: { bj: ['rule:Doblar con cualquier nº de cartas'], holdem: ['ether:+1 con pareja'] },
-  lovers: { bj: ['rule:Pareja inicial: +50%'], holdem: ['ether:+1 con mismo palo'] },
+  hierophant: { bj: ['rule:Doblar con cualquier nº de cartas'], holdem: ['sb:+1 por pareja oculta'] },
+  lovers: { bj: ['rule:Pareja inicial: +50%'], holdem: ['sb:+1 por cartas del mismo palo'] },
   chariot: { bj: ['dhit:18'], holdem: ['rule:Ciegas ×2'] },
   strength: { bj: ['bonus:+25%'], holdem: ['refund:25% al retirarte'] },
   hermit: { bj: ['refund:25% si pierdes'], holdem: ['peek:1.ª carta del flop'] },
@@ -361,14 +360,14 @@ export const OMEN_VISUAL = {
   justice: { bj: ['tie:ganan los jugadores'], holdem: ['bb:el más rico paga ciega p.'] },
   hanged_man: { bj: ['rule:Banca pide con 17 blando'], holdem: ['sb:+1 del botón (ante)'] },
   death: { bj: ['rule:Pasarte por 1–2: media apuesta'], holdem: ['burn:carta del flop en el turn'] },
-  temperance: { bj: ['rule:5 cartas sin pasarte ganan'], holdem: ['ether:arcanos −1'] },
+  temperance: { bj: ['rule:5 cartas sin pasarte ganan'], holdem: ['rule:Arcanos descansan 1 mano menos'] },
   devil: { bj: ['rule:Doblar y ganar: +50%'], holdem: ['bb:+1 de ante (todos)'] },
   tower: { bj: ['destroy:carta visible de la banca'], holdem: ['destroy:carta alta del flop'] },
-  star: { bj: ['ether:+1 (todos)'], holdem: ['ether:+1 (todos)'] },
+  star: { bj: ['rule:Todos los arcanos listos'], holdem: ['rule:Todos los arcanos listos'] },
   moon: { bj: ['rule:Sin 2 ni 3 en el mazo'], holdem: ['rule:3.ª carta del flop oculta'] },
   sun: { bj: ['expose:banca con ambas visibles'], holdem: ['expose:todos su carta alta'] },
-  judgement: { bj: ['protect:1.ª vez que te pasas'], holdem: ['ether:+2 al ganador'] },
-  world: { bj: ['ether:+2 (todos)'], holdem: ['ether:+2 (todos)'] },
+  judgement: { bj: ['protect:1.ª vez que te pasas'], holdem: ['bb:+1 de cada rival al ganador'] },
+  world: { bj: ['rule:Hasta 2 arcanos esta mano'], holdem: ['rule:Hasta 2 arcanos esta mano'] },
 };
 
 /* ───────────── API ───────────── */
@@ -406,8 +405,9 @@ export function omenVisual(id, mode) {
   return { id, mode: m, tags, text: omenText(id, m) };
 }
 
-export function costLevels(id) {
-  return [1, 2, 3].map((l) => arcanaCost(id, l));
+/** Manos que descansa la carta por nivel (I, II, III). */
+export function restLevels() {
+  return REST_BY_LEVEL.slice();
 }
 
 export function rarityOf(id) {

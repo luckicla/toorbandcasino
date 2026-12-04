@@ -1,5 +1,5 @@
 // Explicaciones visuales de Toorband Casino (punto de entrada).
-//   renderArcanaExplainer(el, id, { level, mode, compact })  → carta + coste + rejilla 2×2 + Presagio dentro de `el`
+//   renderArcanaExplainer(el, id, { level, mode, compact })  → carta + descanso + Derecho/Invertido + Presagio opcional dentro de `el`
 //   arcanaExplainer(id, opts)                                  → lo mismo, devolviendo un elemento nuevo
 //   openHelp({ mode, tab })                                    → modal «Cómo se juega» (La Tirada | Reglas)
 //   legendTirada() / rulesBlackjack() / rulesHoldem() / handRankings() / modeIllustration(mode) / tiradaLegend()

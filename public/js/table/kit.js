@@ -1,4 +1,4 @@
-// Toorband Casino · mesa · utilidades de DOM, arte (con respaldo), cartas, fichas, velas.
+// Toorband Casino · mesa · utilidades de DOM, arte (con respaldo), cartas, fichas.
 // Todo el texto de usuario entra por textContent; `html` solo recibe SVG generado por código.
 
 export const SVGNS = 'http://www.w3.org/2000/svg';
@@ -68,16 +68,19 @@ function fbArcana(id, def) {
   return `<svg viewBox="0 0 100 160" xmlns="${SVGNS}"><rect x="2" y="2" width="96" height="156" rx="6" fill="#140a0e" stroke="#c9a24b" stroke-width="2"/><rect x="8" y="8" width="84" height="144" rx="3" fill="none" stroke="#c9a24b" stroke-width=".7" opacity=".6"/><circle cx="50" cy="72" r="26" fill="none" stroke="#c9a24b" stroke-width="1"/><path d="M24 72 Q50 44 76 72 Q50 100 24 72Z" fill="none" stroke="#c9a24b" stroke-width="1.2"/><circle cx="50" cy="72" r="7" fill="#8c1d2f" stroke="#c9a24b"/><g fill="#c9a24b" font-family="Georgia,serif" text-anchor="middle"><text x="50" y="26" font-size="11">${ROMAN[n] ?? ''}</text><text x="50" y="140" font-size="9.5">${String(name).replace(/[<&]/g, '')}</text></g></svg>`;
 }
 
+/** Cadena SVG -> <img> + texto en línea cuando procede (ver shared/art/cache.js · svgImgHtml); se rellena al cargar cache.js. */
+let imgify = (svg) => svg;
 let artPromise = null;
 /** Carga arte y datos de arcanos; si algo falta usa respaldos propios. */
 export function loadArt() {
   if (!artPromise) {
     artPromise = (async () => {
       const imp = async (p) => { try { return await import(p); } catch { return {}; } };
-      const [a, b, c, d, data] = await Promise.all([
+      const [a, b, c, d, data, artCache] = await Promise.all([
         imp('../../shared/art/cards.js'), imp('../../shared/art/arcana.js'),
-        imp('../../shared/art/logo.js'), imp('../../shared/art/packs.js'), imp('../../shared/arcana.js'),
+        imp('../../shared/art/logo.js'), imp('../../shared/art/packs.js'), imp('../../shared/arcana.js'), imp('../../shared/art/cache.js'),
       ]);
+      imgify = artCache.svgImgHtml || imgify;
       const mods = [a, b, c, d];
       const pick = (n) => mods.map((m) => m && m[n]).find((f) => typeof f === 'function');
       const ARCANA = data.ARCANA || [];
@@ -89,9 +92,9 @@ export function loadArt() {
       return {
         ARCANA, BY_ID,
         real: { cards: !!pcs, back: !!cbs, arcana: !!asv },
-        card: (card) => memo('c' + (card ? card.r + card.s : '-'), () => { try { return pcs ? str(pcs(card)) : fbCard(card); } catch { return fbCard(card); } }),
-        back: () => memo('back', () => { try { return cbs ? str(cbs()) : fbBack(); } catch { return fbBack(); } }),
-        arcana: (id, o) => memo('a' + id + (o?.variant || ''), () => { try { return asv ? str(asv(id, { variant: 'noir', ...(o || {}) })) : fbArcana(id, BY_ID[id]); } catch { return fbArcana(id, BY_ID[id]); } }),
+        card: (card) => memo('c' + (card ? card.r + card.s : '-'), () => { try { return pcs ? imgify(str(pcs(card)), { label: card ? card.r + card.s : '' }) : fbCard(card); } catch { return fbCard(card); } }),
+        back: () => memo('back', () => { try { return cbs ? imgify(str(cbs())) : fbBack(); } catch { return fbBack(); } }),
+        arcana: (id, o) => memo('a' + id + (o?.variant || ''), () => { try { if (!asv) return fbArcana(id, BY_ID[id]); return imgify(str(asv(id, { variant: 'noir', ...(o || {}) })), { label: BY_ID[id]?.name || id }); } catch { return fbArcana(id, BY_ID[id]); } }),
         arcanaArt: (id) => { try { return aar ? str(aar(id)) : ''; } catch { return ''; } },
         name: (id) => BY_ID[id]?.name || id,
         /** Texto del efecto ya rellenado con el nivel (shared/arcana.js: arcanaText). */
@@ -149,33 +152,6 @@ export function avatarNode(p) {
     box.append(img);
   } else box.innerHTML = sigilSVG(p?.name);
   return box;
-}
-
-/* ---------------------------------------------------------------- velas */
-
-export function candleRow(max = 6) {
-  const row = h('span', { class: 'candles', role: 'img' });
-  for (let i = 0; i < max; i++) {
-    const c = h('i', { class: 'candle off', style: { '--d': (Math.random() * -3).toFixed(2) + 's' } },
-      h('b', { class: 'flame' }), h('s', { class: 'wax' }));
-    row.append(c);
-  }
-  return row;
-}
-export function setCandles(row, n, max = 6) {
-  n = clamp(Math.round(Number(n) || 0), 0, max);
-  const prev = row._n ?? -1;
-  [...row.children].forEach((c, i) => {
-    const on = i < n;
-    const was = c.classList.contains('lit');
-    c.classList.toggle('lit', on);
-    c.classList.toggle('off', !on);
-    if (prev >= 0 && on && !was) { c.classList.remove('ignite'); void c.offsetWidth; c.classList.add('ignite'); }
-    if (prev >= 0 && !on && was) { c.classList.remove('snuff'); void c.offsetWidth; c.classList.add('snuff'); }
-  });
-  row._n = n;
-  row.setAttribute('aria-label', `Éter ${n} de ${max}`);
-  row.title = `Éter ${n}/${max}`;
 }
 
 /* --------------------------------------------------------------- fichas */

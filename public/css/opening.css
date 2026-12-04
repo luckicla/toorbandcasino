@@ -82,9 +82,9 @@ body.pk-bg #view, body.pk-bg #hud { visibility: hidden; }
 .pk .oc.flipped { cursor: default; touch-action: none; }
 .pk.summary .oc { pointer-events: auto; }
 .pk .oc.focus { pointer-events: none; }
-.pk .oc.r-comun { --rgb: 190, 184, 168; --ao: .26; --bt: 4s; --rim: 0; }
-.pk .oc.r-raro { --rgb: 74, 144, 217; --ao: 1; --bt: 3.2s; --rim: .55; }
-.pk .oc.r-epico { --rgb: 164, 91, 224; --ao: 1; --bt: 2.1s; --rim: .8; }
+.pk .oc.r-comun { --rgb: 190, 184, 168; --ao: 0; --bt: 4s; --rim: 0; }
+.pk .oc.r-raro { --rgb: 74, 144, 217; --ao: .8; --bt: 3.2s; --rim: .55; }
+.pk .oc.r-epico { --rgb: 164, 91, 224; --ao: .9; --bt: 2.1s; --rim: .8; }
 .pk .oc.r-mitico { --rgb: 255, 200, 80; --ao: 1; --bt: 1.4s; --rim: 1; }
 .pk.ready .oc:not(.flipped) .oc-tilt { animation: pk-idle 2.8s ease-in-out infinite; }
 .pk .oc:nth-child(3n) .oc-tilt { animation-delay: -.7s !important; } .pk .oc:nth-child(3n+1) .oc-tilt { animation-delay: -1.4s !important; }
@@ -116,29 +116,22 @@ body.pk-bg #view, body.pk-bg #hud { visibility: hidden; }
 
 /* ═══ aura: delata la rareza ANTES de voltear la carta ═══ */
 .pk .oc.landed:not(.flipped) .oc-back { box-shadow: 0 12px 28px rgba(0, 0, 0, .7), 0 0 0 1.5px rgba(var(--rgb), calc(var(--rim) * .9)), inset 0 0 24px rgba(var(--rgb), calc(var(--rim) * .55)); }
-.pk-aura { position: absolute; left: 50%; top: 50%; width: 215%; height: 172%; margin: -86% 0 0 -107.5%; pointer-events: none; opacity: 0; z-index: -1; transform: scale(var(--as, 1)); transition: opacity 1s ease, transform .6s var(--ease); }
+/* aura nebulosa pequeña: 3 texturas pre-renderizadas (canvas → dataURL) que giran/respiran con transform/opacity */
+.pk-aura { position: absolute; left: -45%; width: 190%; aspect-ratio: 1; top: 50%; margin-top: -95%; pointer-events: none; opacity: 0; z-index: -1; transform: scale(var(--as, 1)); transition: opacity 1s ease, transform .6s var(--ease); }
 .pk .oc.landed .pk-aura { opacity: 1; }
-.pk-aura i { position: absolute; inset: 0; border-radius: 50%; }
-.pk-aura .glow { background: radial-gradient(closest-side, rgba(var(--rgb), 1), rgba(var(--rgb), .55) 50%, rgba(var(--rgb), 0) 100%); opacity: var(--ao); animation: pk-breathe var(--bt) ease-in-out infinite; }
-.pk .oc.r-comun .pk-aura .glow { animation: none; }
-@keyframes pk-breathe { 0%, 100% { transform: scale(.9); opacity: calc(var(--ao) * .62); } 50% { transform: scale(1.07); opacity: var(--ao); } }
-.pk-aura .ring { inset: 17% 21%; border: 2px dashed rgba(var(--rgb), .75); animation: spin 11s linear infinite; opacity: .8; }
-.pk-aura .rays { inset: -4% -10%; border-radius: 0; background: center / 100% 100% no-repeat; animation: spin 16s linear infinite; opacity: .85; }
-.pk .oc.charging { --as: 1.32; }
+.pk-aura i { position: absolute; inset: 0; background: center / 100% 100% no-repeat; will-change: transform, opacity; }
+.pk-aura .n1 { opacity: calc(var(--ao) * .85); animation: pk-neb-a 34s linear infinite; }
+.pk-aura .n2 { opacity: calc(var(--ao) * .7); animation: pk-neb-b 48s linear infinite; }
+.pk-aura .n3 { opacity: var(--ao); animation: pk-breathe var(--bt) ease-in-out infinite; }
+@keyframes pk-neb-a { from { transform: rotate(0deg) scale(.92); } to { transform: rotate(360deg) scale(.92); } }
+@keyframes pk-neb-b { from { transform: rotate(0deg) scale(.78); } to { transform: rotate(-360deg) scale(.78); } }
+@keyframes pk-breathe { 0%, 100% { transform: scale(.7); opacity: calc(var(--ao) * .55); } 50% { transform: scale(.86); opacity: var(--ao); } }
+.pk .oc.charging { --as: 1.14; }
 .pk .oc.flipped .pk-aura { --as: 1; }
-.pk .oc.revealed.r-comun .pk-aura { opacity: .0; }
-.pk .oc.revealed:not(.r-comun) .pk-aura { opacity: .7; }
+.pk .oc.revealed:not(.r-comun) .pk-aura { opacity: .75; }
 .pk .oc.revealed.r-mitico .pk-aura { opacity: .95; }
 
 /* efectos DOM temporales */
-.pk-runering { position: absolute; width: 0; height: 0; pointer-events: none; }
-.pk-runering span { isolation: isolate; position: absolute; left: 0; top: 0; width: calc(var(--cw, 150px) * .12); min-width: 14px; aspect-ratio: 10 / 16; margin: -.8em 0 0 -.5em; display: block; }
-.pk-runering svg { width: 100%; height: 100%; display: block; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.pk-runering span::after { content: ''; position: absolute; inset: -90%; z-index: -1; border-radius: 50%; pointer-events: none; opacity: .5; background: radial-gradient(closest-side, currentColor, transparent); }
-.pk-rayburst { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
-.pk-rayburst i { position: absolute; left: 50%; top: 50%; width: 120vmax; height: 120vmax; margin: -60vmax 0 0 -60vmax; transform-origin: 50% 50%; animation: spin 26s linear infinite;
-  background: center / 100% 100% no-repeat; }
-.pk-rayburst i.b { width: 80vmax; height: 80vmax; margin: -40vmax 0 0 -40vmax; animation-duration: 40s; animation-direction: reverse; opacity: .6; }
 .pk canvas.pk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 20; pointer-events: none; }
 
 /* ═══ resumen ═══ */

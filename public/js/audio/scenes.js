@@ -324,6 +324,20 @@ export const SCENES = {
       drums: P(drums('half'), 0.87, 18000, 0.1, 0.08),
     },
   },
+  // Tragaperras «El Oráculo» (agente F): lounge místico y brillante, con arpa, celesta y vibráfono sobre escobillas suaves.
+  slots: {
+    swing: { ride: 0.6, mel: 0.58 }, bright: 2, gain: 0.95, label: 'oráculo de feria',
+    parts: {
+      pad: P(pad('pad', { vel: 0.5, lo: 50, hi: 76, att: 1.2 }), 0.42, 2200, 0.5, 0.06),
+      bass: P(bass('two', { skip: 0.22 }), 0.74, 12000, 0.1, 0, { lay: -0.004 }),
+      comp: P(comp('lounge', { vel: 0.42, lo: 52, hi: 74 }), 0.5, 9000, 0.2, 0.2, { jit: 0.006 }),
+      keys: P(harpArp({ vel: 0.4, every: 1 }), 0.55, 18000, 0.5, 0.12, { jit: 0.008 }),
+      lead: P(lead('celesta', { form: 'play', vel: 0.74 }), 0.95, 18000, 0.4, 0.16, { lay: 0.01, jit: 0.008 }),
+      lead2: P(lead('vibes', { role: 'lead2', vel: 0.68 }), 0.78, 18000, 0.3, 0.15),
+      color: P((pos, st, rng) => [...bellLow({ vel: 0.3 })(pos, st, rng), ...sparkle({ vel: 0.26 })(pos, st, rng)], 0.6, 18000, 0.6, 0.15),
+      drums: P(drums('half'), 0.5, 18000, 0.14, 0.08),
+    },
+  },
 };
 export const SCENE_NAMES = Object.keys(SCENES);
 export const PART_NAMES = ['pad', 'bass', 'comp', 'keys', 'lead', 'lead2', 'color', 'drums'];
@@ -334,6 +348,7 @@ export function sceneForRoute(info) {
   const view = info?.route?.view;
   switch (view) {
     case 'login': return 'login';
+    case 'slots': return 'slots';
     case 'shop': return 'tienda';
     case 'collection': return 'coleccion';
     case 'table': return info?.params?.mode === 'holdem' ? 'holdem' : 'blackjack';

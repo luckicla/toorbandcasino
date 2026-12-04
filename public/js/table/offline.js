@@ -81,7 +81,7 @@ export function createOfflineController(o) {
     players.push(b); roster.set(b.id, b);
   }
 
-  let st = engine.createGame({ players: players.map((p) => ({ ...p })), config: { ...CONFIG[mode], reveal: ['none', 'one', 'all'].includes(o.reveal) ? o.reveal : DEFAULT_REVEAL[mode] }, seed: Math.floor(rng() * 2 ** 31) });
+  let st = engine.createGame({ players: players.map((p) => ({ ...p })), config: { ...CONFIG[mode], omen: o.omen === true, reveal: ['none', 'one', 'all'].includes(o.reveal) ? o.reveal : DEFAULT_REVEAL[mode] }, seed: Math.floor(rng() * 2 ** 31) });
   let dead = false, timer = null, deadline = null, turnKey = null, idle = 0, errs = 0, handNo = 0, started = false;
   const clear = () => { if (timer != null) T.clearTimeout(timer); timer = null; };
 

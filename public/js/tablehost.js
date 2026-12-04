@@ -27,7 +27,7 @@ async function loadMountTable() {
   throw lastErr || new Error('La mesa aún no está disponible.');
 }
 
-export async function mountTableView(root, { mode, online, roomId, onExit, reveal }) {
+export async function mountTableView(root, { mode, online, roomId, onExit, reveal, omen, deck, stakes }) {
   const holder = h('div.table-host');
   const status = h('div.table-status', loading(online ? 'Tomando asiento…' : 'Preparando la mesa…'));
   root.append(holder, status);
@@ -71,6 +71,7 @@ export async function mountTableView(root, { mode, online, roomId, onExit, revea
     try { mountTable = await loadMountTable(); } catch (e) { console.error(e); return fail('La mesa de juego no se ha podido cargar. Inténtalo de nuevo en unos instantes.', start); }
     if (dead) return;
     let useMode = mode;
+    let roomDeck = deck || null;   // baraja de la sala: online la dicta la sala; en práctica, la elegida
     if (online) {
       const ok = await socket.ready(8000);
       if (dead) return;
@@ -91,18 +92,19 @@ export async function mountTableView(root, { mode, online, roomId, onExit, revea
       // Sin sala ni error: nada ha contestado. No se monta una mesa a ciegas (modo equivocado, «Tomando asiento…» eterno).
       if (!info.room) return fail('La mesa no responde. Comprueba tu conexión e inténtalo de nuevo.', start);
       useMode = info.room?.mode || useMode;
+      if (info.room?.deck) roomDeck = info.room.deck;
       try { introDone?.setRoom?.(info.room); } catch { /* */ }
     }
     if (dead) return;
     try {
       const askLeave = () => confirmDialog({
         title: 'Salir de la mesa',
-        text: online ? 'Si te levantas ahora, la mano en curso se da por perdida y recuperas el resto de tus fichas.' : '¿Seguro que quieres dejar la partida de práctica?',
+        text: online ? (useMode === 'roulette' ? 'Si te levantas, recuperas las fichas que tienes en la mesa. Las apuestas de la ronda en curso que aún no han girado se te devuelven.' : 'Si te levantas ahora, la mano en curso se da por perdida y recuperas el resto de tus fichas.') : '¿Seguro que quieres dejar la partida de práctica?',
         confirmLabel: 'Salir', cancelLabel: 'Seguir jugando', danger: true,
       });
       const exitTable = () => { leaving = true; setLeaveGuard(null); showModeOutro(() => onExit?.(), { mode: useMode }); };
       if (online) watchFirstState();
-      const res = await mountTable(holder, { mode: useMode, online: !!online, roomId, reveal, socket: online ? socket : undefined, onExit: exitTable, confirmExit: askLeave });
+      const res = await mountTable(holder, { mode: useMode, online: !!online, roomId, reveal, omen, deck: roomDeck, stakes, socket: online ? socket : undefined, onExit: exitTable, confirmExit: askLeave });
       setLeaveGuard(askLeave);
       dispose = res;
       status.remove();

@@ -7,8 +7,11 @@ import { HttpError } from './http.js';
 import * as ws from './ws.js';
 import { ARCANA } from '../shared/arcana.js';
 import { REVEALS, normReveal } from '../shared/engine/cards.js';
-import { loadoutWithLevels } from './shop.js';
+import { loadoutWithLevels, listOwnedDecks, getEquippedDeck } from './shop.js';
+import { DECKS } from '../shared/decks.js';
 import { toPublic, userById, cleanText } from './users.js';
+import { STAKE_UNITS } from '../shared/roulette.js';
+import { recordRound } from './roulette.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENGINE_DIR = process.env.ENGINE_DIR ? path.resolve(process.env.ENGINE_DIR) : path.join(ROOT, 'shared', 'engine');
@@ -22,15 +25,21 @@ const MAX_ROOMS_PER_USER = 3;
 const BOT_DELAY = [800, 1600];
 const MAX_CHAT = 200;
 const MAX_TIMEOUTS = 3;
+const IDLE_KICK_ROUNDS = 8; // ruleta: rondas seguidas sin apostar antes de retirar a alguien
+/** Sala de espera al entrar el primer humano (TBC_LOBBY_MS=0 la desactiva; se lee en cada uso para las pruebas). */
+export const LOBBY_MS = 10_000;
+const lobbyMs = () => { const v = process.env.TBC_LOBBY_MS; const n = v === undefined || v === '' ? LOBBY_MS : Number(v); return Number.isFinite(n) ? Math.max(0, n) : LOBBY_MS; };
 
 const STAKES = {
   blackjack: { low: { minBet: 10, maxBet: 100 }, mid: { minBet: 50, maxBet: 500 }, high: { minBet: 250, maxBet: 2500 } },
   holdem: { low: { smallBlind: 5, bigBlind: 10 }, mid: { smallBlind: 25, bigBlind: 50 }, high: { smallBlind: 125, bigBlind: 250 } },
+  roulette: { low: { unit: STAKE_UNITS.low }, mid: { unit: STAKE_UNITS.mid }, high: { unit: STAKE_UNITS.high } }, // unit = ficha mínima
 };
-const LIMITS = { blackjack: [1, 6], holdem: [2, 9] };
+const LIMITS = { blackjack: [1, 6], holdem: [2, 9], roulette: [1, 8] };
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sin I, O, 0, 1
 const BOT_NAMES = ['Sibila', 'Cagliostro', 'Hécate', 'Paracelso', 'Morgana', 'Nostradamus', 'Circe', 'Zoroastro', 'Mefisto', 'Selene'];
 
+const DECKS_BY_ID = Object.fromEntries(DECKS.map((d) => [d.id, d]));
 const rooms = new Map(); // id -> room
 const byCode = new Map();
 const userRoom = new Map(); // userId -> room
@@ -46,7 +55,7 @@ const rand = (a, b) => a + Math.floor(rng() * (b - a + 1));
 // --- motores ---
 const engines = new Map();
 export async function getEngine(mode) {
-  if (mode !== 'blackjack' && mode !== 'holdem') throw new HttpError(400, 'Modo de juego no válido');
+  if (mode !== 'blackjack' && mode !== 'holdem' && mode !== 'roulette') throw new HttpError(400, 'Modo de juego no válido');
   if (engines.has(mode)) return engines.get(mode);
   let mod;
   try { mod = await import(pathToFileURL(path.join(ENGINE_DIR, `${mode}.js`)).href); }
@@ -68,16 +77,16 @@ function genCode() {
   throw new HttpError(503, 'No se pudo generar un código de sala');
 }
 
-const buyInOf = (room) => (room.mode === 'blackjack' ? room.config.minBet : room.config.bigBlind) * 100;
-const minChips = (room) => (room.mode === 'blackjack' ? room.config.minBet : 1);
-const minPlayers = (room) => (room.mode === 'blackjack' ? 1 : 2);
+const buyInOf = (room) => (room.mode === 'roulette' ? room.config.unit : room.mode === 'blackjack' ? room.config.minBet : room.config.bigBlind) * 100;
+const minChips = (room) => (room.mode === 'roulette' ? room.config.unit : room.mode === 'blackjack' ? room.config.minBet : 1);
+const minPlayers = (room) => (room.mode === 'holdem' ? 2 : 1);
 const humanCount = (room) => room.seats.size;
 const seatCount = (room) => room.seats.size + room.botIds.size;
 
 export function summary(room, { withCode = false } = {}) {
   const s = {
     id: room.id, name: room.name, mode: room.mode, private: room.private,
-    players: seatCount(room), maxPlayers: room.maxPlayers, stakes: room.stakes, reveal: room.reveal,
+    players: seatCount(room), maxPlayers: room.maxPlayers, stakes: room.stakes, reveal: room.reveal, omen: !!room.omen, deck: room.deck,
   };
   if (withCode) s.code = room.code;
   return s;
@@ -87,7 +96,8 @@ function roomMessage(room) {
   const players = [];
   for (const [uid, seat] of room.seats) players.push({ ...seat.pub, id: String(uid) });
   for (const [id, b] of room.botIds) players.push({ username: b.name, displayName: b.name, bio: '', avatarUrl: null, level: 1, id, bot: true });
-  return { t: 'room', room: { ...summary(room), players } };
+  const lobby = room.lobby ? { until: room.lobby.until, serverNow: Date.now(), ready: [...room.lobby.ready].map(String) } : null;
+  return { t: 'room', room: { ...summary(room), players, lobby } };
 }
 
 export const listPublic = () => [...rooms.values()].filter((r) => !r.private && !r.closed).map((r) => summary(r));
@@ -95,6 +105,16 @@ export function summaryByCode(code) {
   if (typeof code !== 'string') return null;
   const r = byCode.get(code.toUpperCase().slice(0, 8));
   return r && !r.closed ? summary(r) : null;
+}
+
+/** Baraja de la sala: {id, exotic}. Sin indicar, la equipada del creador; indicada, debe poseerla (la exótica solo si posee la exótica). */
+function resolveRoomDeck(userId, given) {
+  if (given == null) return getEquippedDeck(userId);
+  if (typeof given !== 'object' || typeof given.id !== 'string' || (given.exotic !== undefined && typeof given.exotic !== 'boolean')) throw new HttpError(400, 'Baraja no válida');
+  if (!DECKS_BY_ID[given.id]) throw new HttpError(400, 'Baraja desconocida');
+  const exotic = given.exotic === true;
+  if (!listOwnedDecks(userId).some((d) => d.id === given.id && d.exotic === exotic)) throw new HttpError(403, exotic ? 'No posees esa baraja exótica' : 'No posees esa baraja');
+  return { id: given.id, exotic };
 }
 
 export async function createRoom(user, opts) {
@@ -108,7 +128,10 @@ export async function createRoom(user, opts) {
   if (o.private !== undefined && typeof o.private !== 'boolean') throw new HttpError(400, 'Dato "private" no válido');
   if (o.bots !== undefined && typeof o.bots !== 'boolean') throw new HttpError(400, 'Dato "bots" no válido');
   if (o.reveal != null && !REVEALS.includes(o.reveal)) throw new HttpError(400, 'Cartas visibles no válidas (none, one o all)');
+  if (o.omen !== undefined && typeof o.omen !== 'boolean') throw new HttpError(400, 'Dato "omen" no válido');
   const reveal = normReveal(mode, o.reveal);
+  const omen = o.omen === true;
+  const deck = resolveRoomDeck(user.id, o.deck);
   const code = genCode();
   const name = typeof o.name === 'string' ? cleanText(o.name).slice(0, 32) : '';
   if (rooms.size >= MAX_ROOMS) throw new HttpError(503, 'Demasiadas salas abiertas. Inténtalo más tarde.');
@@ -117,11 +140,11 @@ export async function createRoom(user, opts) {
   if (mine >= MAX_ROOMS_PER_USER) throw new HttpError(429, 'Ya tienes demasiadas salas abiertas');
   const room = {
     id: randomBytes(6).toString('hex'), code, name: name || `Mesa ${code}`, mode, private: !!o.private,
-    maxPlayers, stakes: o.stakes, bots: o.bots === true, reveal,
-    creatorId: user.id, createdAt: Date.now(), config: { ...STAKES[mode][o.stakes], reveal },
+    maxPlayers, stakes: o.stakes, bots: o.bots === true && mode !== 'roulette', reveal, omen, deck,
+    creatorId: user.id, createdAt: Date.now(), config: { ...STAKES[mode][o.stakes], reveal, omen },
     engine: await getEngine(mode), state: null,
     seats: new Map(), botIds: new Map(), botSeq: 0,
-    inHand: false, handEnded: false, waiting: false, timer: null, turn: null, handHumans: new Set(), stuck: 0, closed: false,
+    inHand: false, handEnded: false, waiting: false, lobby: null, timer: null, turn: null, handHumans: new Set(), stuck: 0, closed: false,
   };
   rooms.set(room.id, room);
   byCode.set(room.code, room);
@@ -206,15 +229,47 @@ function syncBots(room) {
   while (seatCount(room) > room.maxPlayers && room.botIds.size) removeBot(room, room.botIds.keys().next().value);
 }
 
+function openLobby(room) {
+  const ms = lobbyMs();
+  if (ms <= 0 || room.lobby || room.mode === 'roulette') return; // la ruleta gira sin parar: se entra y se apuesta en cualquier momento
+  room.lobby = { until: Date.now() + ms, ready: new Set(), timer: setTimeout(() => endLobby(room), ms) };
+}
+
+function endLobby(room) {
+  const l = room.lobby;
+  if (!l) return;
+  clearTimeout(l.timer);
+  room.lobby = null;
+  if (room.closed) return;
+  broadcastRoom(room);
+  if (!room.inHand) { if (room.state) broadcast(room, []); ensureCycle(room); }
+}
+
+/** Todos los humanos sentados están listos: la mano empieza ya. */
+function checkLobbyReady(room) {
+  if (!room.lobby || !room.seats.size) return;
+  for (const uid of room.seats.keys()) if (!room.lobby.ready.has(uid)) return;
+  endLobby(room);
+}
+
+function ready(conn) {
+  const room = userRoom.get(conn.userId);
+  if (!room) return conn.send({ t: 'error', error: 'No estás en una sala' });
+  if (!room.lobby || room.lobby.ready.has(conn.userId)) return; // sin espera (mano en marcha): se ignora
+  room.lobby.ready.add(conn.userId);
+  broadcastRoom(room);
+  checkLobbyReady(room);
+}
+
 function ensureCycle(room) {
-  if (room.closed || room.inHand || room.timer || !room.state) return;
+  if (room.closed || room.inHand || room.timer || room.lobby || !room.state) return;
   room.waiting = false;
   room.timer = setTimeout(() => startHandNow(room), 1500);
 }
 
 function startHandNow(room) {
   room.timer = null;
-  if (room.closed || !room.state) return;
+  if (room.closed || !room.state || room.lobby) return;
   try {
     // Humanos sin fichas suficientes salen de la mesa.
     for (const uid of [...room.seats.keys()]) {
@@ -272,15 +327,27 @@ function commit(room, events) {
     const key = p.phase === 'betting' ? 'betting' : actors[0];
     const t = room.turn;
     if (!t || t.actor !== key || t.phase !== p.phase || t.forceReset) {
-      room.turn = { actor: key, phase: p.phase, deadline: Date.now() + TURN_MS, forceReset: false };
+      room.turn = { actor: key, phase: p.phase, deadline: Date.now() + (p.turnMs || TURN_MS), forceReset: false };
     }
   } else room.turn = null;
   room.state.deadline = room.turn ? room.turn.deadline : null; // el motor lo expone en la vista
   broadcast(room, events);
-  arm(room, actors);
+  arm(room, actors, p);
 }
 
-function arm(room, actors) {
+/** Ruleta: fases sin actor (giro de la bola) que avanzan con reloj: el motor las cierra con advance(). */
+function wakeMove(room) {
+  room.timer = null;
+  if (room.closed || !room.inHand) return;
+  let r;
+  try { r = room.engine.advance(room.state, rng, Date.now()); } catch (e) { console.error('advance', e.message); r = null; }
+  if (!r || r.error || !r.state) { room.timer = setTimeout(() => commit(room, []), 1000); return; }
+  room.state = r.state;
+  commit(room, r.events || []);
+}
+
+function arm(room, actors, p) {
+  if (!actors.length && p && p.wakeAt != null && typeof room.engine.advance === 'function') { room.timer = setTimeout(() => wakeMove(room), Math.max(0, p.wakeAt - Date.now())); return; }
   if (!actors.length) { room.timer = setTimeout(() => commit(room, []), 1000); return; }
   const bot = actors.find((id) => room.botIds.has(id));
   if (bot) {
@@ -335,7 +402,8 @@ function timeoutMove(room, actors) {
     try { action = room.engine.timeoutAction(room.state, actor); } catch (e) { console.error('timeoutAction', e.message); }
     const r = action ? applyFor(room, actor, action) : { error: 'sin acción' };
     if (r.error) { stuckKick(room, actor); return; }
-    seat.timeouts++;
+    // Ruleta: quien mira sin apostar no cuenta como inactivo hasta pasar varias rondas seguidas.
+    if (room.mode === 'roulette') { if ((room.engine.idleRounds?.(room.state, actor) ?? 0) < IDLE_KICK_ROUNDS) continue; seat.timeouts = MAX_TIMEOUTS; } else seat.timeouts++;
     if (seat.timeouts >= MAX_TIMEOUTS) {
       ws.sendToUser(uid, { t: 'error', error: 'Te has retirado de la mesa por inactividad' });
       leaveSeat(room, uid, 'afk');
@@ -353,7 +421,7 @@ function finishHand(room) {
     if (c !== null) { room.seats.get(uid).lastChips = c; q('UPDATE seats SET chips = ? WHERE user_id = ?').run(c, uid); }
   }
   clearTimer(room);
-  room.timer = setTimeout(() => startHandNow(room), BETWEEN_HANDS_MS);
+  room.timer = setTimeout(() => startHandNow(room), room.engine.BETWEEN_MS || BETWEEN_HANDS_MS);
 }
 
 function recordStats(room) {
@@ -364,12 +432,17 @@ function recordStats(room) {
   const won = new Map(); // uid -> importe ganado
   if (room.mode === 'holdem') {
     for (const w of v.winners || []) if (w && Number(w.amount) > 0) won.set(String(w.id), (won.get(String(w.id)) || 0) + Number(w.amount));
+  } else if (room.mode === 'roulette') {
+    for (const p of v.players || []) if (p.result && Number(p.result.net) > 0) won.set(String(p.id), Number(p.result.payout));
   } else {
     for (const p of v.players || []) if (p.result && Number(p.result.delta) > 0) won.set(String(p.id), Number(p.result.delta));
   }
+  const staked = room.mode === 'roulette' ? new Set((v.players || []).filter((p) => p.result && p.result.stake > 0).map((p) => String(p.id))) : null;
+  if (room.mode === 'roulette') { try { recordRound(room.id, v, room.handHumans); } catch (e) { console.error('ruleta', e.message); } }
   tx(() => {
     for (const uid of room.handHumans) {
       const id = String(uid);
+      if (staked && !staked.has(id)) continue; // en la ruleta solo cuentan quienes apostaron
       const amount = Math.floor(won.get(id) || 0);
       const win = amount > 0;
       q('INSERT OR IGNORE INTO stats (user_id) VALUES (?)').run(uid);
@@ -418,6 +491,7 @@ function joinRoom(conn, ref) {
     id: String(uid), name: user.display_name || user.username, avatarUrl: user.avatar_file ? `/avatars/${user.avatar_file}` : null,
     chips: buyIn, arcana: loadoutWithLevels(uid), bot: false,
   };
+  const firstHuman = humanCount(room) === 0 && !room.inHand;
   try {
     if (!room.state) {
       room.seats.set(uid, seat);
@@ -442,6 +516,7 @@ function joinRoom(conn, ref) {
     refund(uid, buyIn);
     return conn.send({ t: 'error', error: 'No se pudo entrar en la sala' });
   }
+  if (firstHuman) openLobby(room);
   broadcastRoom(room);
   ws.notifyFriendsOf(uid);
   if (room.inHand) commit(room, []); else { broadcast(room, []); ensureCycle(room); }
@@ -480,8 +555,10 @@ function leaveSeat(room, uid, reason) {
   ws.sendToUser(uid, { t: 'left', reason, refunded: chips });
   ws.notifyFriendsOf(uid);
   if (humanCount(room) === 0) { closeRoom(room, 'empty'); return; }
+  if (room.lobby) room.lobby.ready.delete(uid);
   broadcastRoom(room);
   if (room.inHand) commit(room, []);
+  checkLobbyReady(room);
 }
 
 export function leaveUser(uid, reason = 'leave') {
@@ -493,6 +570,7 @@ function closeRoom(room, reason) {
   if (room.closed) return;
   room.closed = true;
   clearTimer(room);
+  if (room.lobby) { clearTimeout(room.lobby.timer); room.lobby = null; }
   for (const uid of [...room.seats.keys()]) {
     const seat = room.seats.get(uid);
     if (seat.grace) clearTimeout(seat.grace);
@@ -528,7 +606,7 @@ function chat(conn, text) {
 }
 
 // --- acciones de jugador ---
-const ACTION_TYPES = new Set(['bet', 'hit', 'stand', 'double', 'fold', 'check', 'call', 'raise', 'allin', 'arcana']);
+const ACTION_TYPES = new Set(['bet', 'hit', 'stand', 'double', 'fold', 'check', 'call', 'raise', 'allin', 'arcana', 'bets', 'confirm']);
 
 function sanitizeAction(a) {
   if (!a || typeof a !== 'object' || Array.isArray(a) || typeof a.type !== 'string' || !ACTION_TYPES.has(a.type)) return null;
@@ -536,6 +614,16 @@ function sanitizeAction(a) {
   if (a.amount !== undefined) {
     if (!Number.isSafeInteger(a.amount) || a.amount < 0 || a.amount > 1e12) return null;
     out.amount = a.amount;
+  }
+  if (a.type === 'bets') { // ruleta: lista completa de apuestas del jugador (el motor valida casillas, múltiplos y límites)
+    if (!Array.isArray(a.bets) || a.bets.length > 160) return null;
+    out.bets = [];
+    for (const b of a.bets) {
+      if (!b || typeof b !== 'object' || typeof b.kind !== 'string' || b.kind.length > 12 || !Number.isSafeInteger(b.amount) || b.amount <= 0 || b.amount > 1e12) return null;
+      if (b.nums !== undefined && (!Array.isArray(b.nums) || b.nums.length > 6 || !b.nums.every(Number.isSafeInteger))) return null;
+      out.bets.push({ kind: b.kind, nums: b.nums || [], amount: b.amount });
+    }
+    if (a.ready === true) out.ready = true;
   }
   if (a.type === 'arcana') {
     if (typeof a.id !== 'string' || a.id.length > 40) return null;
@@ -568,6 +656,12 @@ function onMessage(conn, msg) {
     case 'leave': { if (!userRoom.has(conn.userId)) return conn.send({ t: 'error', error: 'No estás en una sala' }); return leaveUser(conn.userId, 'leave'); }
     case 'act': return act(conn, msg.action);
     case 'chat': return chat(conn, msg.text);
+    case 'ready': { // ruleta: {t:'ready', ready:true} = «Listo» de la ronda; sin `ready`, el «Estoy listo» de la sala de espera
+      if (msg.ready === true && userRoom.get(conn.userId)?.mode === 'roulette') return act(conn, { type: 'confirm' });
+      return ready(conn);
+    }
+    case 'bets': return act(conn, { type: 'bets', bets: msg.bets, ready: msg.ready === true }); // ruleta: reemplaza TODAS tus apuestas
+    case 'clear': return act(conn, { type: 'bets', bets: [] });
     default: return conn.send({ t: 'error', error: 'Mensaje desconocido' });
   }
 }

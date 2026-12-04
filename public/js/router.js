@@ -14,6 +14,7 @@ const ROUTES = [
   { pattern: '/friends', view: 'friends' },
   { pattern: '/table/:roomId', view: 'table' },
   { pattern: '/offline/:mode', view: 'offline' },
+  { pattern: '/slots', view: 'slots' },
 ].map((r) => ({ ...r, re: new RegExp('^' + r.pattern.replace(/:[a-zA-Z]+/g, '([^/]+)') + '/?$'), keys: [...r.pattern.matchAll(/:([a-zA-Z]+)/g)].map((m) => m[1]) }));
 
 const listeners = new Set();

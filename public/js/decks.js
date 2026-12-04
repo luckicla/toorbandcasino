@@ -2,7 +2,7 @@
 // Se cargan dinámicamente; si faltan, se usan las cartas clásicas para que nada se rompa.
 import { store } from './store.js';
 import { playingCardSVG, cardBackSVG } from './assets.js';
-import { memoArt } from '../shared/art/cache.js';
+import { memoArt, svgImgHtml } from '../shared/art/cache.js';
 
 export let DECKS = [];
 export let DEFAULT_DECK = 'grabado';
@@ -74,8 +74,9 @@ export function tablePainters(deck) {
   const cache = new Map();
   const memo = (k, fn) => { if (!cache.has(k)) cache.set(k, fn()); return cache.get(k); };
   return {
-    card: (c) => memo(c ? c.r + c.s : '-', () => deckCard(d.id, c, d.exotic)),
-    back: () => memo('back', () => deckBack(d.id, d.exotic)),
+    // <img> + texto en línea cuando procede (mismo dibujo, 1–2 nodos en vez de cientos; ver svgImgHtml); si no, SVG en línea como antes
+    card: (c) => memo(c ? c.r + c.s : '-', () => svgImgHtml(deckCard(d.id, c, d.exotic), { label: c ? c.r + c.s : '' })),
+    back: () => memo('back', () => svgImgHtml(deckBack(d.id, d.exotic))),
   };
 }
 

@@ -87,4 +87,15 @@ export const A = {
   rooms: () => get('api/rooms'),
   createRoom: (r) => post('api/rooms', r),
   roomByCode: (c) => get('api/rooms/code/' + enc(c)),
+  // Tragaperras «El Oráculo»: el servidor sortea y paga; el cliente solo anima.
+  slots: () => get('api/slots'),
+  slotSpin: (perLine, lines, nonce, machine = 'oraculo') => post('api/slots/spin', { machine, perLine, lines, nonce }),
+  slotBonusPick: (bonusId, index) => post('api/slots/bonus/pick', { bonusId, index }),
+  slotHistory: (limit = 50) => get('api/slots/history?limit=' + limit),
+  slotStats: () => get('api/slots/stats'),
+  slotJackpot: () => get('api/slots/jackpot'),
+  slotClaim: (id) => post('api/slots/mission/claim', { id }),
+  bestiary: () => get('api/bestiary'),
+  playLimits: () => get('api/play-limits'),
+  setPlayLimits: (b) => put('api/play-limits', b),
 };

@@ -7,8 +7,7 @@ import { loadArt, logoMarkSVG } from './assets.js';
 import { h, $, countTo, toast, reducedMotion } from './ui.js';
 import { icon, coin } from './icons.js';
 import { avatarWithFrame } from './cosmeticsui.js';
-import { music, sceneForRoute } from './audio/music.js';
-import './contextmenu.js'; // menús contextuales (clic derecho / pulsación larga)
+// Audio (≈90 KB) y menús contextuales (≈37 KB) no hacen falta para el primer pintado: se cargan tras él (ver `cargaDiferida`).
 
 /* ───────── Ambiente: estrellas, polvo flotante, resplandor de velas ───────── */
 function buildAmbient() {
@@ -63,25 +62,43 @@ function buildHud() {
 }
 
 /* ───────── Arranque ───────── */
+/** Módulos que no bloquean el primer pintado: menús contextuales y música (el audio exige un gesto del usuario de todos modos). */
+function cargaDiferida() {
+  let armed = false;
+  const idle = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 1500 }) : (f) => setTimeout(f, 400);
+  const go = () => {
+    import('./contextmenu.js').catch((e) => console.warn('[contextmenu]', e));   // menús contextuales (clic derecho / pulsación larga)
+    import('./audio/music.js').then(({ music, sceneForRoute }) => {
+      music.init();
+      const cur = currentRoute();
+      if (cur) music.setScene(sceneForRoute(cur));
+      onRoute((info) => music.setScene(sceneForRoute(info)));
+    }).catch((e) => console.warn('[audio]', e));
+  };
+  onRoute(() => { if (!armed) { armed = true; idle(go); } });
+}
+
 async function boot() {
   buildAmbient();
-  await loadArt();
   onUnauthorized(() => {
     if (!store.user) return;
     store.setUser(null);
     toast('Tu sesión se ha cerrado. Vuelve a entrar.', 'warn');
     navigate('/login');
   });
+  // La sesión y el arte se piden a la vez (antes iban en serie: −1 viaje de red, mucho más con Supabase).
+  const me = A.me().then((r) => ({ user: r.user }), (e) => ({ error: e }));
+  await loadArt();
   try {
-    const { user } = await A.me();
-    store.setUser(user);
+    const r = await me;
+    if (r.error) throw r.error;
+    store.setUser(r.user);
   } catch (e) {
     store.setUser(null);
     if (e.status === 0) toast(e.message, 'err', 6000);
   }
   buildHud();
-  music.init();
-  onRoute((info) => music.setScene(sceneForRoute(info)));
+  cargaDiferida();
   // Presencia: aviso discreto cuando un amigo se conecta.
   let first = true; const seen = new Map();
   socket.onPresence((p) => {

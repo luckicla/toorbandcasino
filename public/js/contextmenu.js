@@ -6,6 +6,7 @@ import { store } from './store.js';
 import { socket } from './socket.js';
 import { navigate, currentRoute, refreshRoute } from './router.js';
 import { ARCANA, arcanaOf } from './assets.js';
+import { arcanaTextInto } from './arcanarich.js';
 import { h, toast, toastError, openModal, confirmDialog, copyText } from './ui.js';
 import { icon } from './icons.js';
 
@@ -458,7 +459,7 @@ const GAMES = [['bj', 'Blackjack'], ['holdem', "Hold'em"]];
 function readEffect(a, orient) {
   const up = orient === 'upright';
   const body = h('div.stack', { style: 'display:grid;gap:.7rem' }, GAMES.map(([k, label]) =>
-    h('div.fx-box.' + orient, { style: 'min-height:0' }, h('div.fx-head', h('span', { html: ico(up ? 'arrowup' : 'swap', 16) }), label), h('p', a[orient]?.[k] || 'Sin descripción.'))));
+    h('div.fx-box.' + orient, { style: 'min-height:0' }, h('div.fx-head', h('span', { html: ico(up ? 'arrowup' : 'swap', 16) }), label), arcanaTextInto(h('p'), a.id, k, orient, 1))));
   openModal({ title: `${a.name} · ${up ? 'Derecho' : 'Invertido'}`, content: h('div', h('p.dim.small', { style: 'margin:0 0 .7rem' }, up ? 'Te beneficia a ti.' : 'Maldice a un rival o a la banca.'), body), actions: [{ label: 'Cerrar', kind: 'ghost' }] });
 }
 const effectItem = (a) => ({ label: 'Leer efecto', icon: 'book', submenu: [

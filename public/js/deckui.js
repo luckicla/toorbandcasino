@@ -2,6 +2,7 @@
 // caja 2.5D (caras CSS 3D con el arte de shared/art/deckboxes.js), abanico 2.5D, silueta bloqueada de la exótica,
 // visor grande y confirmación de compra.
 import { h, fromHTML, tilt, fmt, openModal, toastError } from './ui.js';
+import { whenVisible } from './lazy.js';
 import { icon, coin } from './icons.js';
 import { svgMask, arcanaOf } from './assets.js';
 import { DEFAULT_DECK, EXOTIC_ODDS, DECK_BOX_EXOTIC_ODDS, deckCard, deckBack, deckPreview, deckBox, exoticRange, pct } from './decks.js';
@@ -41,17 +42,18 @@ const BOX_CARDS = [{ r: 'A', s: 'S' }, { r: 'K', s: 'H' }, { r: 'Q', s: 'D' }, {
  * Caja de baraja 2.5D: seis caras CSS 3D (frente, trasera, dos lomos, fondo y tapa con bisagra) pintadas con deckBoxSVG.
  * Gira con el ratón/giroscopio (tilt), flota y tiene brillo especular (--mx/--my).
  *  opciones: exotic, silhouette (bloqueada), index (desfase de la flotación), still (sin flotar), tiltMax,
- *            cards (n cartas dentro de la caja, para la escena de apertura), full (trasera + interior), spin (arrastrar para girar del todo).
+ *            cards (n cartas dentro de la caja, para la escena de apertura), full (trasera + interior), spin (arrastrar para girar del todo),
+ *            lazy (rejillas largas: el arte de las caras se construye cuando la caja se acerca a la pantalla; mismo resultado final).
  *  devuelve: { el, dispose, parts } — parts: box, tilt, hinge, seal, cards[], setExotic(x), breakSeal(), dims().
  */
-export function deckBox3D(id, { exotic = false, silhouette = false, index = 0, still = false, tiltMax = 16, cards = 0, full = false, spin = false } = {}) {
+export function deckBox3D(id, { exotic = false, silhouette = false, index = 0, still = false, tiltMax = 16, cards = 0, full = false, spin = false, lazy = false } = {}) {
   let exo = !!exotic;
   const openable = cards > 0 || full;
   const root = h('div.bx3d' + (exo ? '.exo' : '') + (silhouette ? '.sil' : '') + (still ? '.still' : '') + (spin ? '.spin' : ''), { style: { '--fd': -index * 0.9 + 's' } });
   const art = (face, o = {}) => fromHTML(deckBox(id, { exotic: exo, face, ...o }), 'bx-art');
   const faces = [];
   const mk = (cls, face, o = {}, glare = false) => {
-    const f = h('div.bx-face.' + cls, art(face, o), glare && h('div.bx-glare'));
+    const f = h('div.bx-face.' + cls, glare && h('div.bx-glare'));
     f._art = [face, o];
     faces.push(f);
     return f;
@@ -65,7 +67,14 @@ export function deckBox3D(id, { exotic = false, silhouette = false, index = 0, s
   const lid = h('div.bx-lid', lidOut, lidIn);
   const hinge = h('div.bx-hinge', lid);
   const hole = openable ? mk('bx-hole', 'top', { open: true }) : null;
-  const seal = silhouette ? null : h('div.bx-seal', art('seal'));
+  const seal = silhouette ? null : h('div.bx-seal');
+  // El arte de cada cara (SVG en línea, 20–30 KB) se inserta aquí: de inmediato, o al acercarse a la pantalla si `lazy`.
+  let filled = false;
+  const fill = () => {
+    if (filled) return; filled = true;
+    for (const f of faces) f.prepend(art(...f._art));
+    seal?.prepend(art('seal'));
+  };
   const cardEls = [];
   for (let i = 0; i < cards; i++) {
     const cd = BOX_CARDS[i % BOX_CARDS.length];
@@ -78,6 +87,7 @@ export function deckBox3D(id, { exotic = false, silhouette = false, index = 0, s
   if (silhouette) tl.append(h('span.bx-lock', { html: icon('lock', 30) }));
   root.append(h('div.bx3d-float', h('div.bx3d-spin', tl)), h('div.bx3d-shadow'));
   const offTilt = still ? () => {} : tilt(root, { max: tiltMax });
+  const offLazy = lazy ? whenVisible(root, fill) : (fill(), () => {});
 
   // giro completo arrastrando (visor)
   let offSpin = () => {};
@@ -104,6 +114,7 @@ export function deckBox3D(id, { exotic = false, silhouette = false, index = 0, s
     /** Cambia el arte a la versión normal/exótica (la usa la transformación de la apertura). */
     setExotic(x) {
       exo = !!x; root.classList.toggle('exo', exo);
+      if (!filled) { for (const c of cardEls) { const [b, fr] = c.querySelectorAll('.bx-ca'); b.innerHTML = deckBack(id, exo); fr.innerHTML = deckCard(id, c._card, exo); } return; }   // aún sin pintar (lazy): se pintará ya con la nueva versión
       for (const f of faces) { const [face, o] = f._art; f.querySelector('.bx-art')?.replaceWith(art(face, o)); }
       if (seal) { const old = seal.querySelector('.bx-art'); if (old) old.replaceWith(art('seal')); }
       for (const c of cardEls) { const [b, fr] = c.querySelectorAll('.bx-ca'); b.innerHTML = deckBack(id, exo); fr.innerHTML = deckCard(id, c._card, exo); }
@@ -117,7 +128,7 @@ export function deckBox3D(id, { exotic = false, silhouette = false, index = 0, s
       return { l, r };
     },
   };
-  return { el: root, dispose() { offTilt(); offSpin(); }, parts };
+  return { el: root, dispose() { offLazy(); offTilt(); offSpin(); }, parts };
 }
 
 /** Cómo se consigue la exótica: «2 % al abrir su caja · también en sobres (0,3 % – 3 %)». */

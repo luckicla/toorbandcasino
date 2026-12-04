@@ -173,7 +173,7 @@ function browser(fake, user, { mode, timing, guestTiming } = {}) {
   return { socket, client, got, me, user };
 }
 
-const FAST = { turnMs: 400, betweenHandsMs: 40, botDelay: [1, 3], startDelayMs: 10, graceMs: 150 };
+const FAST = { lobbyMs: 0, turnMs: 400, betweenHandsMs: 40, botDelay: [1, 3], startDelayMs: 10, graceMs: 150 };
 const GFAST = { joinRetryMs: 40, joinTimeoutMs: 1500, leaveWaitMs: 400, heartbeatMs: 60, hostReturnMs: 300 };
 
 async function seatHostAndGuest(mode, { guestAutoplay = true, hostAutoplay = true } = {}) {
@@ -336,6 +336,54 @@ test('un segundo invitado entra con la mesa en marcha y no ve cartas ajenas', as
   } finally { await host.socket.disconnect(); await guest.socket.disconnect(); await g2.socket.disconnect(); }
 });
 
+test('sala de espera: la mano espera al primer humano 10 s o a que todos estén listos; quien entra con la partida en marcha no la para', async () => {
+  const roomId = uuid(920);
+  const fake = createFakeSupabase({ mode: 'blackjack', roomId, hostId: HOST.id });
+  const LOBBY = { ...FAST, lobbyMs: 1500 };
+  const host = browser(fake, HOST, { mode: 'blackjack', timing: LOBBY, guestTiming: GFAST });
+  const guest = browser(fake, GUEST, { mode: 'blackjack', timing: LOBBY, guestTiming: GFAST });
+  const g2 = browser(fake, GUEST2, { mode: 'blackjack', timing: LOBBY, guestTiming: GFAST });
+  const handNo = (b) => Math.max(0, ...b.got.state.map((m) => m.view.handNo || 0));
+  try {
+    host.socket.send({ t: 'join', roomId });
+    const r0 = await until(() => host.got.room.find((m) => m.room.lobby), 4000, 'room con espera');
+    assert.ok(r0.room.lobby.until > Date.now() && r0.room.lobby.until - r0.room.lobby.serverNow <= 1500);
+    guest.socket.send({ t: 'join', roomId });
+    await until(() => guest.got.room.some((m) => m.room.lobby), 4000, 'el invitado ve la espera');
+    await sleep(400); // muy por encima del arranque normal (10 ms)
+    assert.equal(handNo(host), 0, 'sin mano durante la espera');
+    assert.equal(handNo(guest), 0);
+    // todos listos adelanta el comienzo (antes de que venza el plazo)
+    host.socket.ready();
+    await until(() => guest.got.room.some((m) => m.room.lobby?.ready.includes(HOST.id)), 3000, 'ready del anfitrión difundido');
+    assert.equal(handNo(host), 0, 'falta el invitado');
+    guest.socket.ready();
+    await until(() => guest.got.room.at(-1).room.lobby === null, 3000, 'fin de la espera');
+    await until(() => handNo(guest) >= 1, 3000, 'primera mano');
+    // entra un tercero con la mano en marcha: sin espera y los demás siguen jugando
+    const before = handNo(host);
+    g2.socket.send({ t: 'join', roomId });
+    const rg = await until(() => g2.got.room.at(-1), 4000, 'sala del tercero');
+    assert.equal(rg.room.lobby, null);
+    assert.ok(rg.room.players.some((p) => p.id === GUEST2.id));
+    await until(() => g2.got.state.length, 3000, 'estado del tercero');
+    host.socket.ready(); // sin espera: se ignora
+    await until(() => handNo(host) > before, 8000, 'la mesa sigue');
+    assert.ok(!host.got.error.length && !g2.got.error.length);
+  } finally { await host.socket.disconnect(); await guest.socket.disconnect(); await g2.socket.disconnect(); }
+
+  // sin nadie listo, la espera vence sola
+  const roomId2 = uuid(921);
+  const fake2 = createFakeSupabase({ mode: 'blackjack', roomId: roomId2, hostId: HOST.id });
+  const solo = browser(fake2, HOST, { mode: 'blackjack', timing: { ...FAST, lobbyMs: 300 }, guestTiming: GFAST });
+  try {
+    solo.socket.send({ t: 'join', roomId: roomId2 });
+    await until(() => solo.got.room.some((m) => m.room.lobby), 4000);
+    await until(() => solo.got.room.at(-1).room.lobby === null, 3000, 'vencimiento');
+    await until(() => handNo(solo) >= 1, 3000, 'mano tras la espera');
+  } finally { await solo.socket.disconnect(); }
+});
+
 test('motor incompleto o apuestas inválidas: createHostRoom lo rechaza', () => {
   assert.throws(() => createHostRoom({ room: { mode: 'holdem', stakes: 'low', maxPlayers: 4 }, hostId: 'x', engine: {}, send() {}, rpc() {} }), /incompleto/);
   assert.throws(() => createHostRoom({ room: { mode: 'holdem', stakes: 'nope', maxPlayers: 4 }, hostId: 'x', engine: ENGINES.holdem, send() {}, rpc() {} }), /Apuestas/);
@@ -357,6 +405,20 @@ for (const [mode, given, want] of [['blackjack', undefined, 'all'], ['holdem', u
   });
 }
 
+for (const [given, want] of [[undefined, { id: 'grabado', exotic: false }], [{ id: 'hielo', exotic: true }, { id: 'hielo', exotic: true }], [{ id: 'talavera' }, { id: 'talavera', exotic: false }], ['mal', { id: 'grabado', exotic: false }]]) {
+  test(`host-room (baraja ${JSON.stringify(given)}): llega en el resumen y en el mensaje room`, async () => {
+    const sent = [];
+    const room = createHostRoom({
+      room: { id: uuid(801), name: 'x', mode: 'blackjack', private: false, maxPlayers: 4, stakes: 'low', bots: true, deck: given },
+      hostId: HOST.id, engine: ENGINES.blackjack, arcana: [], timing: FAST, send: (m) => sent.push(m), rpc: async () => ({}),
+    });
+    room.addPlayer(HOST.id, { username: 'Hostia', displayName: 'Hostia', chips: 1000, arcana: [] });
+    await until(() => sent.some((m) => m.t === 'room'), 4000, 'mensaje room');
+    room.halt();
+    assert.deepEqual(sent.find((m) => m.t === 'room').room.deck, want);
+  });
+}
+
 test('dataUrlToBlob (avatar): acepta png/jpeg/webp y rechaza el resto', async () => {
   if (!dataUrlToBlob) return; // supabase-api necesita ../api.js, que en Node carga igual; si no, se omite
   const b = dataUrlToBlob('data:image/webp;base64,UklGRg==');
@@ -364,3 +426,21 @@ test('dataUrlToBlob (avatar): acepta png/jpeg/webp y rechaza el resto', async ()
   assert.equal(b.size, 4);
   assert.throws(() => dataUrlToBlob('data:text/html;base64,PGI+'), /PNG, JPEG o WebP/);
 });
+
+for (const mode of ['blackjack', 'holdem']) {
+  for (const [given, want] of [[undefined, false], [false, false], [true, true], ['si', false]]) {
+    test(`host-room (${mode}, Presagio ${JSON.stringify(given)}): ${want ? 'activo' : 'apagado'} en el resumen, la config y las vistas`, async () => {
+      const sent = [];
+      const room = createHostRoom({
+        room: { id: uuid(802), name: 'x', mode, private: false, maxPlayers: 4, stakes: 'low', bots: true, omen: given },
+        hostId: HOST.id, engine: ENGINES[mode], arcana: [], timing: FAST, send: (m) => sent.push(m), rpc: async () => ({}),
+      });
+      room.addPlayer(HOST.id, { username: 'Hostia', displayName: 'Hostia', chips: 1000, arcana: [] });
+      await until(() => room.state && room.state.handNo >= 1, 4000, 'primera mano');
+      room.halt();
+      assert.equal(room.state.config.omen, want);
+      assert.equal(sent.find((m) => m.t === 'room').room.omen, want);
+      assert.equal(!!ENGINES[mode].view(room.state, HOST.id).omen, want);
+    });
+  }
+}

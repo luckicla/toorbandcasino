@@ -360,6 +360,7 @@ export function createSupabaseSocket(opts = {}) {
         bc('join', (p) => hostRoom.addPlayer(p.userId, p.player));
         bc('act', (p) => hostRoom.act(p.userId, p.action));
         bc('chat', (p) => hostRoom.chat(p.userId, p.text));
+        bc('ready', (p) => hostRoom.ready(p.userId));
         bc('leave', (p) => hostRoom.leave(p.userId, 'leave'));
         // Un F5 abre la conexión nueva antes de que llegue el `leave` de la vieja: si la clave sigue presente, no está desconectado.
         const present = (key) => { try { return (channel.presenceState?.()[String(key)] || []).length > 0; } catch { return false; } };
@@ -438,6 +439,12 @@ export function createSupabaseSocket(opts = {}) {
     if (sess.isHost) sess.hostRoom.act(myId, action);
     else sess.channel.send({ type: 'broadcast', event: 'act', payload: { userId: myId, action } });
   }
+  function ready() {
+    if (!sess) return fail('No estás en una sala');
+    if (sess.hostWait) return;
+    if (sess.isHost) sess.hostRoom.ready(myId);
+    else sess.channel.send({ type: 'broadcast', event: 'ready', payload: { userId: myId } });
+  }
   function chat(text) {
     if (!sess) return fail('No estás en una sala');
     if (sess.isHost) sess.hostRoom.chat(myId, text);
@@ -479,6 +486,7 @@ export function createSupabaseSocket(opts = {}) {
         case 'leave': return leave();
         case 'act': return act(obj.action);
         case 'chat': return chat(obj.text);
+        case 'ready': return ready();
         default: return undefined; // ping, etc.
       }
     },
@@ -486,6 +494,7 @@ export function createSupabaseSocket(opts = {}) {
     leave() { this.send({ t: 'leave' }); },
     act(action) { this.send({ t: 'act', action }); },
     chat(text) { this.send({ t: 'chat', text }); },
+    ready() { this.send({ t: 'ready' }); },
     on(type, fn) {
       if (!handlers.has(type)) handlers.set(type, new Set());
       handlers.get(type).add(fn);

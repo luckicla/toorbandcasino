@@ -1,7 +1,7 @@
 // Marcado ligero de los textos de arcanos (estilo Balatro). Sin DOM: lo usan navegador, servidor y tests.
 //   [25%] [2] [21]      -> número o valor clave (dorado)
 //   {rival} {banca} {tú} {mesa}   -> chip de objetivo
-//   *roba* *destruye* *ves* *cambia* *protege* *éter* ... -> palabra clave con color según su familia
+//   *roba* *destruye* *ves* *cambia* *protege* ... -> palabra clave con color según su familia
 // parseMarkup() devuelve fichas {t:'text'|'num'|'kw'|'tg', v, k?}; plainText() quita el marcado.
 
 export const TARGETS = { rival: 'rival', banca: 'banca', tú: 'tú', tu: 'tú', mesa: 'mesa' };
@@ -13,7 +13,6 @@ const KW_FAMILY = [
   [/^(ve[sr]?$|reve|expon|mir)/i, 'see'],
   [/^(cambi|intercambi|sustitu|copi)/i, 'swap'],
   [/^(prote|salv|recup)/i, 'guard'],
-  [/^[ée]ter/i, 'ether'],
 ];
 export const kwFamily = (w) => (KW_FAMILY.find(([re]) => re.test(w)) || [, 'x'])[1];
 

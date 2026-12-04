@@ -1,4 +1,4 @@
-// Toorband Casino · tutorial · «director»: foco (spotlight), flecha, narrador y progreso de velas.
+// Toorband Casino · tutorial · «director»: foco (spotlight), flecha, narrador y progreso (una vela por paso).
 // Sin lógica de juego: recibe pasos con say({ text, target, next, click, until }) y devuelve una promesa que
 // se cumple cuando el jugador HACE lo pedido. Saltar rechaza la promesa pendiente con SKIP.
 import { h } from '../ui.js';

@@ -1,8 +1,9 @@
 // Caché del arte (shared/art/cache.js): determinismo, ids únicos por copia y límites de memoria.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { memoArt, uniquifyIds, svgIds, hasText, svgImageUrl } from '../shared/art/cache.js';
+import { memoArt, uniquifyIds, svgIds, hasText, svgImageUrl, splitSvgText, svgImgHtml } from '../shared/art/cache.js';
 import { arcanaSVG, arcanaArt, ARCANA_IDS } from '../shared/art/arcana.js';
+import { playingCardSVG, cardBackSVG } from '../shared/art/cards.js';
 import { deckPreviewSVG, deckCardSVG } from '../shared/art/decks.js';
 import { DECKS } from '../shared/decks.js';
 
@@ -69,4 +70,32 @@ test('uniquifyIds no toca SVG sin ids; svgImageUrl rechaza <text> salvo permiso'
   assert.equal(svgImageUrl(arcanaSVG('fool')), '');
   assert.match(svgImageUrl(arcanaArt('fool')), /^(blob:|data:image\/svg\+xml)/);
   assert.ok(svgImageUrl(arcanaSVG('fool'), { allowText: true }));
+});
+
+test('splitSvgText: separa el dibujo de los <text> sin perder ni mover ninguno (fase 2: arcano/cartas como <img> + texto en línea)', () => {
+  const count = (s) => (s.match(/<text[\s>]/g) || []).length;
+  for (const id of ARCANA_IDS) {
+    const raw = arcanaSVG(id, { variant: 'noir' });
+    const sp = splitSvgText(raw);
+    if (id === 'high_priestess') { assert.equal(sp, null, 'tiene letras (B, J) dentro de la escena, con clip-path y filtro: se queda en línea'); continue; }
+    assert.ok(sp, 'el arcano ' + id + ' debe poder separarse');
+    assert.equal(count(sp.body), 0, 'el dibujo no lleva texto');
+    assert.equal(sp.texts.length, count(raw), 'ningún texto se pierde');
+    assert.equal(sp.viewBox, '0 0 300 500');
+    // mismo orden y mismos atributos: reconstruir (texto al final) conserva todos los elementos
+    assert.equal(sp.body.length + sp.texts.join('').length, raw.length, 'solo se mueve texto');
+  }
+  // cartas de póker: el índice girado 180° va dentro de <g transform>, que se conserva alrededor del texto
+  const card = splitSvgText(playingCardSVG({ r: 'K', s: 'H' }));
+  assert.ok(card && card.texts.length === 2);
+  assert.ok(card.texts.some((t) => t.startsWith('<g transform="rotate(180')) && card.texts.some((t) => t.startsWith('<text')));
+  assert.equal(splitSvgText(cardBackSVG()).texts.length, 0);
+  // no procede: foil (animación propia), texto con degradado, texto dentro de un grupo con clip-path, no-SVG
+  assert.equal(splitSvgText(arcanaSVG('fool', { foil: true })), null);
+  assert.equal(splitSvgText('<svg><text fill="url(#a)">x</text></svg>'), null);
+  assert.equal(splitSvgText('<svg><g clip-path="url(#c)"><text>x</text></g></svg>'), null);
+  assert.equal(splitSvgText('<div>hola</div>'), null);
+  // sin DOM (Node) devuelve la cadena tal cual
+  const raw = arcanaSVG('fool');
+  assert.equal(svgImgHtml(raw), raw);
 });

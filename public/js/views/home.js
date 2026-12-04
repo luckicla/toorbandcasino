@@ -2,7 +2,7 @@
 import { A } from '../api.js';
 import { store } from '../store.js';
 import { socket } from '../socket.js';
-import { logoSVG, arcanaSVG, arcanaOf } from '../assets.js';
+import { logoSVG, arcanaImg, arcanaOf } from '../assets.js';
 import { h, fromHTML, countTo, toast, toastError, fmt, sleep, reducedMotion } from '../ui.js';
 import { icon, coin } from '../icons.js';
 import { avatarWithFrame, titleEl } from '../cosmeticsui.js';
@@ -29,7 +29,7 @@ export async function mount(root, { navigate }) {
     const me = u(); if (!me) return;
     const claimed = store.dailyClaimedToday;
     dailyBtn.classList.toggle('ready', !claimed);
-    dailyBtn.replaceChildren(h('span', { html: icon('candle', 20) }), claimed ? 'Ofrenda recibida hoy' : 'Ofrenda diaria · +250');
+    dailyBtn.replaceChildren(...(claimed ? [] : [h('i.daily-glow', { 'aria-hidden': 'true' })]), h('span', { html: icon('candle', 20) }), claimed ? 'Ofrenda recibida hoy' : 'Ofrenda diaria · +250');
     player.replaceChildren(
       h('div.player-id', avatarWithFrame(me, 84, 'xl', { animate: true }),
         h('div.player-name', h('small.caps.dim', greeting()), h('h2', me.displayName || me.username), me.cosmetics?.title ? titleEl(me.cosmetics.title, { height: 24 }) : null, h('div.row', { style: 'gap:.5rem' }, h('span.chip', 'Nivel ' + (me.level ?? 1)), h('span.faint.small', '@' + me.username)))),
@@ -78,7 +78,7 @@ export async function mount(root, { navigate }) {
       const id = ids[i];
       if (!id) return h('a.spread-slot.empty', { href: '#/collection', title: 'Hueco vacío' }, h('span', { html: icon('plus', 26) }));
       const a = arcanaOf(id);
-      return h('a.spread-slot', { href: '#/collection', title: a.name }, fromHTML(arcanaSVG(id), 'spread-card'), h('small', a.name));
+      return h('a.spread-slot', { href: '#/collection', title: a.name }, h('div.spread-card', arcanaImg(id)), h('small', a.name));
     }));
   };
   paintSpread([]);

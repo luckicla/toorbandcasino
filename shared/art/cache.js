@@ -115,3 +115,65 @@ export function svgImg(svg, { className = '', alt = '', allowText = false, fontC
   if (className) img.className = className;
   return img;
 }
+
+// ───────── SVG con texto -> <img> + SVG diminuto solo con los <text> ─────────
+/**
+ * Separa un SVG en el dibujo SIN <text> y los <text> (para pintar el dibujo como <img> y el texto en línea, donde sí
+ * existen las tipografías web). Cada texto conserva sus grupos ascendentes <g transform="…" clip-path="url(#id)"> (p. ej. el
+ * índice girado 180° de las cartas o el recorte de los sobres; los <clipPath> usados se copian en `defs`). No procede
+ * (null) si hay CSS/animaciones propias, texto con url(#…), o un texto dentro de un grupo con otro atributo (filter, opacity…),
+ * porque no se puede sacar sin cambiar el dibujo.
+ * Devuelve { body, texts, defs, viewBox }; `texts` son cadenas SVG ya envueltas en sus grupos. Ver `overlaySvg`.
+ */
+export function splitSvgText(raw) {
+  raw = String(raw || '');
+  if (!raw.includes('<svg') || hasLiveStyle(raw)) return null;
+  const texts = [];
+  const stack = [];
+  const clips = new Set();
+  let ok = true;
+  const body = raw.replace(/<g\b[^>]*?(\/?)>|<\/g>|<text\b[\s\S]*?<\/text>/g, (m, selfClose) => {
+    if (m.startsWith('<text')) {
+      if (m.includes('url(')) ok = false;
+      for (const t of stack) {
+        if (!/^<g(?: (?:transform|clip-path)="[^"]*")+>$/.test(t)) ok = false;
+        for (const c of t.matchAll(/clip-path="url\(#([^)]+)\)"/g)) clips.add(c[1]);
+      }
+      texts.push(stack.join('') + m + '</g>'.repeat(stack.length));
+      return '';
+    }
+    if (m === '</g>') stack.pop(); else if (!selfClose) stack.push(m);
+    return m;
+  });
+  if (!ok) return null;
+  let defs = '';
+  for (const id of clips) {
+    const d = raw.match(new RegExp('<clipPath\\b[^>]*\\bid="' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"[\\s\\S]*?</clipPath>'));
+    if (!d) return null;
+    defs += d[0];
+  }
+  return { body, texts, defs, viewBox: (raw.match(/viewBox="([^"]+)"/) || [])[1] || '' };
+}
+
+/** SVG diminuto con los textos de `splitSvgText` (y sus clipPath, con ids propios para no chocar con otras copias). */
+export function overlaySvg(sp, attrs = '') {
+  if (!sp.texts.length) return '';
+  const inner = (sp.defs ? `<defs>${sp.defs}</defs>` : '') + sp.texts.join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${sp.viewBox || '0 0 100 100'}"${attrs ? ' ' + attrs : ''}>${sp.defs ? uniquifyIds(inner) : inner}</svg>`;
+}
+
+/**
+ * HTML de `<div class="arc-img flow"><img …>[<svg>textos</svg>]</div>` para un SVG (cadena), o la propia cadena si no procede
+ * (sin DOM, con foil/animaciones, texto dentro de grupos…). Mismo dibujo con 1–2 nodos en vez de cientos y la imagen
+ * se rasteriza una sola vez. Los ids no importan: la imagen es un documento aparte.
+ */
+export function svgImgHtml(raw, { label = '' } = {}) {
+  if (typeof document === 'undefined') return raw;
+  const sp = splitSvgText(raw);
+  if (!sp) return raw;
+  const src = svgImageUrl(sp.body, { allowText: true });
+  if (!src) return raw;
+  const lbl = String(label).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const txt = overlaySvg(sp, lbl ? `role="img" aria-label="${lbl}"` : 'aria-hidden="true"');
+  return `<div class="arc-img flow"><img src="${src}" alt="" decoding="async" draggable="false">${txt}</div>`;
+}

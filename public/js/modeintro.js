@@ -1,16 +1,21 @@
 // Pantallas de entrada y salida de cada modo de juego (Blackjack / Hold'em), con la música acompañando.
 // Solo transform/opacity. La carga real (conexión, motor) ocurre detrás mientras se ve la animación.
 import { music } from './audio/music.js';
+import { store } from './store.js';
 
 const MODES = {
   blackjack: { title: 'Blackjack', sub: 'Veintiuno ante El Cartomante', glyph: '21' },
   holdem: { title: "Texas Hold'em", sub: 'El bote espera a los valientes', glyph: '♠' },
+  slots: { title: 'El Oráculo', sub: 'Los rodillos del destino', glyph: '☽' },
+  roulette: { title: 'La Rueda del Destino', sub: 'Haced juego: la bola decide', glyph: '37' },
 };
 let cssDone = false;
 function ensureCss() {
   if (cssDone) return; cssDone = true;
   const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../css/modeintro.css', import.meta.url).href;
   document.head.append(l);
+  const g = document.createElement('link'); g.rel = 'stylesheet'; g.href = new URL('../css/roulette-intro.css', import.meta.url).href; // entrada de la ruleta (agente G)
+  document.head.append(g);
 }
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 
@@ -41,22 +46,32 @@ function lobby(socket, seconds) {
     const line = el('div', 'mi-msg', `<b>${esc(m.from || 'Mesa')}</b> ${esc(m.text)}`);
     log.append(line); log.scrollTop = log.scrollHeight;
   };
+  let left = seconds, deadline = Date.now() + seconds * 1000, resolve, finished = false;
+  const ready = new Promise((r) => { resolve = r; });
+  const finish = () => { if (finished) return; finished = true; clearInterval(tick); count.innerHTML = '¡Que empiece el juego!'; resolve(); };
+  const paint = () => { left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000)); count.innerHTML = left > 0 ? `La mano empieza en <b>${left}</b>` : '¡Que empiece el juego!'; };
   const setPlayers = (room) => {
     const ps = room?.players || [];
-    list.replaceChildren(...ps.map((p) => el('li', '', `<span class="mi-dot"></span>${esc(p.displayName || p.username || p.name || 'Jugador')}`)));
+    const rdy = new Set((room?.lobby?.ready || []).map(String));
+    list.replaceChildren(...ps.map((p) => el('li', rdy.has(String(p.id)) || p.bot ? 'mi-isready' : '', `<span class="mi-dot"></span>${esc(p.displayName || p.username || p.name || 'Jugador')}${rdy.has(String(p.id)) ? ' ✓' : ''}`)));
     if (!ps.length) list.append(el('li', 'mi-empty', 'Esperando jugadores…'));
+    // La cuenta atrás manda el servidor: plazo (until) medido contra su reloj (serverNow), así no depende de que los relojes coincidan.
+    if (room && Object.hasOwn(room, 'lobby')) {
+      if (room.lobby) { deadline = Date.now() + Math.max(0, Number(room.lobby.until) - Number(room.lobby.serverNow)); paint(); if (rdy.size && room.lobby.ready.map(String).includes(String(selfId()))) { readyBtn.disabled = true; readyBtn.textContent = '¡Listo!'; } }
+      else finish(); // el servidor ha empezado la mano (todos listos o plazo vencido)
+    }
   };
+  const selfId = () => { try { return store.user?.id; } catch { return null; } };
   setPlayers(null);
   try {
     offs.push(socket.on('room', (m) => setPlayers(m.room)));
     offs.push(socket.on('chat', (m) => addMsg(m)));
   } catch { /* */ }
   form.addEventListener('submit', (e) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; try { socket.send({ t: 'chat', text: t }); } catch { /* */ } input.value = ''; });
-  let left = seconds, resolve;
-  const ready = new Promise((r) => { resolve = r; });
-  const tick = setInterval(() => { left--; count.innerHTML = left > 0 ? `La mano empieza en <b>${left}</b>` : '¡Que empiece el juego!'; if (left <= 0) { clearInterval(tick); resolve(); } }, 1000);
-  readyBtn.addEventListener('click', () => { readyBtn.disabled = true; readyBtn.textContent = '¡Listo!'; clearInterval(tick); resolve(); });
-  return { el: wrap, ready, destroy() { clearInterval(tick); offs.forEach((f) => { try { f?.(); } catch { /* */ } }); }, setPlayers };
+  const tick = setInterval(() => { paint(); if (left <= 0) finish(); }, 250);
+  // «Estoy listo» se lo dice al servidor; la sala se abre cuando TODOS lo están (o vence el plazo) y él lo anuncia.
+  readyBtn.addEventListener('click', () => { readyBtn.disabled = true; readyBtn.textContent = '¡Listo!'; try { socket.send({ t: 'ready' }); } catch { /* */ } });
+  return { el: wrap, ready, finish, destroy() { clearInterval(tick); offs.forEach((f) => { try { f?.(); } catch { /* */ } }); }, setPlayers };
 }
 
 /** Muestra la entrada. Devuelve done(): llama cuando la mesa esté lista; se espera un mínimo para que la animación luzca.
@@ -92,7 +107,18 @@ export function showModeIntro(mode, { label = '', socket = null, wait = 0 } = {}
       setTimeout(() => ov.remove(), 700);
     });
   };
-  fn.setRoom = (room) => lb?.setPlayers(room);
+  fn.setRoom = (room) => {
+    lb?.setPlayers(room);
+    const md = room?.mode; // en salas online el modo real llega con `room`: se corrige título, subtítulo y colores
+    if (md && MODES[md] && md !== mode) {
+      mode = md;
+      ov.classList.remove('mi-blackjack', 'mi-holdem', 'mi-roulette'); ov.classList.add('mi-' + md);
+      if (md === 'roulette') lb?.finish(); // la ruleta no tiene sala de espera: se entra y se apuesta en cualquier momento
+      const t = ov.querySelector('.mi-title'); if (t) t.textContent = MODES[md].title;
+      const g = ov.querySelector('.mi-glyph'); if (g) g.textContent = MODES[md].glyph;
+      const s = ov.querySelector('.mi-sub'); if (s) s.textContent = (label ? label + ' · ' : '') + MODES[md].sub;
+    }
+  };
   return fn;
 }
 

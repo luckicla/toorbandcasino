@@ -22,7 +22,14 @@ function portLayout(n, mode) {
   return out;
 }
 
-export function seatLayout(n, { mode, compact, variant }) {
+/** Móvil apaisado: el escenario es bajo y ancho; los asientos de los extremos se meten para que no se corten por los bordes (bloque de ~16 u de ancho). */
+export function seatLayout(n, opts) {
+  const out = baseSeatLayout(n, opts);
+  if (opts.variant === 'land') for (const s of out) s.x = +Math.min(90, Math.max(10, s.x)).toFixed(2);
+  return out;
+}
+
+function baseSeatLayout(n, { mode, compact, variant }) {
   if (variant === 'port') return portLayout(n, mode);
   const out = [];
   const m = Math.max(0, n - 1);

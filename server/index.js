@@ -85,7 +85,7 @@ async function onRequest(req, res) {
     if (e instanceof HttpError) {
       const extra = e.status === 413 ? { Connection: 'close' } : {};
       const wantsJson = String(req.url).startsWith('/api/');
-      if (wantsJson) sendJson(res, e.status, { error: e.message }, extra);
+      if (wantsJson) sendJson(res, e.status, { error: e.message, ...(e.extra || {}) }, extra);
       else {
         res.writeHead(e.status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...extra });
         res.end(e.message);

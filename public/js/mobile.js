@@ -8,6 +8,7 @@
 //   · variantPager(...)     4 variantes de un Arcano (Blackjack/Hold'em × derecho/invertido) en pestañas + carrusel.
 import { h, openModal, clamp } from './ui.js';
 import { icon } from './icons.js';
+import { arcanaTextInto } from './arcanarich.js';
 
 export const MQ = '(pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px)';
 const mql = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(MQ) : null;
@@ -270,7 +271,7 @@ const VARIANTS = [['bj', 'upright', 'Blackjack', 'Derecho'], ['bj', 'reversed', 
  * Las 4 variantes de un Arcano: pestañas arriba y carrusel con snap debajo (se sincronizan).
  *   onChange(game, orient) se llama al cambiar de variante (la carta grande se voltea si es invertida).
  */
-export function variantPager(a, { onChange, start = 0 } = {}) {
+export function variantPager(a, { onChange, start = 0, level = 1 } = {}) {
   const panes = h('div.vp-panes', { role: 'presentation' });
   const tabs = h('div.vp-tabs', { role: 'tablist', 'aria-label': 'Variantes del Arcano' });
   const tabEls = [], paneEls = [];
@@ -280,7 +281,7 @@ export function variantPager(a, { onChange, start = 0 } = {}) {
     const t = h('button.vp-tab.' + o, { type: 'button', role: 'tab', onClick: () => go(i, true) }, h('b', gl), h('small', ol));
     const p = h('section.vp-pane.fx-box.' + o, { role: 'tabpanel', 'aria-label': `${gl} · ${ol}` },
       h('div.fx-head', h('span', { html: icon(up ? 'arrowup' : 'swap', 18) }), `${gl} · ${up ? 'Derecho: te beneficia' : 'Invertido: maldice a un rival o a la banca'}`),
-      h('p', a[o]?.[g] || 'Sin descripción.'));
+      arcanaTextInto(h('p'), a.id, g, o, level));
     tabEls.push(t); paneEls.push(p); tabs.append(t); panes.append(p);
   });
   function mark(i) {

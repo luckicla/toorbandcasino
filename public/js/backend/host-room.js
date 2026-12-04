@@ -2,7 +2,7 @@
 // Sin DOM ni red propia: todo entra por `deps` (motor, canal, RPC, temporizadores), así se prueba en Node.
 //
 //   const room = createHostRoom({ room, hostId, engine, arcana, send, rpc, isOnline?, timing?, rng?, onClosed? })
-//   room.addPlayer(uid, playerInfo) · room.act(uid, action) · room.chat(uid, text) · room.leave(uid, reason)
+//   room.addPlayer(uid, playerInfo) · room.ready(uid) · room.act(uid, action) · room.chat(uid, text) · room.leave(uid, reason)
 //   room.presence(uid, online) · room.close(reason)
 //   room.snapshot() / deps.restore / deps.persist(snap|null) / room.resume(): copia de la partida para sobrevivir a un F5 del anfitrión
 //
@@ -13,6 +13,8 @@ export const TURN_MS = 25_000;
 export const BETWEEN_HANDS_MS = 4_000;
 export const HEARTBEAT_MS = 30_000;
 export const GRACE_MS = 60_000;
+/** Sala de espera al entrar el primer humano (igual que LOBBY_MS de server/rooms.js). */
+export const LOBBY_MS = 10_000;
 /** Tiempo que los invitados esperan a un anfitrión que ha perdido la conexión (F5) antes de cerrar la sala. */
 export const HOST_RETURN_MS = 30_000;
 const START_DELAY_MS = 1_500;
@@ -42,7 +44,7 @@ export function createHostRoom(deps) {
   const { send: sendRaw, rpc, engine, hostId: hostIdRaw } = deps;
   const hostId = String(hostIdRaw);
   for (const fn of ENGINE_FNS) if (typeof engine?.[fn] !== 'function') throw new Error('Motor de juego incompleto');
-  const t = { turnMs: TURN_MS, betweenHandsMs: BETWEEN_HANDS_MS, botDelay: BOT_DELAY, startDelayMs: START_DELAY_MS, graceMs: GRACE_MS, ...(deps.timing || {}) };
+  const t = { turnMs: TURN_MS, betweenHandsMs: BETWEEN_HANDS_MS, botDelay: BOT_DELAY, startDelayMs: START_DELAY_MS, graceMs: GRACE_MS, lobbyMs: LOBBY_MS, ...(deps.timing || {}) };
   const rng = deps.rng || defaultRng;
   const rand = (a, b) => a + Math.floor(rng() * (b - a + 1));
   const randInt = (n) => Math.floor(rng() * n);
@@ -55,11 +57,14 @@ export function createHostRoom(deps) {
   // Cartas visibles de los rivales (igual que normReveal de shared/engine/cards.js; sin import para poder cargarlo en Node sin /shared/).
   const reveal = ['none', 'one', 'all'].includes(info.reveal) ? info.reveal : (mode === 'holdem' ? 'none' : 'all');
 
+  // Baraja de la sala ({id, exotic}): todos ven las cartas con ella; una sala antigua sin ella usa la de la casa.
+  const deck = { id: typeof info.deck?.id === 'string' ? info.deck.id : 'grabado', exotic: info.deck?.exotic === true };
+
   const room = {
     id: info.id, name: info.name, mode, private: !!info.private, maxPlayers: info.maxPlayers, stakes: info.stakes,
-    bots: info.bots === true, reveal, config: { ...STAKES[mode][info.stakes], reveal },
+    bots: info.bots === true, reveal, deck, omen: info.omen === true, config: { ...STAKES[mode][info.stakes], reveal, omen: info.omen === true },
     state: null, seats: new Map(), botIds: new Map(), botSeq: 0,
-    inHand: false, handEnded: false, waiting: false, timer: null, turn: null, handHumans: new Set(), stuck: 0, closed: false, failures: 0,
+    inHand: false, handEnded: false, waiting: false, lobby: null, timer: null, turn: null, handHumans: new Set(), stuck: 0, closed: false, failures: 0,
   };
   let syncChain = Promise.resolve();
   let restored = false;
@@ -76,13 +81,14 @@ export function createHostRoom(deps) {
   const seatCount = () => room.seats.size + room.botIds.size;
 
   function summary() {
-    return { id: room.id, name: room.name, mode, private: room.private, players: seatCount(), maxPlayers: room.maxPlayers, stakes: room.stakes, reveal: room.reveal };
+    return { id: room.id, name: room.name, mode, private: room.private, players: seatCount(), maxPlayers: room.maxPlayers, stakes: room.stakes, reveal: room.reveal, omen: room.omen, deck: room.deck };
   }
   function roomMessage() {
     const players = [];
     for (const [uid, seat] of room.seats) players.push({ ...seat.pub, id: uid });
     for (const [id, b] of room.botIds) players.push({ username: b.name, displayName: b.name, bio: '', avatarUrl: null, level: 1, id, bot: true });
-    return { t: 'room', room: { ...summary(), players } };
+    const lobby = room.lobby ? { until: room.lobby.until, serverNow: Date.now(), ready: [...room.lobby.ready] } : null;
+    return { t: 'room', room: { ...summary(), players, lobby } };
   }
 
   // --- estado/vista ---
@@ -162,6 +168,7 @@ export function createHostRoom(deps) {
   function halt() {
     halted = true;
     clearTimer();
+    if (room.lobby) { clearTimeout(room.lobby.timer); room.lobby = null; }
     for (const seat of room.seats.values()) if (seat.grace) { clearTimeout(seat.grace); seat.grace = null; }
   }
 
@@ -223,15 +230,44 @@ export function createHostRoom(deps) {
   }
 
   // --- ciclo de la mano ---
+  function openLobby() {
+    if (!(t.lobbyMs > 0) || room.lobby) return;
+    room.lobby = { until: Date.now() + t.lobbyMs, ready: new Set(), timer: setTimeout(endLobby, t.lobbyMs) };
+  }
+  function endLobby() {
+    const l = room.lobby;
+    if (!l) return;
+    clearTimeout(l.timer);
+    room.lobby = null;
+    if (room.closed || halted) return;
+    broadcastRoom();
+    if (!room.inHand) { if (room.state) broadcast([]); ensureCycle(); }
+  }
+  /** Todos los humanos sentados están listos: la mano empieza ya. */
+  function checkLobbyReady() {
+    if (!room.lobby || !room.seats.size) return;
+    for (const uid of room.seats.keys()) if (!room.lobby.ready.has(uid)) return;
+    endLobby();
+  }
+  /** «Estoy listo» (como {t:'ready'} del servidor Node). */
+  function ready(uidRaw) {
+    const uid = String(uidRaw);
+    if (!room.seats.has(uid)) return sendTo(uid, { t: 'error', error: 'No estás en una sala' });
+    if (!room.lobby || room.lobby.ready.has(uid)) return; // sin espera (mano en marcha): se ignora
+    room.lobby.ready.add(uid);
+    broadcastRoom();
+    checkLobbyReady();
+  }
+
   function ensureCycle() {
-    if (room.closed || halted || room.inHand || room.timer || !room.state) return;
+    if (room.closed || halted || room.inHand || room.timer || room.lobby || !room.state) return;
     room.waiting = false;
     room.timer = setTimeout(startHandNow, t.startDelayMs);
   }
 
   function startHandNow() {
     room.timer = null;
-    if (room.closed || halted || !room.state) return;
+    if (room.closed || halted || !room.state || room.lobby) return;
     try {
       // Humanos sin fichas suficientes salen de la mesa.
       for (const uid of [...room.seats.keys()]) {
@@ -429,6 +465,7 @@ export function createHostRoom(deps) {
       userId: uid, grace: null, timeouts: 0, lastChips: pl.chips,
       pub: { username: pl.username, displayName: pl.displayName, bio: pl.bio, avatarUrl: pl.avatarUrl, level: pl.level },
     };
+    const firstHuman = humanCount() === 0 && !room.inHand;
     const player = { id: uid, name: pl.displayName || pl.username, avatarUrl: pl.avatarUrl, chips: pl.chips, arcana: pl.arcana, bot: false };
     try {
       if (!room.state) {
@@ -453,6 +490,7 @@ export function createHostRoom(deps) {
       sendTo(uid, { t: 'left', reason: 'error' });
       return;
     }
+    if (firstHuman) openLobby();
     broadcastRoom();
     if (room.inHand) commit([]); else { broadcast([]); ensureCycle(); }
     save();
@@ -487,14 +525,17 @@ export function createHostRoom(deps) {
       ? synced.then(() => rpc('room_settle', { p_room: room.id, p_user: uid })).catch((e) => { log('room_settle falló:', e?.message || e); })
       : synced;
     settled.then(() => sendTo(uid, { t: 'left', reason, refunded: chips }));
+    if (room.lobby) room.lobby.ready.delete(uid);
     broadcastRoom();
     if (room.inHand) commit([]);
+    checkLobbyReady();
     save();
   }
 
   function closeRoom(reason) {
     if (room.closed) return Promise.resolve();
     clearTimer();
+    if (room.lobby) { clearTimeout(room.lobby.timer); room.lobby = null; }
     const seats = seatsSnapshot();
     for (const seat of room.seats.values()) if (seat.grace) clearTimeout(seat.grace);
     room.closed = true;
@@ -580,7 +621,7 @@ export function createHostRoom(deps) {
     get state() { return room.state; },
     humanIds: () => [...room.seats.keys()],
     summary, roomMessage,
-    addPlayer, act, chat, presence, snapshot, save, resume, halt,
+    addPlayer, act, chat, ready, presence, snapshot, save, resume, halt,
     leave: (uid, reason = 'leave') => leaveSeat(String(uid), reason),
     close: (reason = 'closed') => closeRoom(reason),
     /** Espera a que terminen los room_sync pendientes (pruebas y cierre ordenado). */

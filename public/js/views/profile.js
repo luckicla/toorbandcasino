@@ -29,14 +29,14 @@ export function mount(root) {
   function paintHead() {
     const u = me(), cos = normCos(u.cosmetics);
     head.classList.toggle('has-banner', !!cos.banner);
-    head.replaceChildren(
+    head.replaceChildren(...[
       bannerEl(cos.banner),
       customBtn,
       h('div.profile-id',
         h('button.avatar-edit', { type: 'button', title: 'Cambiar foto', 'aria-label': 'Cambiar foto', onClick: () => fileIn.click() }, avatarWithFrame(u, 120, 'xl', { animate: true }), h('span.avatar-cam', { html: icon('camera', 22) })),
         h('div.pf-name', h('h2', u.displayName || u.username), titleEl(cos.title, { height: 30 }), h('p.dim', { style: 'margin:0' }, '@' + u.username),
           h('div.row', { style: 'gap:.5rem;margin-top:.6rem' }, h('span.chip', 'Nivel ' + (u.level ?? 1)), h('span.chip', fmt(u.xp ?? 0) + ' XP'), u.createdAt && h('span.faint.small', 'Desde ' + new Date(u.createdAt).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })))),
-        fileIn));
+        fileIn)].filter(Boolean));   // sin banner bannerEl() es null y replaceChildren pintaría «null»
   }
 
   /* ── Recorte de foto ── */

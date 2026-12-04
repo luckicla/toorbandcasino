@@ -1,0 +1,39 @@
+/* Rendimiento (fase 2). Solo cambia CÓMO se pintan las cosas; el aspecto y los movimientos son los mismos.
+   Se carga después del resto de hojas. */
+
+/* ── Arcano como <img> + texto en línea (assets.js · arcanaImg): sustituye ~1.000 nodos SVG por 2–3 ── */
+.arc-img { position: absolute; inset: 0; }
+.arc-img > img, .arc-img > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.arc-img > img { pointer-events: none; -webkit-user-select: none; user-select: none; }
+.arc-img.inline > svg { position: absolute; }
+.slot-art, .spread-card { position: relative; }
+/* las teselas bloqueadas oscurecen la carta entera: el filtro va en el contenedor (una vez), no en la imagen y el texto por separado */
+.ctile.locked .ctile-art .arc-img:not(.inline) { filter: grayscale(1) brightness(.2) contrast(1.5) sepia(.3); opacity: .9; }
+.ctile.locked:hover .ctile-art .arc-img:not(.inline) { filter: grayscale(1) brightness(.34) contrast(1.4) sepia(.3); }
+.ctile.locked .ctile-art .arc-img:not(.inline) > svg, .ctile.locked:hover .ctile-art .arc-img:not(.inline) > svg { filter: none; opacity: 1; }
+
+/* ── Ofrenda diaria: el pulso animaba box-shadow (repinta en el hilo principal cada fotograma). Ahora la sombra
+   fija y un hijo con la luz que solo cambia de opacity (compositor). Mismos colores y mismo ritmo. ── */
+.daily.ready, .daily.ready:hover { animation: none; box-shadow: inset 0 1px 0 rgba(255, 170, 160, .35), inset 0 0 0 3px rgba(40, 4, 8, .55), inset 0 0 0 4px rgba(255, 150, 150, .35), 0 3px 0 #1e0407, 0 0 0 rgba(217, 67, 79, 0); }
+.daily-glow { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; box-shadow: 0 0 26px rgba(217, 67, 79, .6); animation: daily-glow 2.4s ease-in-out infinite; }
+.daily-glow::after { content: ''; position: absolute; inset: 3px; border-radius: inherit; border: 1px solid rgba(255, 150, 150, .385); }
+@keyframes daily-glow { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+
+/* ── Ambiente: capas aisladas (el navegador no re-evalúa el resto de la página cuando una estrella parpadea) ── */
+.amb-stars, .amb-dust { contain: strict; }
+.amb-glow { will-change: transform, opacity; }
+
+/* Arcano de la mesa (table/kit.js · arcanaAsImage): el contenedor ocupa el hueco igual que antes el <svg> */
+.arc-img.flow { position: relative; inset: auto; width: 100%; height: 100%; display: block; }
+
+/* ── Mesa: aviso «hot» (pulso de box-shadow en el hilo principal) → dos sombras fijas que se funden por opacity (compositor).
+   Mismas sombras de inicio y fin (0 0 16px .4 ↔ 0 0 28px .6) y mismo ritmo. ── */
+.tbl .ctl-msg.hot { position: relative; animation: none; box-shadow: none; }
+.tbl .ctl-msg.hot::before, .tbl .ctl-msg.hot::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; }
+.tbl .ctl-msg.hot::before { box-shadow: 0 0 16px rgba(201, 162, 75, .4); animation: tb-hot-a 1.6s ease-in-out infinite alternate; }
+.tbl .ctl-msg.hot::after { box-shadow: 0 0 28px rgba(240, 210, 131, .6); opacity: 0; animation: tb-hot-b 1.6s ease-in-out infinite alternate; }
+@keyframes tb-hot-a { to { opacity: 0; } }
+@keyframes tb-hot-b { to { opacity: 1; } }
+.pack3d.pack-pending { visibility: hidden; }
+.tbl .pc .arc-img.flow, .tbl-deck .dk .arc-img.flow, .tbl .oc-back .arc-img.flow { height: 100%; }
+.tbl-deck .dk .arc-img > img { border-radius: calc(var(--u) * .4); }

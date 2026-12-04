@@ -5,8 +5,10 @@
 // startHand (que fija el Presagio con un rng de primera tirada conocida) se reescribe el mazo predefinido.
 //   · Blackjack: el mazo se consume desde el final (cartas de reparto: tú, banca, tú, banca; luego las «next»).
 //   · Hold'em: las cartas ocultas están en players[i].cards y el tablero en state.runout.
-import { ARCANA } from '../../../shared/arcana.js';
-import { mulberry32 } from '../../../shared/engine/rng.js';
+// En el navegador shared/ cuelga de la raíz del sitio (../../shared); en los tests de Node, de la raíz del repo (../../../shared).
+const SHARED = typeof window === 'undefined' ? '../../../shared/' : '../../shared/';
+const { ARCANA } = await import(SHARED + 'arcana.js');
+const { mulberry32 } = await import(SHARED + 'engine/rng.js');
 
 export const YOU = 'you';
 export const TUTORIAL_TIRADA = [{ id: 'hermit', level: 1 }, { id: 'magician', level: 1 }, { id: 'empress', level: 1 }];
@@ -84,7 +86,7 @@ export function createGuidedGame(o) {
 
   const players = [{ id: YOU, name: o.youName || 'Tú', avatarUrl: o.youAvatar || null, chips: CHIPS, arcana: TUTORIAL_TIRADA.map((a) => ({ ...a })), bot: false }];
   if (holdem) for (const id of ['viuda', 'barquero']) players.push({ id, name: BOT_NAMES[id], avatarUrl: null, chips: CHIPS, arcana: [], bot: true });
-  let st = engine.createGame({ players, config: holdem ? { smallBlind: 5, bigBlind: 10 } : { minBet: 10, maxBet: 100 }, seed: 1234 });
+  let st = engine.createGame({ players, config: { ...(holdem ? { smallBlind: 5, bigBlind: 10 } : { minBet: 10, maxBet: 100 }), omen: true }, seed: 1234 });  // Presagios activos: el tutorial los enseña como regla opcional
 
   let dead = false, timer = null, autoBet = false;
   const waiters = new Set();

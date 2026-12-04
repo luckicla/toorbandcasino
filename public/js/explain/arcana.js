@@ -2,7 +2,7 @@
 // shared/arcana-markup.js) y Presagio opcional. Mini-diagrama y flavor, solo al fijar la ficha.
 import { arcanaSVG, arcanaOf, rarityLabel } from '../assets.js';
 import { arcanaVisual } from '../../shared/arcana-visual.js';
-import { arcanaText, omenText } from '../../shared/arcana.js';
+import { arcanaText, omenText, arcanaRest, REST_BY_LEVEL } from '../../shared/arcana.js';
 import { h, icoEl } from './dom.js';
 import { richNodes } from './rich.js';
 import { renderDemo } from './diagram.js';
@@ -25,7 +25,8 @@ const ORI = { upright: { label: 'Derecho', ico: 'up' }, reversed: { label: 'Inve
    omenOf    → texto del presagio (opcional) o ''.
    demoOf    → mini-diagrama «antes → después» (solo con la ficha fijada) o null. */
 const effectOf = (id, orient, ctx) => arcanaText(id, ctx.mode || 'bj', orient, ctx.level || 1);
-const restOf = (def) => { const n = def.rest ?? def.cooldown ?? def.rests; return Number.isFinite(n) && n > 0 ? n : null; };
+/** Manos de descanso: del nivel si se conoce («3»); si no, de los tres niveles («3 / 2 / 1»). */
+const restOf = (level) => (level ? String(arcanaRest(level)) : REST_BY_LEVEL.join(' / '));
 const omenOf = (id, mode) => { try { return omenText(id, mode || 'bj'); } catch { return ''; } };
 function demoOf(id, orient, ctx) {
   try {
@@ -51,7 +52,7 @@ export function renderArcanaExplainer(el, id, opts = {}) {
   const def = arcanaOf(id);
   const mode = opts.mode === 'blackjack' ? 'bj' : opts.mode || null;
   const ctx = { mode, level: opts.level ? Math.max(1, Math.min(3, +opts.level)) : null };
-  const rest = restOf(def);
+  const rest = restOf(ctx.level);
   const omen = omenOf(id, mode);
   el.classList.add('xa');
   el.classList.toggle('xa-full', !!opts.full);
@@ -63,10 +64,10 @@ export function renderArcanaExplainer(el, id, opts = {}) {
       h('div.xa-id',
         h('div.xa-name', h('span.xa-roman', def.roman), h('h3', def.name)),
         h('div.xa-meta', h('span.chip.r-' + def.rarity, rarityLabel(def.rarity)),
-          rest ? h('span.xa-rest', { title: 'Tras invocarlo, el arcano descansa estas manos' }, icoEl('rounds', 13), h('span', `Descansa `), h('b.xn', String(rest)), h('span', rest === 1 ? ' mano' : ' manos')) : null),
+          h('span.xa-rest', { title: 'Tras invocarlo, el arcano descansa estas manos (niveles I, II, III: 3, 2, 1)' }, icoEl('rounds', 13), h('span', `Descansa `), h('b.xn', rest), h('span', rest === '1' ? ' mano' : ' manos'))),
         def.flavor ? h('p.xa-flavor', `«${def.flavor}»`) : null)),
     h('div.xa-rows', line(id, 'upright', ctx), line(id, 'reversed', ctx)),
-    omen ? h('p.xa-omen', icoEl('omen', 14), h('span.xa-t', h('b', 'Presagio: '), richNodes(omen))) : null);
+    omen ? h('p.xa-omen', icoEl('omen', 14), h('span.xa-t', h('b', opts.omen ? 'Presagio: ' : 'Presagio (opcional): '), richNodes(omen))) : null);
   return el;
 }
 

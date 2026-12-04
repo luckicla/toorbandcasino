@@ -47,6 +47,28 @@ function mandalaSVG() {
   return `<svg viewBox="0 0 400 400" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="200" cy="200" r="196" stroke-width="1.2"/><circle cx="200" cy="200" r="170" stroke-width=".7"/><circle cx="200" cy="200" r="132" stroke-width=".9" stroke-dasharray="2 6"/><path d="${star}" stroke-width=".8"/><g stroke-width="1.6">${g}</g></g></svg>`;
 }
 
+/** Nebulosa pre-renderizada (UNA vez por rareza y variante): varias manchas radiales difusas en un canvas pequeño → dataURL. Después solo se gira/respira con transform/opacity. */
+const NEB = { raro: [[74, 144, 217], [170, 212, 255]], epico: [[164, 91, 224], [228, 198, 255]], mitico: [[255, 196, 70], [255, 241, 196]] };
+const nebCache = new Map();
+function nebulaTex(rarity, v) {
+  const key = rarity + v;
+  let u = nebCache.get(key);
+  if (u) return u;
+  const [base, tint] = NEB[rarity] || NEB.raro;
+  const S = 160, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  let seed = (v + 1) * 7919 + rarity.length * 131;
+  const rn = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const blob = (x, y, r, c, a) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${c},${a})`); gr.addColorStop(0.5, `rgba(${c},${a * 0.45})`); gr.addColorStop(1, `rgba(${c},0)`); g.fillStyle = gr; g.fillRect(0, 0, S, S); };
+  const n = v === 2 ? 3 : 5;
+  for (let i = 0; i < n; i++) { const a = rn() * Math.PI * 2, d = S * (0.12 + rn() * 0.22); blob(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, S * (0.2 + rn() * 0.14), base.join(','), v === 2 ? 0.55 : 0.5); }
+  blob(S / 2, S / 2, S * 0.3, tint.join(','), v === 1 ? 0.28 : 0.2);
+  u = cv.toDataURL('image/png');
+  nebCache.set(key, u);
+  return u;
+}
+
 /* ───────── Cachés y puentes opcionales (fondo WebGL y música) ───────── */
 // El SVG de cada carta/sobre se genera UNA vez por escena; assets.js ya los memoiza (memoArt, ids únicos): no se regenera por fotograma ni entre aperturas.
 const cached = (_key, fn) => fn();
@@ -254,9 +276,6 @@ function openingScene(pack, rawItems) {
     // rayos: texturas pre-renderizadas (una vez) en vez de repeating-conic-gradient + mask-image sobre capas enormes
     const TEX = {
       rays: () => rayTexture({ color: '#e8c56d', alpha: 0.5, wedge: 1.2, period: 9, hold: 0, size: 640 }),
-      burstA: () => rayTexture({ color: '#ffe287', alpha: 0.78, wedge: 3.5, period: 16, hold: 0.06, size: 640 }),
-      burstB: () => rayTexture({ color: '#ff9646', alpha: 0.6, from: 7, wedge: 2, period: 11, hold: 0.06, size: 512 }),
-      aura: () => rayTexture({ color: '#ffe082', alpha: 0.7, wedge: 4, period: 18, hold: 0.2, size: 256 }),
     };
     const rays = h('div.pk-rays', { style: { backgroundImage: TEX.rays() } }), rays2 = h('div.pk-rays.b');
     const cardsBox = h('div.pk-cards');
@@ -349,7 +368,7 @@ function openingScene(pack, rawItems) {
       const back = h('div.oc-face.oc-back', artNode(artSplit('back', () => cardBackSVG()), 'oc-art', decodes), it.foil && h('div.pk-glint'));
       const inner = h('div.oc-inner', back, front);
       const tl = h('div.oc-tilt', inner);
-      const aura = h('div.pk-aura', h('i.glow'), lvl >= 2 && h('i.ring'), lvl === 3 && h('i.rays', { style: { backgroundImage: TEX.aura() } }));
+      const aura = h('div.pk-aura', lvl > 0 && [0, 1, 2].map((k) => h('i.n' + (k + 1), { style: { backgroundImage: `url(${nebulaTex(it.rarity, k)})` } })));
       const el = h('div.oc.r-' + it.rarity, { role: 'button', tabindex: '0', 'data-notip': '', 'aria-label': `Carta ${i + 1} sin revelar`, style: { '--cw': G.cw + 'px', opacity: 0, transform: tr(0, 0, 0, 0.4), zIndex: String(2 + i) } }, aura, tl);
       const c = { it, el, front, tl, inner, aura, glare, foilI, i, lvl, x: p.x, y: p.y, a: p.a, flipped: false, landed: false, tiltOn: false };
       el.addEventListener('click', () => flip(c));
@@ -632,9 +651,7 @@ function openingScene(pack, rawItems) {
       const pf = flipInner(c, 720);
       await wait(330);
       const [x, y] = centerOf(c.el);
-      fx.ring(x, y, { color: RC.raro, r0: 20, r1: G.cw * 1.25, ms: 800, w: 5 });
-      fx.ring(x, y, { color: '#bfe0ff', r0: 10, r1: G.cw * 0.9, ms: 600, w: 2.5, delay: 110 });
-      fx.burst(x, y, { n: 26, colors: [RC.raro, '#bfe0ff', '#ffffff'], speed: [60, 260], life: [0.6, 1.3], size: [3, 8], g: 80, kind: ['glow', 'star'] });
+      fx.burst(x, y, { n: 10, colors: [RC.raro, '#bfe0ff', '#ffffff'], speed: [60, 260], life: [0.6, 1.3], size: [3, 8], g: 80, kind: ['glow', 'star'] });
       pulseBg('raro', 0.35);
       onRevealed(c);
       await pf;
@@ -659,24 +676,11 @@ function openingScene(pack, rawItems) {
       // ¡explosión púrpura!
       sting('epica');
       const [x, y] = centerOf(c.el);
-      flashOn('#a45be0', 0.42, 900);
-      shakeWorld(7, 420);
       pulseBg('epico', 0.8);
-      for (let k = 0; k < 3; k++) fx.ring(x, y, { color: k === 1 ? '#e2c4ff' : RC.epico, r0: 14, r1: G.cw * (1.5 + k * 0.5), ms: 800 + k * 160, w: 6 - k, delay: k * 110 });
-      fx.burst(x, y, { n: 86, colors: [RC.epico, '#e2c4ff', '#ffffff', '#7a3dc2'], speed: [90, 440], life: [0.7, 1.7], size: [3, 10], g: 120, kind: ['glow', 'star'] });
-      runeRing(c, x, y, RC.epico);
+      fx.burst(x, y, { n: 18, colors: [RC.epico, '#e2c4ff', '#ffffff', '#7a3dc2'], speed: [90, 440], life: [0.7, 1.7], size: [3, 10], g: 120, kind: ['glow', 'star'] });
       onRevealed(c);
       await pf;
       await wait(260);
-    }
-    /** Anillo de runas girando alrededor de una carta (DOM temporal: 12 nodos, solo transform/opacity). */
-    function runeRing(c, x, y, color) {
-      const R = G.cw * 0.95;
-      const ring = h('div.pk-runering', { style: { left: x + 'px', top: y + 'px', color } },
-        Array.from({ length: 12 }, (_, i) => h('span', { style: { transform: `rotate(${i * 30}deg) translateY(${-R}px)` }, html: runeSVG(i) })));
-      under.append(ring);
-      const spin = ring.animate([{ transform: 'rotate(0deg) scale(.6)', opacity: 0 }, { opacity: 1, offset: 0.18 }, { transform: 'rotate(150deg) scale(1.05)', opacity: 1, offset: 0.7 }, { transform: 'rotate(220deg) scale(1.25)', opacity: 0 }], { duration: 2200, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' });
-      spin.finished.then(() => ring.remove(), () => ring.remove());
     }
     async function revealMythic(c) {
       focusLock = true; lastMythic = true;
@@ -706,45 +710,20 @@ function openingScene(pack, rawItems) {
       // ¡BOOM!
       c.el.classList.remove('charging');
       slowmo(900);
-      flashOn('#fff1c2', 0.95, 1100);
-      shakeWorld(20, 950);
-      A(world, [{ transform: 'scale(.975)' }, { transform: 'scale(1.045)', offset: 0.3 }, { transform: 'scale(1)' }], { duration: 800, easing: 'ease-out', fill: 'none' });
+      A(world, [{ transform: 'scale(.975)' }, { transform: 'scale(1)' }], { duration: 600, easing: 'ease-out', fill: 'none' });
       pulseBg('mitico', 1.3, 3);
       const x = G.W / 2, y = G.H / 2 - G.H * 0.02;
-      burstRays();
-      for (let k = 0; k < 4; k++) fx.ring(x, y, { color: k % 2 ? '#fff4c9' : '#ffd35c', r0: 20, r1: Math.max(G.W, G.H) * (0.45 + k * 0.12), ms: 1100 + k * 150, w: 7 - k, delay: k * 120 });
-      fx.burst(x, y, { n: 110, colors: GOLD, speed: [140, 720], life: [0.9, 2.2], size: [4, 13], g: 220, kind: ['glow', 'star'] });
-      goldRain();
+      fx.burst(x, y, { n: 26, colors: GOLD, speed: [140, 720], life: [0.9, 2.2], size: [4, 13], g: 220, kind: ['glow', 'star'] });
       later(() => onRevealed(c), 120);
       await pf;
       await wait(1500);
       // vuelve a su sitio
       A(dim, [{ opacity: 1 }, { opacity: 0 }], { duration: 700 });
-      A(raysBurst, [{ opacity: 0.9 }, { opacity: 0.18 }], { duration: 900 });
       await mv(c.el, liftOf(c, 1.1), 700, 'cubic-bezier(.3,.8,.2,1)');
       c.el.classList.remove('focus');
       c.el.style.zIndex = String(10 + flippedCount);
       focusLock = false;
     }
-    let raysBurst = null;
-    function burstRays() {
-      if (raysBurst) raysBurst.remove();
-      raysBurst = h('div.pk-rayburst', h('i', { style: { backgroundImage: TEX.burstA() } }), h('i.b', { style: { backgroundImage: TEX.burstB() } }));
-      under.append(raysBurst);
-      A(raysBurst, [{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 0.9 }], { duration: 1400, easing: 'ease-out' });
-      A(raysBurst.firstChild, [{ transform: 'scale(.3) rotate(0deg)' }, { transform: 'scale(1) rotate(40deg)' }], { duration: 1400, easing: 'cubic-bezier(.1,.8,.3,1)' });
-    }
-    function goldRain() {
-      const t0 = performance.now();
-      let acc = 0;
-      const off = fx.ticker((dt) => {
-        if (skipped || performance.now() - t0 > 2600) { off(); return; }
-        acc += dt * 70;
-        while (acc >= 1) { acc--; fx.spark(rnd(0, G.W), -20, rnd(-40, 40), rnd(120, 300), { life: rnd(1.4, 2.6), size: rnd(5, 12), color: GOLD[(Math.random() * 4) | 0], g: 260, drag: 0.995, kind: Math.random() < 0.5 ? 'star' : 'glow', shrink: 0.3, vr: rnd(-4, 4) }); }
-      });
-    }
-
-    /* ── Tras voltear: etiquetas, inclinación, foil, polvo, glifos ── */
     function showCaption(c) {
       const it = c.it;
       caption.replaceChildren(
@@ -903,12 +882,13 @@ function openingScene(pack, rawItems) {
       const counts = {};
       for (const c of cards) counts[c.it.rarity] = (counts[c.it.rarity] || 0) + 1;
       const newN = cards.filter((c) => c.it.kind === 'arcana' && c.it.isNew).length, foilN = cards.filter((c) => c.it.foil).length;
-      sumChips.replaceChildren(
+      sumChips.replaceChildren(...[
         ...['mitico', 'epico', 'raro', 'comun'].filter((r) => counts[r]).map((r) => h('span.chip.r-' + r, `${rarityLabel(r)} ×${counts[r]}`)),
         newN > 0 && h('span.chip.crimson', `${newN} ${newN === 1 ? 'nueva' : 'nuevas'}`),
         foilN > 0 && h('span.chip', `Foil ×${foilN}`),
         dustTotal + decksDone.reduce((s, d) => s + d.dust, 0) > 0 && h('span.chip.ok', `+${fmt(dustTotal + decksDone.reduce((s, d) => s + d.dust, 0))} polvo`),
-        ...decksDone.map((d) => h('span.chip.r-mitico', `Baraja exótica: ${d.name}${d.isNew ? '' : ' (repetida)'}`)));
+        ...decksDone.map((d) => h('span.chip.r-mitico', `Baraja exótica: ${d.name}${d.isNew ? '' : ' (repetida)'}`)),
+      ].filter(Boolean));   // sin el filtro, replaceChildren pintaba «false» como texto
       for (const d of decksDone) if (d.dust > 0) { showDust(); bumpDust(d.dust); }
       const poor = (store.user?.balance ?? 0) < (pack.price ?? 0);
       btnAgain.classList.toggle('is-poor', poor);
