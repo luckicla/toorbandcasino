@@ -211,6 +211,7 @@ export function setStack(wrap, amount) {
 /** Fichas voladoras entre dos puntos (elemento o {x,y}). */
 export function flyChips(layer, from, to, count = 5, opts = {}) {
   if (!layer || !from || !to) return;
+  import('../audio/sfx.js').then((m) => m.sfx?.play?.('chips', { n: Math.min(6, count), delay: ((opts.delay || 0) + 560) / 1000 })).catch(() => {});
   const lr = layer.getBoundingClientRect();
   const a = centerOf(from), b = centerOf(to);
   const tier = opts.tier ?? 1;

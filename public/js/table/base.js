@@ -4,6 +4,7 @@ import { Seat, Omen, Tirada, InvokeModal, castFx, SidePanel, Banner, needsTarget
 import { seatLayout } from './layout.js';
 import { engravingSVG } from './figures.js';
 import { music } from '../audio/music.js';
+import { sfx } from '../audio/sfx.js';
 import { mountMobile } from './mobile.js';
 import { revealText, revealTitle } from '../reveal.js';
 
@@ -142,6 +143,7 @@ export class TableBase {
       const gap = board && d.n > 1 ? 300 : many ? 130 : 175;
       const delay = i * gap;
       const rect = rects[i];
+      sfx.play?.('deal', { delay: delay / 1000 });
       const res = dealFlight(d.el, deck, { delay, faceUp: d.faceUp, board, n: d.n, j: d.j, idx: d.idx, anchor: anchors[i], layer: this.fx, lr, rect, trails: many ? 1 : 2 });
       d.zone?.badge?.holdUntil(now + res.land + 40);
       if (!calm) {
@@ -151,6 +153,7 @@ export class TableBase {
     });
   }
   flip(el) {
+    sfx.play?.('flip');
     const a = el._inner.animate([{ transform: 'rotateY(180deg)' }, { transform: 'rotateY(90deg) ', offset: 0.45 }, { transform: 'rotateY(0deg)' }], { duration: 560, easing: 'cubic-bezier(.3,.7,.2,1)' });
     el.animate([{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-12px) scale(1.12)', offset: 0.5 }, { transform: 'none' }], { duration: 560 });
     if (!reduced()) {

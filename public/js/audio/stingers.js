@@ -1,193 +1,180 @@
-// Stingers: fragmentos cortos para momentos clave. Todos en Re (D, A, E, G, C: notas que encajan con cualquier acorde de la rejilla)
-// salvo los de apertura, que suenan con la música «ahogada» y pueden permitirse armonía propia.
-// build(E, t) programa las notas desde el instante t y devuelve su duración total en segundos.
-import { midi as M } from './theory.js';
+// Stingers musicales y efectos de sonido. Todos en la tonalidad de la banda (Re menor) para que, aunque suenen encima
+// de la música, empasten. Van por los buses de efectos ('fx' casi seco, 'fxw' con mucha reverb), que no se ahogan.
+// Cada diseño: build(E, t, o) → duración en s.
 import { INSTR } from './instruments.js';
 
-function player(E, t) {
-  const L = E.layer('st');
-  return (inst, dt, ev) => INSTR[inst](E, L, t + dt, ev);
+const play = (E, bus, inst, t, n, dur, v, o = {}) => { const ins = INSTR[inst]; ins.play(E, E.strip(bus, inst, ins.strip), t, n, dur, v, o); };
+const foley = (E, bus, key, t, o = {}) => { E.need('foley'); return E.sample(E.buf('foley', key), E.strip(bus, 'foley', {}), t, o); };
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pickKey = (E, base, n) => E.pick('fx:' + base, Array.from({ length: n }, (_, i) => base + (i + 1)));
+
+/** Sonido sintético muy corto (clic/hover). */
+function blip(E, bus, t, f, amp, tau, type = 'sine') {
+  const o = E.ctx.createOscillator(); o.type = type; o.frequency.value = f;
+  const g = E.G(0);
+  o.connect(g).connect(E.strip(bus, 'blip', { eq: [['highpass', 400, 0.7]] }));
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + 0.0015); g.gain.setTargetAtTime(0, t + 0.0015, tau);
+  o.start(t); o.stop(t + tau * 10 + 0.01);
 }
-const run = (p, inst, t0, notes, gap, ev = {}) => notes.forEach((n, k) => p(inst, t0 + k * gap, { n: M(n), ...ev, v: (ev.v ?? 0.7) * (1 + (ev.cresc ?? 0) * k) }));
+/** Fichas que caen y se asientan: choques cada vez más juntos y suaves. */
+function chips(E, t, n = 4, gain = 0.6, bus = 'fx') {
+  let at = t;
+  for (let k = 0; k < n; k++) {
+    foley(E, bus, pickKey(E, 'chip', 6), at, { rate: rnd(0.93, 1.08), gain: gain * Math.pow(0.82, k) * rnd(0.75, 1), pan: rnd(-0.3, 0.3) });
+    at += rnd(0.035, 0.075) * Math.pow(0.85, k) + (k === 0 ? 0.02 : 0);
+  }
+  return at - t + 0.15;
+}
+/** Glissando: arpa si su banco ya está listo; si no, celesta. */
+function gliss(E, bus, t, notes, span, v) {
+  E.need('harp');
+  const inst = E.ready('harp') ? 'harp' : 'celesta';
+  notes.forEach((n, k) => play(E, bus, inst, t + (k / Math.max(1, notes.length - 1)) * span, n, 1.5, v * (0.75 + 0.25 * k / notes.length)));
+}
+const DMIN = [50, 52, 53, 55, 57, 58, 60, 62, 64, 65, 67, 69, 70, 72, 74, 76, 77, 79, 81, 82, 84, 86];
+const range = (lo, hi) => DMIN.filter((n) => n >= lo && n <= hi);
+const WHOLE = [84, 82, 80, 78, 76, 74, 72, 70];
 
 export const STINGERS = {
-  /** Abrir sobre: ritual en crescendo (2,75 s) y golpe final sincronizado con el rasgado. */
+  /* ── apertura de sobres ── */
   sobre: {
-    quant: 'none', drown: true, hitAt: 2.75, duck: { depth: 0.2, hold: 5, rel: 1.5 },
+    drown: true,
     build(E, t) {
-      const p = player(E, t);
       const HIT = 2.75;
-      p('swell', 0, { dur: HIT, from: 220, to: 9500, v: 0.85, q: 1.3 });
-      p('swell', 0.4, { dur: HIT - 0.4, from: 90, to: 1400, v: 0.55, q: 2 });
-      p('choir', 0.3, { notes: [M('D3'), M('A3'), M('D4'), M('F4')], dur: HIT - 0.2, v: 0.6, a: 2.2, r: 0.4, vowel: 'o' });
-      // campanillas del ritual: aceleran hacia el golpe
-      const ladder = ['D5', 'A5', 'C6', 'E6', 'F6', 'A6', 'C6', 'D6', 'E6', 'F6', 'A6', 'D6', 'F6', 'A6'];
-      let tt = 0.35, gap = 0.5;
-      ladder.forEach((n, k) => { if (tt < HIT - 0.04) p('celesta', tt, { n: M(n), v: 0.28 + k * 0.035, ring: 1.2 }); tt += gap; gap = Math.max(0.1, gap * 0.8); });
-      // redoble de timbal creciente
-      for (let k = 0, x = 1.1; x < HIT - 0.05; k++, x += Math.max(0.07, 0.2 - k * 0.006)) p('timp', x, { n: 38, v: 0.12 + (x - 1.1) / (HIT - 1.1) * 0.7, ring: 0.35 });
-      // golpe
-      p('boom', HIT, { v: 1, ring: 2.2 });
-      p('gong', HIT, { n: 26, v: 0.95, ring: 7 });
-      p('crash', HIT, { v: 0.7, len: 2.6 });
-      ['D4', 'A4', 'D5', 'F5', 'A5'].forEach((n) => p('bell', HIT, { n: M(n), v: 0.5, ring: 4.5, index: 1.3 }));
-      run(p, 'celesta', HIT + 0.05, ['A4', 'D5', 'F5', 'A5', 'C6', 'E6', 'A6'], 0.055, { v: 0.5, ring: 2.4 });
-      p('choir', HIT, { notes: [M('D3'), M('A3'), M('F4'), M('C5'), M('E5')], dur: 3, v: 0.62, a: 0.05, r: 2.2, vowel: 'a' });
-      return HIT + 5.5;
+      foley(E, 'fxw', 'swell275', t, { gain: 0.42 });
+      play(E, 'fxw', 'choir', t, [50, 57, 64, 65, 72], HIT, 0.62, { att: HIT * 0.95, rel: 0.3 });
+      [0, 0.95, 1.6, 2.08, 2.42].forEach((dt, k) => play(E, 'fx', 'boom', t + dt, 38, 0.3, 0.3 + k * 0.1));
+      gliss(E, 'fxw', t + HIT - 0.55, range(62, 86), 0.5, 0.5);
+      const h = t + HIT;
+      play(E, 'fx', 'boom', h, 38, 1.2, 0.95);
+      play(E, 'fxw', 'bell', h, 62, 4, 0.7);
+      play(E, 'fxw', 'choir', h, [50, 57, 64, 65, 69], 1.2, 0.55, { att: 0.03, rel: 1.4 });
+      [74, 77, 81, 86].forEach((n, k) => play(E, 'fxw', 'celesta', h + 0.05 + k * 0.06, n, 1.5, 0.5, { ring: true }));
+      return HIT + 3.2;
     },
   },
-
-  /** Carta común: un tintineo. */
   comun: {
-    quant: 'none', duck: null,
-    build(E, t) {
-      const p = player(E, t);
-      p('celesta', 0, { n: M('A5'), v: 0.42, ring: 1.0 });
-      p('celesta', 0.07, { n: M('D6'), v: 0.36, ring: 1.4 });
-      return 1.6;
-    },
+    build(E, t) { play(E, 'fxw', 'celesta', t, 81, 0.6, 0.45, { ring: true }); play(E, 'fxw', 'celesta', t + 0.09, 86, 0.8, 0.5, { ring: true }); return 1.4; },
   },
-
-  /** Carta rara: arpegio ascendente con metal y campana. */
   rara: {
-    quant: 'none', duck: { depth: 0.25, hold: 1, rel: 0.8 },
     build(E, t) {
-      const p = player(E, t);
-      run(p, 'celesta', 0, ['A4', 'D5', 'E5', 'A5'], 0.1, { v: 0.6, ring: 1.6, cresc: 0.12 });
-      p('brass', 0.32, { notes: [M('D5'), M('A5')], dur: 0.45, v: 0.55 });
-      p('bell', 0.42, { n: M('A5'), v: 0.65, ring: 3, index: 1.4 });
-      p('bell', 0.42, { n: M('D6'), v: 0.45, ring: 3.4 });
-      p('crash', 0.42, { v: 0.35, len: 1.2 });
-      p('timp', 0.42, { n: 38, v: 0.6, ring: 0.8 });
-      return 3.4;
+      [86, 89, 93].forEach((n, k) => play(E, 'fxw', 'celesta', t + k * 0.07, n, 1, 0.5, { ring: true }));
+      play(E, 'fxw', 'vibes', t, 74, 1.4, 0.55, { ring: true });
+      foley(E, 'fxw', 'whoosh1', t - 0.05, { gain: 0.12, rate: 1.4 });
+      return 2.2;
     },
   },
-
-  /** Carta épica: fanfarria en tres golpes (Dm9 → Bbmaj7#11 → Dm9). */
   epica: {
-    quant: 'none', duck: { depth: 0.4, hold: 2, rel: 1.2 },
     build(E, t) {
-      const p = player(E, t);
-      p('boom', 0, { v: 0.8, ring: 1.4 });
-      p('timp', 0, { n: 38, v: 0.85, ring: 1.1 });
-      run(p, 'celesta', 0.08, ['D4', 'F4', 'A4', 'C5', 'E5', 'A5', 'D6'], 0.065, { v: 0.5, ring: 1.4, cresc: 0.07 });
-      p('brass', 0.6, { notes: [M('D4'), M('A4'), M('C5'), M('F5'), M('A5')], dur: 0.5, v: 0.8 });
-      p('timp', 0.6, { n: 45, v: 0.7, ring: 0.9 });
-      p('brass', 1.25, { notes: [M('Bb3'), M('F4'), M('A4'), M('D5'), M('E5')], dur: 0.5, v: 0.8 });
-      p('timp', 1.25, { n: 34, v: 0.7, ring: 0.9 });
-      p('brass', 1.9, { notes: [M('D4'), M('A4'), M('D5'), M('F5'), M('C6')], dur: 1.1, v: 0.95, r: 0.8 });
-      p('choir', 1.8, { notes: [M('D3'), M('A3'), M('F4'), M('A4'), M('E5')], dur: 1.8, v: 0.7, a: 0.2, r: 1.8, vowel: 'a' });
-      p('gong', 1.9, { n: 26, v: 0.8, ring: 5.5 });
-      p('crash', 1.9, { v: 0.5, len: 2.4 });
-      ['D5', 'A5', 'F6'].forEach((n, k) => p('bell', 1.9 + k * 0.05, { n: M(n), v: 0.6, ring: 4.2, index: 1.5 }));
-      run(p, 'celesta', 2.2, ['F5', 'A5', 'C6', 'E6', 'A6'], 0.12, { v: 0.4, ring: 2.4 });
-      return 6.5;
-    },
-  },
-
-  /** Carta mítica: sub-caída, ascenso y apoteosis en Re mayor (tercera picarda) con coro. */
-  mitica: {
-    quant: 'none', duck: { depth: 0.6, hold: 3.5, rel: 1.6 },
-    build(E, t) {
-      const p = player(E, t);
-      const H = 1.5;
-      p('swell', 0, { dur: H, from: 250, to: 10000, v: 0.8, q: 1.2 });
-      for (let k = 0, x = 0; x < H - 0.04; k++, x += Math.max(0.06, 0.2 - k * 0.012)) p('timp', x, { n: 38, v: 0.18 + x / H * 0.7, ring: 0.3 });
-      p('boom', H, { v: 1, ring: 3 });
-      p('gong', H, { n: 26, v: 1, ring: 8 });
-      p('crash', H, { v: 0.7, len: 3.2 });
-      p('choir', H, { notes: [M('D3'), M('A3'), M('D4'), M('F#4'), M('A4'), M('D5')], dur: 3.6, v: 0.85, a: 0.3, r: 2.6, vowel: 'a' });
-      p('brass', H, { notes: [M('D4'), M('A4'), M('D5'), M('F#5')], dur: 0.4, v: 0.7 });
-      [['A4', 0.3], ['D5', 0.6], ['F#5', 0.9], ['A5', 1.2]].forEach(([n, dt], k) => p('brass', H + dt, { notes: [M(n), M(n) - 12], dur: k === 3 ? 1.6 : 0.26, v: 0.7 + k * 0.08, r: 0.6 }));
-      run(p, 'celesta', H + 0.04, ['D5', 'E5', 'F#5', 'A5', 'B5', 'D6', 'E6', 'F#6', 'A6', 'D7'], 0.09, { v: 0.45, ring: 2.8, cresc: 0.04 });
-      run(p, 'bell', H + 0.3, ['D5', 'A5', 'F#6'], 0.3, { v: 0.5, ring: 5, index: 1.5 });
-      [3.2, 3.55, 3.8, 4.2, 4.5].forEach((dt, k) => p('celesta', dt, { n: M(['A6', 'D6', 'F#6', 'D7', 'A6'][k]), v: 0.3 - k * 0.03, ring: 3 }));
-      return 8;
-    },
-  },
-
-  /** Baraja exótica: carrera frigia, tensión (Ebmaj7#11 → A7b9) y resolución en Re mayor a los 1,2 s (el destello de la caja). */
-  exotica: {
-    quant: 'none', duck: { depth: 0.6, hold: 3.2, rel: 1.6 },
-    build(E, t) {
-      const p = player(E, t);
-      const T = 1.2;
-      p('boom', 0, { v: 0.7, ring: 1.6 });
-      p('choir', 0, { notes: [M('D3'), M('A3')], dur: T + 0.1, v: 0.5, a: 1.0, r: 0.6, vowel: 'o' });
-      p('swell', 0.1, { dur: T - 0.1, from: 400, to: 9000, v: 0.6 });
-      ['D4', 'Eb4', 'F4', 'G4', 'A4', 'Bb4', 'C5', 'D5'].forEach((n, k) => {
-        const dt = 0.02 + k * 0.125;
-        p('lead', dt, { n: M(n), dur: 0.16, v: 0.6 + k * 0.04, timbre: 'oboe' });
-        p('celesta', dt, { n: M(n) + 12, v: 0.4, ring: 1.2 });
-        if (k % 4 === 0) p('timp', dt, { n: 38, v: 0.75, ring: 0.6 });
-      });
-      p('brass', 0.5, { notes: [M('Eb4'), M('G4'), M('Bb4'), M('D5'), M('A5')], dur: 0.25, v: 0.7 });
-      p('brass', 0.85, { notes: [M('A3'), M('C#4'), M('E4'), M('G4'), M('Bb4')], dur: 0.25, v: 0.75 });
-      p('timp', 0.85, { n: 33, v: 0.8, ring: 0.6 });
-      p('brass', T, { notes: [M('D4'), M('A4'), M('D5'), M('F#5'), M('A5')], dur: 1.5, v: 1, r: 0.8 });
-      p('choir', T, { notes: [M('D3'), M('A3'), M('D4'), M('F#4'), M('A4')], dur: 2.8, v: 0.85, a: 0.2, r: 2.6, vowel: 'a' });
-      p('boom', T, { v: 1, ring: 2.6 });
-      p('gong', T, { n: 26, v: 1, ring: 8 });
-      p('crash', T, { v: 0.6, len: 3 });
-      run(p, 'celesta', T + 0.05, ['D5', 'F#5', 'A5', 'D6', 'F#6', 'A6'], 0.08, { v: 0.45, ring: 3 });
-      run(p, 'bell', T + 0.2, ['A5', 'D6', 'F#6'], 0.35, { v: 0.5, ring: 5, index: 1.4 });
-      return 7;
-    },
-  },
-
-  /** Ganar mano: salto alegre en quintas (D–A–E–A) con destello de campana. */
-  ganar: {
-    quant: 'beat', duck: { depth: 0.3, hold: 0.7, rel: 0.7 },
-    build(E, t) {
-      const p = player(E, t);
-      run(p, 'celesta', 0, ['A4', 'D5', 'E5', 'A5'], 0.085, { v: 0.62, ring: 1.4, cresc: 0.1 });
-      run(p, 'marimba', 0, ['A3', 'D4', 'E4', 'A4'], 0.085, { v: 0.5, dec: 0.3 });
-      p('brass', 0.34, { notes: [M('D5'), M('A5')], dur: 0.25, v: 0.5, r: 0.4 });
-      p('bell', 0.34, { n: M('A5'), v: 0.6, ring: 2.4, index: 1.3 });
-      p('bell', 0.34, { n: M('D6'), v: 0.45, ring: 2.8 });
-      p('clap', 0.34, { v: 0.5 });
-      for (let k = 0; k < 5; k++) p('shaker', 0.4 + k * 0.045, { v: 0.35 + k * 0.06, f: 8000 });
-      return 3;
-    },
-  },
-
-  /** Perder mano: descenso en quintas (A–G–E–D), timbal grave y música «hundida». */
-  perder: {
-    quant: 'beat', duck: { depth: 0.4, hold: 1.0, rel: 1.0 }, dip: true,
-    build(E, t) {
-      const p = player(E, t);
-      [['A4', 0], ['G4', 0.2], ['E4', 0.42], ['D4', 0.72]].forEach(([n, dt], k) => {
-        p('ep', dt, { n: M(n), dur: k === 3 ? 0.9 : 0.2, v: 0.62 - k * 0.04 });
-        p('celesta', dt + 0.01, { n: M(n) + 12, v: 0.25, ring: 1.2, bright: 0.4 });
-      });
-      p('timp', 0.72, { n: 38, v: 0.8, ring: 1.3 });
-      p('boom', 0.72, { v: 0.45, ring: 1.4 });
-      p('choir', 0.6, { notes: [M('D3'), M('A3'), M('F4')], dur: 0.9, v: 0.5, a: 0.3, r: 1.4, vowel: 'u' });
-      p('swell', 0.5, { dur: 1.0, from: 3000, to: 200, v: 0.3, down: true });
+      gliss(E, 'fxw', t, range(62, 86), 0.5, 0.5);
+      play(E, 'fxw', 'bell', t + 0.5, 74, 3, 0.6);
+      play(E, 'fxw', 'choir', t + 0.3, [50, 57, 64, 65, 69], 1.4, 0.45, { att: 0.4, rel: 1.2 });
+      play(E, 'fxw', 'celesta', t + 0.55, 88, 1, 0.45, { ring: true }); play(E, 'fxw', 'celesta', t + 0.62, 93, 1, 0.4, { ring: true });
       return 3.2;
     },
   },
-
-  /** Invocar un arcano: barrido inverso, glissando de celesta en dórico y campanada. */
-  arcano: {
-    quant: 'beat', duck: { depth: 0.35, hold: 1.2, rel: 1.0 },
+  mitica: {
     build(E, t) {
-      const p = player(E, t);
-      p('swell', 0, { dur: 0.85, from: 400, to: 7000, v: 0.55, q: 1.6 });
-      p('choir', 0.1, { notes: [M('D4'), M('A4'), M('D5')], dur: 1.6, v: 0.55, a: 0.8, r: 1.4, vowel: 'a' });
-      run(p, 'celesta', 0.5, ['D5', 'E5', 'F5', 'G5', 'A5', 'B5', 'C6', 'D6'], 0.065, { v: 0.4, ring: 1.8, cresc: 0.06 });
-      p('bell', 0.98, { n: M('A5'), v: 0.6, ring: 3.2, index: 1.5 });
-      p('bell', 0.98, { n: M('D6'), v: 0.5, ring: 3.6 });
-      p('bell', 0.98, { n: M('E6'), v: 0.35, ring: 3.6 });
-      p('gong', 0.98, { n: 38, v: 0.55, ring: 5 });
-      p('crash', 0.98, { v: 0.25, len: 1.6 });
-      return 4.5;
+      const HIT = 1.5;
+      foley(E, 'fxw', 'swell15', t, { gain: 0.45 });
+      play(E, 'fxw', 'choir', t, [50, 57, 65, 72, 76], HIT, 0.55, { att: HIT, rel: 0.2 });
+      gliss(E, 'fxw', t + 0.95, range(57, 81), 0.5, 0.45);
+      const h = t + HIT;
+      play(E, 'fx', 'boom', h, 38, 1.5, 1);
+      play(E, 'fxw', 'bell', h, 62, 5, 0.8); play(E, 'fxw', 'bell', h + 0.02, 69, 4, 0.45);
+      play(E, 'fxw', 'choir', h, [50, 57, 66, 73, 76], 2.4, 0.62, { att: 0.04, rel: 1.6 });   // Re mayor: la luz al final
+      [98, 93, 90, 86, 81, 78, 74].forEach((n, k) => play(E, 'fxw', 'celesta', h + 0.08 + k * 0.11, n, 1, 0.42 - k * 0.03, { ring: true }));
+      play(E, 'fxw', 'vibes', h, 62, 2, 0.5, { ring: true });
+      return HIT + 4;
+    },
+  },
+  exotica: {
+    build(E, t) {
+      play(E, 'fxw', 'organ', t, [63, 69, 74], 1.6, 0.55, { att: 0.15, rel: 0.8 });
+      play(E, 'fxw', 'bell', t, 75, 3, 0.5); play(E, 'fxw', 'bell', t + 0.11, 81, 3, 0.45);
+      WHOLE.forEach((n, k) => play(E, 'fxw', 'celesta', t + 0.2 + k * 0.065, n, 1, 0.4, { ring: true }));
+      foley(E, 'fxw', 'whooshDown', t, { gain: 0.2 });
+      return 3.4;
+    },
+  },
+  cajaexotica: {
+    build(E, t) {
+      const HIT = 1.2;
+      foley(E, 'fxw', 'swell12', t, { gain: 0.45 });
+      play(E, 'fxw', 'choir', t, [51, 57, 62, 67], HIT, 0.5, { att: HIT, rel: 0.2 });
+      [...WHOLE].reverse().forEach((n, k) => play(E, 'fxw', 'celesta', t + 0.7 + k * 0.06, n - 12, 0.6, 0.35));
+      const h = t + HIT;
+      play(E, 'fx', 'boom', h, 38, 1.2, 0.95);
+      play(E, 'fxw', 'bell', h, 63, 4, 0.7); play(E, 'fxw', 'bell', h + 0.03, 69, 3.5, 0.5);
+      play(E, 'fxw', 'organ', h, [51, 57, 63, 69, 74], 1.8, 0.5, { att: 0.02, rel: 1 });
+      return HIT + 3.6;
+    },
+  },
+
+  /* ── mesa ── */
+  ganar: {
+    build(E, t) {
+      [62, 66, 69, 73, 76, 81].forEach((n, k) => { play(E, 'fxw', 'vibes', t + k * 0.065, n, 1.2, 0.62 + k * 0.03, { ring: true }); play(E, 'fxw', 'celesta', t + k * 0.065 + 0.03, n + 12, 0.6, 0.3); });
+      play(E, 'fxw', 'bell', t + 0.42, 81, 2.5, 0.3, { short: true });
+      chips(E, t + 0.12, 5, 0.32);
+      return 2.4;
+    },
+  },
+  perder: {
+    build(E, t) {
+      E.need('bass');
+      play(E, 'fx', 'bass', t, 38, 1.1, 0.55, { bend: 8, rel: 0.3 });
+      [65, 64, 62].forEach((n, k) => play(E, 'fxw', 'rhodes', t + 0.08 + k * 0.32, n, k === 2 ? 1.3 : 0.4, 0.34 - k * 0.03));
+      [53, 57, 60].forEach((n) => play(E, 'fxw', 'rhodes', t + 0.72, n, 1.3, 0.26));
+      return 2.4;
+    },
+  },
+  arcano: {
+    build(E, t) {
+      foley(E, 'fxw', 'whoosh2', t, { gain: 0.38 });
+      play(E, 'fxw', 'bell', t + 0.38, 62, 4, 0.6);
+      play(E, 'fxw', 'choir', t + 0.2, [50, 57, 62, 65, 76], 1.3, 0.4, { att: 0.25, rel: 1.3 });
+      [86, 88, 93, 97].forEach((n, k) => play(E, 'fxw', 'celesta', t + 0.42 + k * 0.05 + Math.random() * 0.03, n, 1.2, 0.34, { ring: true }));
+      return 4;
     },
   },
 };
 
-export const STINGER_NAMES = Object.keys(STINGERS);
+/* ── efectos de sonido (no tocan la música) ── */
+export const SFX = {
+  deal: (E, t, o = {}) => { foley(E, 'fx', pickKey(E, 'slide', 3), t, { gain: 0.42 * (o.gain ?? 1), rate: rnd(0.92, 1.1), pan: o.pan ?? rnd(-0.15, 0.15) }); foley(E, 'fx', pickKey(E, 'tap', 3), t + (o.land ?? 0.15), { gain: 0.5 * (o.gain ?? 1), rate: rnd(0.95, 1.08), pan: o.pan ?? 0 }); return 0.4; },
+  flip: (E, t) => { foley(E, 'fx', pickKey(E, 'flip', 3), t, { gain: 0.5, rate: rnd(0.95, 1.06) }); return 0.4; },
+  chips: (E, t, o = {}) => chips(E, t, Math.max(1, Math.min(8, o.n ?? 4)), 0.55 * (o.gain ?? 1)),
+  bet: (E, t, o = {}) => { foley(E, 'fx', pickKey(E, 'slide', 3), t, { gain: 0.28, rate: 0.62 }); return chips(E, t + 0.07, o.n ?? 3, 0.5) + 0.07; },
+  call: (E, t, o = {}) => SFX.bet(E, t, o),
+  win: (E, t) => STINGERS.ganar.build(E, t),
+  lose: (E, t) => STINGERS.perder.build(E, t),
+  blackjack: (E, t) => {
+    gliss(E, 'fxw', t, [62, 66, 69, 74, 78, 81, 86, 90], 0.36, 0.55);
+    play(E, 'fxw', 'vibes', t + 0.4, 62, 2, 0.6, { ring: true });
+    [69, 73, 76].forEach((n, k) => play(E, 'fxw', 'vibes', t + 0.4 + k * 0.02, n, 2, 0.5, { ring: true }));
+    play(E, 'fxw', 'bell', t + 0.4, 86, 3, 0.45, { short: true });
+    foley(E, 'fxw', 'whoosh1', t + 0.05, { gain: 0.22 });
+    chips(E, t + 0.25, 7, 0.38);
+    return 3;
+  },
+  arcano: (E, t) => STINGERS.arcano.build(E, t),
+  presagio: (E, t) => {
+    play(E, 'fxw', 'choir', t, [57, 63], 1.6, 0.42, { att: 0.7, rel: 1.2 });
+    play(E, 'fxw', 'bell', t + 0.15, 57, 4, 0.4);
+    foley(E, 'fxw', 'whooshDown', t, { gain: 0.2 });
+    play(E, 'fxw', 'celesta', t + 0.5, 100, 1.5, 0.22, { ring: true }); play(E, 'fxw', 'celesta', t + 0.56, 101, 1.5, 0.2, { ring: true });
+    return 3;
+  },
+  rasgar: (E, t) => { foley(E, 'fx', pickKey(E, 'tear', 2), t, { gain: 0.6, rate: rnd(0.95, 1.05) }); foley(E, 'fxw', 'whoosh1', t + 0.05, { gain: 0.1, rate: 1.6 }); return 0.7; },
+  click: (E, t) => { blip(E, 'fx', t, rnd(1750, 1950), 0.045, 0.012); foley(E, 'fx', pickKey(E, 'tap', 3), t, { gain: 0.12, rate: rnd(1.7, 2) }); return 0.15; },
+  hover: (E, t) => { blip(E, 'fx', t, rnd(2600, 2900), 0.012, 0.018); return 0.1; },
+  menu: (E, t) => { foley(E, 'fx', 'whoosh1', t, { gain: 0.16, rate: 1.35 }); play(E, 'fxw', 'celesta', t + 0.04, 93, 0.4, 0.22); play(E, 'fxw', 'celesta', t + 0.1, 98, 0.5, 0.2); return 0.9; },
+  whoosh: (E, t) => { foley(E, 'fx', 'whoosh1', t, { gain: 0.3 }); return 0.6; },
+};
+SFX.open = SFX.menu;
+for (const k of ['comun', 'rara', 'epica', 'mitica', 'exotica', 'sobre', 'cajaexotica']) SFX[k] = (E, t) => STINGERS[k].build(E, t);
 
-/** Nombres alternativos (las rarezas del juego están en masculino y sin tilde). */
-export const STINGER_ALIAS = { raro: 'rara', epico: 'epica', mitico: 'mitica', exotico: 'exotica', win: 'ganar', lose: 'perder', arcana: 'arcano', pack: 'sobre' };
-export const COOLDOWN = { comun: 0.05, ganar: 0.8, perder: 0.8, arcano: 0.9, sobre: 3, rara: 0.5, epica: 0.5, mitica: 0.5, exotica: 2 };
+export const STINGER_ALIAS = { raro: 'rara', epico: 'epica', mitico: 'mitica', exotico: 'exotica', 'caja-exotica': 'cajaexotica', win: 'ganar', lose: 'perder', arcana: 'arcano', pack: 'sobre', common: 'comun', rare: 'rara', epic: 'epica', mythic: 'mitica', legendary: 'mitica', legendaria: 'mitica' };
+export const COOLDOWN = { comun: 0.05, ganar: 0.8, perder: 0.8, arcano: 0.9, sobre: 3, rara: 0.3, epica: 0.4, mitica: 0.5, exotica: 2, cajaexotica: 2 };
+export const SFX_COOLDOWN = { hover: 0.06, click: 0.04, deal: 0.035, flip: 0.06, chips: 0.05, bet: 0.12, call: 0.12, menu: 0.15, open: 0.15, presagio: 1.5, rasgar: 0.3, blackjack: 1, win: 0.8, lose: 0.8 };

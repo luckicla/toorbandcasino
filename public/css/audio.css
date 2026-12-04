@@ -30,9 +30,20 @@
 .music-toggle:focus-visible { outline: 2px solid var(--gold-hi, #e8c56d); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .mu-flame { animation: none; } .music-btn { transition: none; } }
 
-/* En la mesa (pantalla completa) y en móvil se queda pequeño y fuera de la zona de la mano de cartas. */
+/* Dos controles (música / efectos) */
+.music-sec { display: grid; gap: .3rem; }
+
+/* Acoplado en una barra (mesa o HUD): no flota ni tapa nada; el panel cae hacia abajo. */
+.music-ui.docked { position: relative; left: auto !important; bottom: auto !important; top: auto; z-index: 30; flex: none; display: inline-flex; flex-direction: row; align-items: center; gap: 0; }
+.music-ui.docked .music-btn { width: 34px; height: 34px; opacity: .9; }
+.music-ui.docked .music-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 1200; }
+.music-ui[data-dock="table"] .music-panel { right: auto; left: 50%; transform: translateX(-50%); }
+.tbl-top .music-ui.docked { margin-left: auto; margin-right: -.4rem; }
+.hud-right .music-ui.docked { margin-right: .15rem; }
+
+/* Flotante (login): pequeño y en la esquina inferior izquierda, fuera de los controles. */
 @media (max-width: 700px) {
-  .music-btn { width: 34px; height: 34px; }
-  body.is-fullscreen .music-ui { bottom: auto; top: calc(env(safe-area-inset-top) + 66px); left: 8px; flex-direction: column-reverse; }
-  .music-panel { width: 168px; }
+  .music-ui:not(.docked) .music-btn { width: 34px; height: 34px; }
+  .music-ui:not(.docked) { top: max(10px, env(safe-area-inset-top)); bottom: auto; flex-direction: column-reverse; }
+  .music-panel { width: 176px; }
 }

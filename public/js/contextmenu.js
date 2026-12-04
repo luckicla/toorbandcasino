@@ -173,6 +173,7 @@ function wire(menu, depth) {
 
 /** Abre un menú. items: [{label, icon, shortcut, hint, disabled, danger, checked, submenu, separator, heading, onSelect}] */
 export function openContextMenu({ x, y, items, title, subtitle, keyboard = false, touch = false }) {
+  import('./audio/sfx.js').then((m) => m.sfx?.play?.('menu')).catch(() => {});
   closeContextMenu({ restoreFocus: false });
   items = clean(items || []);
   if (!items.length) return;

@@ -131,6 +131,7 @@ export class BlackjackTable extends TableBase {
       const d = me?.result?.delta;
       if (typeof d === 'number') {
         const bj = me.hand?.status === 'blackjack';
+        if (bj && d > 0) import('../audio/sfx.js').then((m) => m.sfx?.play?.('blackjack')).catch(() => {});
         const bust = me.hand?.status === 'bust';
         if (d > 0) this.banner.show({ kind: 'win', title: bj ? '¡Blackjack!' : 'Ganas', amount: d, sub: bj ? 'Veintiuna al primer aliento' : 'La banca paga' });
         else if (d < 0) this.banner.show({ kind: 'lose', title: bust ? 'Te pasas' : 'Pierdes', amount: -d, sub: bust ? 'Más de veintiuno' : 'La banca se lleva tus fichas' });

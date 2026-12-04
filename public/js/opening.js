@@ -491,6 +491,7 @@ function openingScene(pack, rawItems) {
       const pr = packRect();
       const cx = pr.left + pr.width / 2, tearY = pr.top + pr.height * (TEAR / SVG_H);
       // 1) la chispa recorre la tira rasgándola
+      try { mus()?.sfx?.('rasgar'); } catch { /* sin sonido */ }
       const ease = 'cubic-bezier(.45,0,.85,.55)';
       A(slit, [{ transform: 'scaleX(0)', opacity: 1 }, { transform: 'scaleX(1)', opacity: 1 }], { duration: SPARK_MS, easing: ease });
       A(topEl, [{ transform: 'rotate(0deg)' }, { transform: 'rotate(2deg)', offset: 0.55 }, { transform: 'rotate(7deg)' }], { duration: SPARK_MS, easing: ease });

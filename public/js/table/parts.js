@@ -264,6 +264,7 @@ export class Omen {
     const fresh = ['betting', 'preflop', 'waiting'].includes(phase);
     if (this.t.firstRender && !fresh) { this.el.className = 'omen mini'; return; }
     this.el.className = 'omen reveal';
+    import('../audio/sfx.js').then((m) => m.sfx?.play?.('presagio')).catch(() => {});
     void this.el.offsetWidth;
     this._t = setTimeout(() => { this.el.classList.remove('reveal'); this.el.classList.add('mini'); }, 4200);
   }
