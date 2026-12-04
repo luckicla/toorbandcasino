@@ -1245,6 +1245,29 @@ begin
   return jsonb_build_object('refunded', v_ref, 'balance', v_bal);
 end $$;
 
+-- El host liquida el asiento de un jugador que se fue sin avisar (pestaña cerrada) y no puede llamar a room_leave:
+-- se le devuelven las fichas sincronizadas. Idempotente (sin asiento: refunded 0). Solo asientos de ESTA sala y nunca el del host.
+create or replace function public.room_settle(p_room uuid, p_user uuid) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_uid uuid := public._tbc_uid();
+  r public.rooms; s public.room_seats; v_ref bigint := 0;
+begin
+  if p_room is null or p_user is null then raise exception 'Sala no válida'; end if;
+  select * into r from public.rooms where id = p_room for update;     -- orden de bloqueo: sala -> perfil
+  if not found then raise exception 'La sala no existe'; end if;
+  if r.host_id is distinct from v_uid then raise exception 'Solo el anfitrión puede hacer esto'; end if;
+  if p_user = v_uid then raise exception 'El anfitrión sale con room_leave'; end if;
+  perform public._tbc_lock(p_user);
+  select * into s from public.room_seats where room_id = p_room and user_id = p_user;
+  if found then
+    v_ref := s.chips;
+    update public.profiles set balance = balance + v_ref where id = p_user;
+    delete from public.room_seats where room_id = p_room and user_id = p_user;
+  end if;
+  return jsonb_build_object('refunded', v_ref);
+end $$;
+
 -- -----------------------------------------------------------------------------
 -- 10. Permisos de funciones: solo authenticated ejecuta las RPC; el resto, nadie
 -- -----------------------------------------------------------------------------
@@ -1257,7 +1280,7 @@ declare
     'get_friends', 'friend_request', 'friend_accept', 'friend_decline', 'friend_remove',
     'get_shop', 'open_pack', 'get_collection', 'buy_deck', 'set_deck', 'upgrade_card', 'craft_card', 'set_loadout',
     'list_rooms', 'create_room', 'room_by_code', 'room_join', 'room_sync', 'room_heartbeat',
-    'room_close', 'room_leave'];
+    'room_close', 'room_leave', 'room_settle'];
 begin
   for r in
     select p.oid::regprocedure as sig, p.proname

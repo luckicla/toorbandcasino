@@ -33,6 +33,8 @@ export const centerOf = (x) => {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
 };
 
+export const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /** Anima un número dentro de un elemento. */
 export function countTo(el, from, to, ms = 900, format = fmt) {
   const t0 = performance.now();
@@ -234,16 +236,20 @@ export function flyChips(layer, from, to, count = 5, opts = {}) {
 
 /* --------------------------------------------------------------- cartas */
 
-/** Elemento carta con dos caras. face=null → boca abajo. */
+/** Elemento carta con dos caras. face=null → boca abajo. Lleva sombra propia (.pc-sh, para animarla al aterrizar) y un destello (.pc-sheen). */
 export function cardEl(card, art) {
   const el = h('div', { class: 'pc' });
   const inner = h('div', { class: 'pc-in' });
   const face = h('div', { class: 'pc-face' });
   const back = h('div', { class: 'pc-back', html: (art.pback || art.back)() });
   inner.append(face, back);
-  el.append(inner);
+  const sh = h('div', { class: 'pc-sh' });
+  const sheen = h('div', { class: 'pc-sheen' }, h('i'));
+  el.append(sh, inner, sheen);
   el._inner = inner;
   el._face = face;
+  el._sh = sh;
+  el._sheen = sheen.firstChild;
   setCard(el, card, art);
   return el;
 }
@@ -255,22 +261,26 @@ export function setCard(el, card, art) {
 }
 
 /**
- * Zona de cartas sincronizada con una lista. Detecta cartas nuevas (reparto)
- * y reveladas (volteo) y las registra en la cola de reparto de la mesa.
+ * Zona de cartas sincronizada con una lista. Detecta cartas nuevas (reparto) y reveladas (volteo)
+ * y las registra en la cola de reparto de la mesa. Solo se pintan las cartas nuevas: las ya colocadas no se recrean.
+ * Cartas que desaparecen a mitad de mano (quemadas, destruidas) o sustituidas se desintegran en cenizas.
+ * opts: slots (huecos fijos), order (orden de reparto), board (comunitarias: vuelo con parada en abanico), badge (Badge de total).
  */
 export class CardZone {
-  constructor(host, art, table, { slots = 0, order = 0 } = {}) {
-    this.host = host; this.art = art; this.table = table; this.order = order;
+  constructor(host, art, table, { slots = 0, order = 0, board = false, badge = null } = {}) {
+    this.host = host; this.art = art; this.table = table; this.order = order; this.board = board; this.badge = badge;
     this.els = []; this.slots = [];
     if (slots) for (let i = 0; i < slots; i++) { const s = h('div', { class: 'slot' }); this.slots.push(s); host.append(s); }
   }
-  sync(cards, { animate = true } = {}) {
+  sync(cards, { animate = true, ash = true } = {}) {
     cards = cards || [];
     const host = this.slots.length ? null : this.host;
-    // nueva mano: menos cartas que antes → vaciar
+    const midHand = animate && ash && !this.table._newHand;
+    // menos cartas que antes: nueva mano / retirada → fuera sin más; a mitad de mano → ceniza
     if (cards.length < this.els.length) {
-      for (const e of this.els.splice(cards.length)) e.remove();
+      for (const e of this.els.splice(cards.length)) { if (midHand && e._key !== '·') this.table.ashCard?.(e); e.remove(); }
     }
+    const fresh = [];
     cards.forEach((c, i) => {
       const k = cardKey(c);
       const ex = this.els[i];
@@ -278,15 +288,225 @@ export class CardZone {
         if (ex._key === k) return;
         if (ex._key === '·' && c) { // revelar
           setCard(ex, c, this.art);
-          if (animate) this.table.flip(ex);
-        } else setCard(ex, c, this.art);
+          if (animate) { this.badge?.holdUntil(performance.now() + 460); this.table.flip(ex); }
+        } else { // sustituida por otra
+          if (midHand && c && ex._key !== '·') { this.table.ashCard?.(ex); setCard(ex, c, this.art); fresh.push([ex, i, c]); ex.classList.add('pending'); }
+          else setCard(ex, c, this.art);
+        }
         return;
       }
       const el = cardEl(c, this.art);
       this.els[i] = el;
       (host || this.slots[i] || this.host).append(el);
-      if (animate) { el.classList.add('pending'); this.table.queueDeal(el, i, this.order, !!c); }
+      if (animate) { el.classList.add('pending'); fresh.push([el, i, c]); }
     });
+    const n = fresh.length;
+    fresh.forEach(([el, i, c], j) => this.table.queueDeal(el, i, this.order, !!c, { board: this.board, n, j, zone: this }));
   }
   clear() { for (const e of this.els.splice(0)) e.remove(); }
+}
+
+/* ------------------------------------------------------ vuelo de cartas */
+// Todo con transform/opacity (Web Animations, sin tocar top/left ni filtros). Se muestrea una trayectoria curva
+// en N fotogramas clave con el easing aplicado a mano, y la sombra, el giro, el volteo y la estela comparten reloj.
+
+const E_OUT = (t) => 1 - Math.pow(1 - t, 3);
+const E_IN = (t) => t * t;
+const lerp = (a, b, t) => a + (b - a) * t;
+const cl01 = (t) => (t < 0 ? 0 : t > 1 ? 1 : t);
+const bez = (a, c, b, t) => { const u = 1 - t; return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y }; };
+const tf = (x, y, r, s) => `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${r.toFixed(1)}deg) scale(${s.toFixed(3)})`;
+
+/**
+ * Estado de la carta en el instante s∈[0,1] (relativo al hueco final; unidades px).
+ * A = salida (mazo), H = parada en el aire (solo comunitarias), D = destino (0,0).
+ */
+function cardState(s, g) {
+  const { A, C, H, s0, a0, hrot, hsc, board, faceUp, w, hgt } = g;
+  const o = { x: 0, y: 0, r: 0, sc: 1, rx: 0, ry: faceUp ? 180 : 0, h: 0 };
+  const bounce = (v) => { o.y += -hgt * 0.07 * Math.sin(Math.PI * v); o.sc = 1 + 0.05 * Math.sin(Math.PI * v); o.h = 0.12 * Math.sin(Math.PI * v); o.ry = 0; };
+  if (!board) {
+    const Lf = 0.78;
+    if (s <= Lf) {
+      const u = s / Lf, p = 1 - Math.pow(1 - u, 2.4);
+      const q = bez(A, C, { x: 0, y: 0 }, p);
+      o.x = q.x; o.y = q.y;
+      o.r = a0 * Math.pow(1 - p, 1.3);
+      o.sc = lerp(s0, 1, p) + 0.2 * Math.sin(Math.PI * p);
+      o.h = 0.2 * (1 - p) + 0.8 * Math.pow(Math.sin(Math.PI * p), 0.8);
+      o.rx = 52 * Math.pow(1 - p, 1.4);
+      if (faceUp) o.ry = 180 * (1 - E_OUT(cl01((u - 0.5) / 0.5))), o.rx += 10 * Math.sin(Math.PI * cl01((u - 0.5) / 0.5));
+      else o.ry = 0;
+    } else { o.ry = 0; bounce((s - Lf) / (1 - Lf)); }
+    return o;
+  }
+  // comunitarias: vuelo → parada en abanico → volteo → caída con rebote
+  const put = (q, r, sc) => { o.x = q.x; o.y = q.y; o.r = r; o.sc = sc; };
+  if (s < 0.3) {
+    const u = s / 0.3, p = 1 - Math.pow(1 - u, 2.2);
+    put(bez(A, C, H, p), a0 * Math.pow(1 - p, 1.3) + hrot * p, lerp(s0, hsc, p) + 0.14 * Math.sin(Math.PI * p));
+    o.h = 0.3 * (1 - p) + 0.7 * Math.sin(Math.PI * p); o.rx = 50 * Math.pow(1 - p, 1.4); o.ry = 180;
+  } else if (s < 0.42) {
+    const v = (s - 0.3) / 0.12;
+    put({ x: H.x, y: H.y - 3 * Math.sin(Math.PI * v) }, hrot, hsc); o.h = 0.7; o.ry = 180;
+  } else if (s < 0.66) {
+    const v = (s - 0.42) / 0.24;
+    put({ x: H.x, y: H.y - 12 * Math.sin(Math.PI * v) }, hrot * (1 - 0.2 * v), hsc + 0.12 * Math.sin(Math.PI * v));
+    o.ry = 180 * (1 - E_OUT(v)); o.h = 0.7 + 0.2 * Math.sin(Math.PI * v); o.rx = 8 * Math.sin(Math.PI * v);
+  } else if (s < 0.82) {
+    const v = (s - 0.66) / 0.16;
+    put({ x: H.x, y: H.y - 2 * Math.sin(Math.PI * v) }, hrot * 0.8, hsc); o.h = 0.7; o.ry = 0;
+  } else if (s < 0.95) {
+    const q = E_IN((s - 0.82) / 0.13);
+    put({ x: lerp(H.x, 0, q), y: lerp(H.y, 0, q) }, lerp(hrot * 0.8, 0, q), lerp(hsc, 1, q)); o.h = 0.7 * (1 - q); o.ry = 0;
+  } else bounce((s - 0.95) / 0.05);
+  return o;
+}
+
+/**
+ * Lanza una carta desde el mazo hasta su sitio.
+ * from: {x,y,w} centro y ancho del mazo; opts: { delay, faceUp, board, n, j, anchor:{x,y}, layer, trails }
+ * Devuelve { dur, land } (ms desde ahora hasta que aterriza).
+ */
+export function dealFlight(el, from, opts = {}) {
+  const r = opts.rect || el.getBoundingClientRect();
+  const dest = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  const delay = opts.delay || 0, faceUp = !!opts.faceUp, board = !!opts.board;
+  if (reduced()) {
+    const a = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay, fill: 'both' });
+    a.onfinish = () => a.cancel();
+    el.classList.remove('pending');
+    return { dur: 160, land: delay + 160 };
+  }
+  const side = ((opts.j || 0) + (opts.idx || 0)) % 2 ? 1 : -1;
+  const A = { x: from.x - dest.x, y: from.y - dest.y };
+  const dist = Math.hypot(A.x, A.y);
+  const mid = { x: A.x / 2, y: A.y / 2 };
+  const g = { A, s0: clamp((from.w || r.width) / r.width, 0.5, 1), w: r.width, hgt: r.height, faceUp, board, a0: side * (170 + (opts.j || 0) * 40) };
+  let dur = 780;
+  if (!board) {
+    g.C = { x: mid.x - A.y * 0.16 * side, y: mid.y - (dist * 0.3 + r.height * 0.7) };
+  } else {
+    const n = opts.n || 1, j = opts.j || 0, k = j - (n - 1) / 2;
+    const anchor = opts.anchor || dest;
+    const hx = anchor.x + (n > 1 ? k * r.width * 0.62 : 0) - dest.x;
+    const hy = anchor.y - r.height * (n > 1 ? 0.95 - Math.abs(k) * 0.12 : 1.05) - dest.y;
+    g.H = { x: hx, y: hy };
+    g.hrot = n > 1 ? k * 15 : 0;
+    g.hsc = 1.26;
+    g.C = { x: lerp(A.x, hx, 0.5) - (A.y - hy) * 0.12 * side, y: Math.min(A.y, hy) - (dist * 0.18 + r.height * 0.5) };
+    dur = n > 1 ? 1750 : 1350;
+  }
+  const N = board ? 36 : 22;
+  const kf = [], kfIn = [], kfSh = [];
+  const trail = [];
+  for (let i = 0; i <= N; i++) {
+    const s = i / N, o = cardState(s, g);
+    kf.push({ offset: s, transform: tf(o.x, o.y, o.r, o.sc), opacity: s < 0.04 ? s / 0.04 : 1 });
+    kfIn.push({ offset: s, transform: `rotateX(${o.rx.toFixed(1)}deg) rotateY(${o.ry.toFixed(1)}deg)` });
+    // la sombra queda en el «suelo»: se separa de la carta según su altura y se acerca al aterrizar
+    const ox = o.h * r.width * 0.55, oy = o.h * r.width * 0.95;
+    kfSh.push({ offset: s, transform: `rotate(${(-o.r).toFixed(1)}deg) translate(${ox.toFixed(1)}px,${oy.toFixed(1)}px) rotate(${o.r.toFixed(1)}deg) scale(${(1 + 0.08 * o.h).toFixed(3)})`, opacity: (0.95 - 0.55 * o.h).toFixed(2) });
+    trail.push(o);
+  }
+  const base = { duration: dur, delay, easing: 'linear', fill: 'both' };
+  el.classList.add('flying');
+  el.classList.remove('pending');
+  const a = el.animate(kf, base);
+  const done = () => { a.cancel(); el.classList.remove('flying'); };
+  a.onfinish = done; a.oncancel = () => el.classList.remove('flying');
+  const ai = el._inner.animate(kfIn, base);
+  ai.onfinish = () => ai.cancel();
+  const as = el._sh.animate(kfSh, base);
+  as.onfinish = () => as.cancel();
+  // destello al aterrizar (solo boca arriba): una sola animación (opacity + transform) sobre la tira de brillo
+  if (faceUp && el._sheen) {
+    const t0 = board ? 0.66 : 0.8;
+    const sb = el._sheen.animate([
+      { transform: 'translateX(-130%) skewX(-18deg)', opacity: 0 },
+      { transform: 'translateX(-30%) skewX(-18deg)', opacity: 1, offset: 0.2 },
+      { transform: 'translateX(230%) skewX(-18deg)', opacity: 1, offset: 0.8 },
+      { transform: 'translateX(330%) skewX(-18deg)', opacity: 0 },
+    ], { duration: 520, delay: delay + dur * t0, easing: 'ease-in-out', fill: 'both' });
+    sb.onfinish = () => sb.cancel();
+  }
+  // estela: unas chispas doradas que siguen la misma trayectoria con retraso
+  const layer = opts.layer;
+  const nTrail = opts.trails ?? 2;
+  if (layer && nTrail > 0) {
+    const lr = opts.lr || layer.getBoundingClientRect();
+    const endS = board ? 0.3 : 0.76;
+    for (let t = 0; t < nTrail; t++) {
+      const lag = (t + 1) * 0.035;
+      const sz = Math.max(6, r.width * (0.34 - t * 0.07));
+      const d = h('i', { class: 'deal-trail' });
+      d.style.width = d.style.height = sz.toFixed(1) + 'px';
+      d.style.left = (dest.x - lr.left - sz / 2).toFixed(1) + 'px';
+      d.style.top = (dest.y - lr.top - sz / 2).toFixed(1) + 'px';
+      layer.append(d);
+      const kt = [];
+      for (let i = 0; i <= N; i++) {
+        const s = i / N, o = trail[Math.max(0, i - Math.round(lag * N))];
+        const vis = s <= endS + lag ? Math.min(1, s / 0.06) * (0.62 - t * 0.16) : 0;
+        kt.push({ offset: s, transform: `translate(${(o.x - 0).toFixed(1)}px,${o.y.toFixed(1)}px) scale(${(0.9 - t * 0.18).toFixed(2)})`, opacity: vis.toFixed(2) });
+      }
+      const ta = d.animate(kt, base);
+      ta.onfinish = ta.oncancel = () => d.remove();
+    }
+  }
+  return { dur, land: delay + dur * (board ? 0.82 : 0.78) };
+}
+
+/* -------------------------------------------------------- ceniza */
+/** Desintegra una carta en cenizas: 3×2 fragmentos que se chamuscan y se llevan las corrientes, más chispas. */
+export function ashBurst(layer, rect, faceHTML) {
+  if (!layer || !rect || !rect.width) return;
+  const lr = layer.getBoundingClientRect();
+  const W = rect.width, H = rect.height;
+  const wrap = h('div', { class: 'ash' });
+  wrap.style.left = (rect.left - lr.left) + 'px'; wrap.style.top = (rect.top - lr.top) + 'px';
+  wrap.style.width = W + 'px'; wrap.style.height = H + 'px';
+  layer.append(wrap);
+  if (reduced()) {
+    const a = wrap.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'both' });
+    wrap.innerHTML = `<div class="ash-whole">${faceHTML || ''}</div>`;
+    a.onfinish = () => wrap.remove();
+    return;
+  }
+  const COLS = 3, ROWS = 2;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  let last = 0;
+  for (let ry = 0; ry < ROWS; ry++) for (let cx = 0; cx < COLS; cx++) {
+    const sh = h('div', { class: 'ash-sh' });
+    sh.style.clipPath = `inset(${(ry / ROWS) * 100}% ${((COLS - 1 - cx) / COLS) * 100}% ${((ROWS - 1 - ry) / ROWS) * 100}% ${(cx / COLS) * 100}%)`;
+    sh.innerHTML = `<div class="ash-art">${faceHTML || ''}</div><i class="ash-ember"></i>`;
+    wrap.append(sh);
+    const dly = (cx + ry) * 90 + rnd(0, 60);
+    const ang = rnd(-0.5, 0.5);
+    const dx = (cx - 1) * W * 0.28 + rnd(-10, 10), dy = -H * rnd(0.35, 0.8);
+    const dur = rnd(780, 1000);
+    const a = sh.animate([
+      { transform: 'translate(0,0) rotate(0) scale(1)', opacity: 1 },
+      { transform: `translate(${dx * 0.1}px,${dy * 0.05}px) rotate(${ang * 4}deg) scale(1)`, opacity: 1, offset: 0.28 },
+      { transform: `translate(${dx}px,${dy}px) rotate(${ang * 40}deg) scale(.55)`, opacity: 0 },
+    ], { duration: dur, delay: dly, easing: 'cubic-bezier(.4,.1,.6,1)', fill: 'both' });
+    const e = sh.querySelector('.ash-ember').animate([{ opacity: 0 }, { opacity: 0.85, offset: 0.2 }, { opacity: 0.6, offset: 0.55 }, { opacity: 0 }], { duration: dur, delay: dly, fill: 'both' });
+    void e;
+    last = Math.max(last, dly + dur);
+  }
+  for (let i = 0; i < 14; i++) {
+    const p = h('i', { class: 'ash-p' });
+    const sz = rnd(2, 4.5);
+    p.style.width = p.style.height = sz + 'px';
+    p.style.left = rnd(0.05, 0.95) * W + 'px'; p.style.top = rnd(0.1, 0.9) * H + 'px';
+    wrap.append(p);
+    const dly = rnd(60, 520), dur = rnd(900, 1500);
+    p.animate([
+      { transform: 'translate(0,0) scale(1)', opacity: 0 },
+      { opacity: 1, offset: 0.15 },
+      { transform: `translate(${rnd(-28, 34)}px,${-rnd(30, 90)}px) scale(.3)`, opacity: 0 },
+    ], { duration: dur, delay: dly, easing: 'ease-out', fill: 'both' });
+    last = Math.max(last, dly + dur);
+  }
+  setTimeout(() => wrap.remove(), last + 120);
 }

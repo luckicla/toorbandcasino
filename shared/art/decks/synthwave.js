@@ -97,7 +97,7 @@ export default {
     g += c.x ? fx.pulse(c, pulse, { dur: 2.6, from: 0.75, scale: 1.04 }) : pulse;
     g += path('M20,300L70,236L100,268L132,224L170,270L196,246L230,300Z', P.dark, 'none', 0) + neon(c, 'M20,300L70,236L100,268L132,224L170,270L196,246L230,300', P.cyan, 2);
     g += neon(c, `M${cx - 78},175A78,78 0 0 1 ${cx + 78},175`, P.pink, 1.4, '', false);
-    g += text(cx, 70, 'MIDNIGHT', 14, P.cyan, { font: FANS, w: 900, ls: 7 }) + `<g filter="url(#${neonF(c)})" opacity=".8">${text(cx, 70, 'MIDNIGHT', 14, P.cyan, { font: FANS, w: 900, ls: 7 })}</g>`;
+    g += text(cx, 70, 'MIDNIGHT', 14, P.cyan, { font: FANS, w: 900, ls: 7, maxW: 150 }) + `<g filter="url(#${neonF(c)})" opacity=".8">${text(cx, 70, 'MIDNIGHT', 14, P.cyan, { font: FANS, w: 900, ls: 7, maxW: 150 })}</g>`;
     return g;
   },
   fx(c, kind) {

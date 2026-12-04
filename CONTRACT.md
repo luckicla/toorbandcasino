@@ -125,3 +125,8 @@ Grabado antiguo / xilografía sobre pergamino, tinta negra con tramado, dorado v
 - Supabase: `buy_deck(p_deck)`, `set_deck(p_deck, p_exotic)`; `get_shop`, `get_collection`, `me` y `open_pack` con lo mismo.
 - La mesa pinta todas las cartas con la baraja equipada del jugador que mira.
 - **Cajas**: cada baraja se vende en su caja (arte `deckBoxSVG(deckId,{exotic, open})` en `shared/art/deckboxes.js`). Comprar = abrir la caja: siempre da la normal y con `DECK_BOX_EXOTIC_ODDS` (2 %) también la exótica si no la tenías. `POST /api/shop/deck` y `buy_deck` devuelven además `deck:{id, exotic:boolean}` (exotic=true si tocó).
+
+## Cosméticos de perfil
+- `shared/cosmetics.js`: `export const COSMETICS = [{id, kind:'frame'|'portrait'|'banner'|'title', name, desc, rarity:'comun'|'raro'|'epico'|'mitico', price /*0 = solo en sobre*/, animated:boolean}]`, `export const COSMETIC_PACK = {id:'mirror', name:'Sobre del Espejo', price, slots, odds:{comun,raro,epico,mitico}}`, `export const COSMETIC_DUPE_DUST = {comun:20, raro:50, epico:120, mitico:300}`. Los de `price:0` (y todos los míticos) SOLO salen en el Sobre del Espejo.
+- Arte `shared/art/cosmetics.js`: `frameSVG(id,{size})` (marco que rodea el avatar, overlay transparente en el centro), `portraitSVG(id)` (retrato exclusivo cuadrado para usar como foto de perfil), `bannerSVG(id,{w,h})` (fondo/cabecera del perfil, tipo papel o lienzo, animados cuando `animated`), `titleBadge(id,text?)` (HTML/SVG de la insignia de título), `cosmeticPreviewSVG(id)` (miniatura para tienda), `mirrorPackSVG()` (arte del sobre).
+- Perfil equipado: `{frame, portrait, banner, title}` (ids o null). Si `portrait` está puesto, sustituye a la foto subida.

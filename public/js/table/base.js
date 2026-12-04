@@ -1,8 +1,9 @@
 // Toorband Casino · mesa · base compartida del renderer (puro a partir de la View).
-import { h, clamp, fmt, centerOf, flyChips } from './kit.js';
+import { h, clamp, fmt, centerOf, flyChips, dealFlight, ashBurst, reduced } from './kit.js';
 import { Seat, Omen, Tirada, InvokeModal, castFx, SidePanel, Banner, needsTarget } from './parts.js';
 import { seatLayout } from './layout.js';
 import { engravingSVG } from './figures.js';
+import { music } from '../audio/music.js';
 
 export class TableBase {
   /**
@@ -108,35 +109,49 @@ export class TableBase {
   }
 
   /* -------------------------------------------------------- reparto */
-  queueDeal(el, idx, order, faceUp) { this.dealQ.push({ el, idx, order, faceUp }); }
+  queueDeal(el, idx, order, faceUp, extra = {}) { this.dealQ.push({ el, idx, order, faceUp, ...extra }); }
+  /** Lanza las cartas nuevas de este render, una a una, desde el mazo; el Cartomante gesticula hacia cada destino. */
   flushDeals() {
     const q = this.dealQ.splice(0);
     if (!q.length) return;
     q.sort((a, b) => a.idx - b.idx || a.order - b.order);
-    const deck = centerOf(this.deckEl);
-    q.forEach((d, i) => {
-      if (!d.el.isConnected) return;
-      const r = d.el.getBoundingClientRect();
-      const dx = deck.x - (r.left + r.width / 2), dy = deck.y - (r.top + r.height / 2);
-      const delay = i * 150, dur = 620;
-      d.el.classList.remove('pending');
-      const a = d.el.animate([
-        { transform: `translate(${dx}px,${dy}px) rotate(-18deg) scale(.5)`, opacity: 0 },
-        { opacity: 1, offset: 0.12 },
-        { transform: `translate(${dx * 0.3}px,${dy * 0.3 - 26}px) rotate(6deg) scale(1.08)`, offset: 0.62 },
-        { transform: 'none', opacity: 1 },
-      ], { duration: dur, delay, easing: 'cubic-bezier(.25,.8,.3,1)', fill: 'both' });
-      a.onfinish = () => a.cancel();
-      if (d.faceUp) {
-        const f = d.el._inner.animate([{ transform: 'rotateY(180deg)' }, { transform: 'rotateY(180deg)', offset: 0.38 }, { transform: 'rotateY(0deg)' }], { duration: dur + 160, delay, easing: 'ease-out', fill: 'both' });
-        f.onfinish = () => f.cancel();
+    const live = q.filter((d) => d.el.isConnected);
+    if (!live.length) return;
+    // lecturas primero (un solo layout), escrituras después: sin «layout thrashing» al repartir muchas cartas
+    const dr = this.deckEl.getBoundingClientRect();
+    const deck = { x: dr.left + dr.width / 2, y: dr.top + dr.height / 2, w: dr.width };
+    const lr = this.fx.getBoundingClientRect();
+    const rects = live.map((d) => d.el.getBoundingClientRect());
+    const anchors = live.map((d) => { if (!d.board) return null; const br = d.el.parentNode?.parentNode?.getBoundingClientRect?.(); return br ? { x: br.left + br.width / 2, y: br.top + br.height / 2 } : null; });
+    const many = live.length > 8;
+    const now = performance.now();
+    const calm = reduced();
+    live.forEach((d, i) => {
+      const board = !!d.board;
+      const gap = board && d.n > 1 ? 300 : many ? 130 : 175;
+      const delay = i * gap;
+      const rect = rects[i];
+      const res = dealFlight(d.el, deck, { delay, faceUp: d.faceUp, board, n: d.n, j: d.j, idx: d.idx, anchor: anchors[i], layer: this.fx, lr, rect, trails: many ? 1 : 2 });
+      d.zone?.badge?.holdUntil(now + res.land + 40);
+      if (!calm) {
+        this.cart?.deal({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, delay);
+        if (!many || i === 0) this.deckEl.animate([{ transform: 'none' }, { transform: 'translate(1px,2px) scale(.985)', offset: 0.45 }, { transform: 'none' }], { duration: 200, delay: Math.max(0, delay - 20) });
       }
     });
   }
   flip(el) {
-    const a = el._inner.animate([{ transform: 'rotateY(180deg)' }, { transform: 'rotateY(0deg)' }], { duration: 560, easing: 'cubic-bezier(.3,.7,.2,1)' });
+    const a = el._inner.animate([{ transform: 'rotateY(180deg)' }, { transform: 'rotateY(90deg) ', offset: 0.45 }, { transform: 'rotateY(0deg)' }], { duration: 560, easing: 'cubic-bezier(.3,.7,.2,1)' });
     el.animate([{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-12px) scale(1.12)', offset: 0.5 }, { transform: 'none' }], { duration: 560 });
+    if (!reduced()) {
+      el._sh?.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: 'translate(5px,9px)', opacity: 0.45, offset: 0.5 }, { transform: 'translate(0,0)', opacity: 1 }], { duration: 560 });
+      el._sheen?.animate([{ transform: 'translateX(-130%) skewX(-18deg)', opacity: 0 }, { opacity: 1, offset: 0.3 }, { transform: 'translateX(330%) skewX(-18deg)', opacity: 0 }], { duration: 560, delay: 160, easing: 'ease-in-out' });
+    }
     return a;
+  }
+  /** Una carta que desaparece a mitad de mano (quemada/destruida) se deshace en cenizas. */
+  ashCard(el) {
+    if (!el?.isConnected || !this.fx) return;
+    ashBurst(this.fx, el.getBoundingClientRect(), el._face?.innerHTML || '');
   }
 
   /* --------------------------------------------------------- render */
@@ -158,6 +173,7 @@ export class TableBase {
     if (players.length >= 6) this.root.setAttribute('data-many', ''); else this.root.removeAttribute('data-many');
     this.order = order;
     const newHand = !prev || prev.handNo !== view.handNo;
+    this._newHand = newHand;
     if (newHand) this.beforeNewHand?.(view, prev);
 
     // asientos
@@ -178,6 +194,7 @@ export class TableBase {
     const tk = view.turn + ':' + view.deadline;
     if (tk !== this._tk) { this._tk = tk; this._total = view.deadline ? Math.max(500, view.deadline - Date.now()) : 0; }
     for (const [id, s] of this.seats) s.setTurn(id === view.turn, view.deadline, this._total);
+    if (view.turn !== this._lookKey) { this._lookKey = view.turn; this.cart?.lookAt(this.seats.get(view.turn)?.avBox || null); }
 
     this.handLbl.textContent = view.handNo ? `Mano ${view.handNo}` : '';
     this.omen.update(view.omen, view.handNo, view.phase);
@@ -211,7 +228,9 @@ export class TableBase {
       if (!ev) continue;
       if (this._noLog && ev.text) this.panel.pushLine(ev.text);
       const actor = ev.playerId ?? ev.player ?? ev.by ?? ev.actor ?? ev.from;
+      if ((ev.type === 'win' || ev.type === 'lose') && actor === this.youId) music.stinger(ev.type === 'win' ? 'ganar' : 'perder');
       if (ev.type === 'arcana') {
+        music.stinger('arcano');
         const id = ev.id ?? ev.arcana;
         const mine = actor === this.youId;
         if (id && this.art.BY_ID[id] && !mine) {
@@ -358,6 +377,7 @@ export class TableBase {
     this._listeners = [];
     this.ro?.disconnect();
     this.omen?.destroy();
+    this.cart?.destroy();
     for (const s of this.seats.values()) s.destroy();
     this.seats.clear();
     clearTimeout(this._tt);

@@ -81,7 +81,7 @@ function buildSide(c, spec, P, x, name) {
   g += rect(0, 0, w, 12, '#000', 'none', 0, 'opacity=".2"') + rect(0, 11, w, 1.4, '#000', 'none', 0, 'opacity=".4"');
   const size = spec.sideSize || 19, ls = 3, fill = P.title || foilGrad(c, P, w, h);
   g += `<g filter="url(#${bevel(c, 2)})">${T(35, 175 + size * 0.34, name.toUpperCase(), size, fill, { font: spec.font || FONT_SERIF, w: spec.fw || 700, ls, tl: Math.min(214, estW(name, size, ls)), rot: 90, halo: P.titleHalo, haloW: 2 })}</g>`;
-  g += `<g transform="translate(35 322) scale(.36)">${spec.mini ? spec.mini(c, P, x) : spec.emblem(c, P, x)}</g>`;
+  g += `<g transform="translate(35 322) scale(.36)">${spec.mini ? spec.mini(c, P, x) : spec.emblem(c, P, x).replace(/<text\b[^>]*>[^<]*<\/text>/g, '')}</g>`; // a escala del lomo (×.36) un rótulo sería ilegible y pisaría el marco
   g += path(star4(35, 40, 7, 0.3), foilGrad(c, P, w, h));
   g += T(35, 66, 'TBC', 7, P.sub, { ls: 2.4, w: 700, op: 0.9 });
   return g;

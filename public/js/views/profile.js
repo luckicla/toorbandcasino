@@ -5,10 +5,13 @@ import { navigate } from '../router.js';
 import { statsBlock } from '../statsview.js';
 import { h, avatar, toast, toastError, openModal, busy, loading, confirmDialog, fmt } from '../ui.js';
 import { icon } from '../icons.js';
+import { icoEl } from '../explain/dom.js';
+import { ensureExplainCss } from '../tooltip.js';
 
 export const title = 'Tu perfil';
 
 export function mount(root) {
+  ensureExplainCss();
   const me = () => store.user;
   const page = h('div.page.page-narrow');
   root.append(page);
@@ -68,7 +71,7 @@ export function mount(root) {
 
     openModal({
       title: 'Recorta tu retrato', onClose: () => URL.revokeObjectURL(objUrl),
-      content: h('div.center', view, h('div.crop-zoom', h('span', { html: icon('minus', 16) }), slider, h('span', { html: icon('plus', 16) })), h('p.hint', 'Arrastra para encuadrar. Se guardará como imagen cuadrada de 256 px.')),
+      content: h('div.center', view, h('div.crop-zoom', h('span', { html: icon('minus', 16) }), slider, h('span', { html: icon('plus', 16) })), h('div.xhint', { style: 'justify-content:center' }, h('span.xchip.xl-chip', icoEl('hand', 14), h('span.xchip-t', 'Arrastra para encuadrar')), h('span.xchip.xl-chip', icoEl('plus', 14), h('span.xchip-t', 'Zoom')), h('span.xchip.xl-chip', icoEl('card', 14), h('span.xchip-t', 'Cuadrada · 256 px')))),
       actions: [{ label: 'Cancelar', kind: 'ghost', value: false }, {
         label: 'Usar esta foto', kind: 'gold', close: false,
         onClick: async (m) => {

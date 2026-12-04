@@ -460,6 +460,52 @@ test('WS: desconexión devuelve el buy-in tras la gracia; saldo insuficiente no 
   assert.equal((await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance, 1000);
 });
 
+test('WS: recargar la página (F5) reenvía room/state, no expulsa ni cobra dos veces (conexión nueva antes o después de cerrar la vieja)', async () => {
+  const a = await register('recarga_user');
+  const bal = async () => (await api('GET', '/api/me', { cookie: a.cookie })).json.user.balance;
+  const mine = (m) => m.room.players.filter((p) => p.username === 'recarga_user').length;
+  const r = await api('POST', '/api/rooms', { cookie: a.cookie, body: { name: 'F5', mode: 'blackjack', private: false, maxPlayers: 3, stakes: 'low', bots: true } });
+  const roomId = r.json.room.id;
+  const w1 = await wsConnect(a.cookie);
+  w1.send({ t: 'join', roomId });
+  await w1.waitFor((m) => m.t === 'state');
+  assert.equal(await bal(), 0, 'buy-in cobrado una vez');
+
+  // F5 clásico: la vieja se cierra y la nueva conecta. El servidor reengancha solo (sin join): room + state con el asiento y las fichas
+  w1.close();
+  const w2 = await wsConnect(a.cookie);
+  const rm2 = await w2.waitFor((m) => m.t === 'room');
+  assert.equal(mine(rm2), 1, 'sentado una sola vez');
+  const st2 = await w2.waitFor((m) => m.t === 'state');
+  assert.equal(st2.view.you.id, String(a.user.id));
+  assert.ok(st2.view.players.find((p) => p.id === String(a.user.id)).chips > 0);
+  // y la mesa (tablehost/table) vuelve a pedir la sala con `join`: idempotente, vuelve a llegar room + state, sin cobrar ni duplicar
+  const nRoom = w2.msgs.filter((m) => m.t === 'room').length;
+  w2.send({ t: 'join', roomId });
+  await new Promise((res) => { const t0 = Date.now(); const i = setInterval(() => { if (w2.msgs.filter((m) => m.t === 'room').length > nRoom || Date.now() - t0 > 3000) { clearInterval(i); res(); } }, 20); });
+  const rm2b = w2.msgs.filter((m) => m.t === 'room').at(-1);
+  assert.ok(w2.msgs.filter((m) => m.t === 'room').length > nRoom, 'el join repetido reenvía la sala');
+  assert.equal(mine(rm2b), 1);
+  assert.equal(await bal(), 0, 'sin segundo cobro');
+
+  // F5 con la conexión nueva ANTES de que muera la vieja (varias pestañas/red lenta): pasada la gracia (300 ms) no se le retira
+  const w3 = await wsConnect(a.cookie);
+  await w3.waitFor((m) => m.t === 'state');
+  w2.close();
+  await new Promise((res) => setTimeout(res, 900));
+  assert.equal(await bal(), 0, 'sigue sentado: no se le ha devuelto nada');
+  assert.ok(!w3.msgs.some((m) => m.t === 'left'), 'no se le expulsa');
+  w3.send({ t: 'join', roomId });
+  await w3.waitFor((m) => m.t === 'room' && mine(m) === 1);
+
+  // al salir de verdad cobra lo que tiene, una sola vez
+  w3.send({ t: 'leave' });
+  const left = await w3.waitFor((m) => m.t === 'left');
+  assert.equal(left.reason, 'leave');
+  assert.equal(await bal(), left.refunded);
+  w3.close();
+});
+
 test('WS: frames sin máscara o enormes cierran la conexión', async () => {
   const a = await register('frames_user');
   const w = await wsConnect(a.cookie);

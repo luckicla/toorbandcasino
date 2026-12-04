@@ -1,9 +1,12 @@
 // Toorband Casino — kit común de las barajas (skins). Sin dependencias externas; funciona en navegador y Node.
 // Cada carta se dibuja con un «contexto» (makeCtx): ids únicos por instancia, defs, CSS animado propio
 // (con prefers-reduced-motion) y helpers de degradados/patrones/filtros.
+import { fit } from '../textfit.js';
 import { uid, f1, rad, rng, hash, smooth, poly } from '../core.js';
 export { uid, f1, rad, rng, hash, smooth, poly };
 
+// hueco del índice de esquina (centrado en x=24): a ambos lados queda margen respecto al borde/marco
+export const IDX_W = 25;
 export const W = 250, H = 350;
 export const CARD_D = 'M12,3H238A9,9 0 0 1 247,12V338A9,9 0 0 1 238,347H12A9,9 0 0 1 3,338V12A9,9 0 0 1 12,3Z';
 export const RED = (s) => s === 'H' || s === 'D';
@@ -61,8 +64,12 @@ export const polyg = (pts, fill = 'none', stroke = 'none', sw = 1, ex = '') => p
 export const grp = (inner, tr = '', ex = '') => `<g${tr ? ` transform="${tr}"` : ''}${ex ? ' ' + ex : ''}>${inner}</g>`;
 export const at = (x, y, inner, sc = 1, rot = 0) => `<g transform="translate(${q(x)} ${q(y)})${rot ? ` rotate(${q(rot)})` : ''}${sc !== 1 ? ` scale(${sc})` : ''}">${inner}</g>`;
 export const text = (x, y, str, size, fill, o = {}) => {
-  const { font = FONT_SERIF, w = 700, anchor = 'middle', ls = 0, halo, haloW = 3, ex = '' } = o;
-  return `<text x="${q(x)}" y="${q(y)}" font-family="${font}" font-size="${q(size)}" font-weight="${w}" text-anchor="${anchor}" letter-spacing="${ls}" fill="${fill}"${halo ? ` stroke="${halo}" stroke-width="${haloW}" stroke-linejoin="round" paint-order="stroke"` : ''}${ex ? ' ' + ex : ''}>${str}</text>`;
+  const { font = FONT_SERIF, w = 700, anchor = 'middle', haloW = 3, halo, ex = '' } = o;
+  let ls = o.ls || 0, tl = 0;
+  // ancho máximo del texto (hueco interior): los índices de esquina (10, Q, K…) llevan uno por defecto
+  const maxW = o.maxW ?? (anchor === 'middle' && +x === 24 && /^(10|[AJQK])$/.test(str) ? IDX_W - (halo ? haloW / 2 : 0) : 0);
+  if (maxW) { const ft = fit(str, maxW, size, { ls, min: o.minK ?? 0.78 }); size = ft.size; ls = ft.ls; tl = ft.tl; }
+  return `<text x="${q(x)}" y="${q(y)}" font-family="${font}" font-size="${q(size)}" font-weight="${w}" text-anchor="${anchor}" letter-spacing="${ls}"${tl ? ` textLength="${q(tl)}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${fill}"${halo ? ` stroke="${halo}" stroke-width="${haloW}" stroke-linejoin="round" paint-order="stroke"` : ''}${ex ? ' ' + ex : ''}>${str}</text>`;
 };
 export const stars = (n, cx, cy, ro, ri, rot = -90) => {
   const pts = [];

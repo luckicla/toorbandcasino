@@ -2,22 +2,88 @@
 // pero sobre Supabase Realtime. Sala host-autoritativa: el creador ejecuta el motor (host-room.js) y el resto
 // habla con él por broadcast en el canal `room:<id>`. Presencia global en el canal `lobby`.
 import { store } from '../store.js';
-import { getClient as defaultGetClient, rpc as sbRpc, toSbError } from './supabase-client.js';
-import { createHostRoom, HEARTBEAT_MS } from './host-room.js';
+import { getClient as defaultGetClient, rpc as sbRpc, toSbError, SbError } from './supabase-client.js';
+import { createHostRoom, HEARTBEAT_MS, HOST_RETURN_MS } from './host-room.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const defaultLoadEngine = (mode) => import(`../../shared/engine/${mode}.js`);
 const defaultLoadArcana = async () => (await import('../../shared/arcana.js')).ARCANA;
 const NO_RT = 'No hay conexión en tiempo real con el servidor.';
+const sbErr = (message, status = 400) => new SbError(message, { status });
+const RPC_TIMEOUT_MS = 15_000;
+const withTimeout = (p, ms, msg) => new Promise((res, rej) => { const t = setTimeout(() => rej(sbErr(msg, 0)), ms); p.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); }); });
+
+// ---------- copia de la partida del anfitrión y marca de asiento (sobreviven a F5) ----------
+export const hostSnapKey = (roomId) => `tbc.host.${roomId}`;
+export const seatMarkKey = (userId) => `tbc.seat.${userId}`;
+export const SEAT_MARK_MS = 5_000;          // cada cuánto se renueva la marca de «estoy sentado en esta pestaña»
+export const SEAT_MARK_TTL_MS = 20_000;     // pasado esto sin renovarse, la pestaña se da por muerta
+const SNAP_TOUCH_MS = 5_000;                // la copia se refresca aunque no cambie nada (marca de tiempo fiable)
+
+/** sessionStorage (sobrevive al F5 de la pestaña) y localStorage (respaldo). Cualquiera puede faltar o fallar. */
+export function defaultStorage() {
+  const get = (n) => { try { return globalThis[n] || null; } catch { return null; } };
+  return { session: get('sessionStorage'), local: get('localStorage') };
+}
+const areas = (st) => [st?.session, st?.local].filter(Boolean);
+export function writeHostSnap(st, roomId, snap) {
+  const key = hostSnapKey(roomId);
+  let json = null;
+  if (snap) { try { json = JSON.stringify(snap); } catch { return; } }
+  for (const a of areas(st)) { try { if (json === null) a.removeItem(key); else a.setItem(key, json); } catch { /* cuota o modo privado */ } }
+}
+/** La copia más reciente de las dos (con roomId y anfitrión coincidentes), o null. */
+export function readHostSnap(st, roomId, userId) {
+  let best = null;
+  for (const a of areas(st)) {
+    try {
+      const raw = a.getItem(hostSnapKey(roomId));
+      if (!raw) continue;
+      const snap = JSON.parse(raw);
+      if (snap && snap.roomId === roomId && String(snap.hostId) === String(userId) && Number.isFinite(snap.savedAt) && (!best || snap.savedAt > best.savedAt)) best = snap;
+    } catch { /* copia corrupta: se ignora */ }
+  }
+  return best;
+}
+export function writeSeatMark(st, userId, roomId) { try { st?.local?.setItem(seatMarkKey(userId), JSON.stringify({ roomId, at: Date.now() })); } catch { /* ignore */ } }
+export function clearSeatMark(st, userId) { try { st?.local?.removeItem(seatMarkKey(userId)); } catch { /* ignore */ } }
+function readSeatMark(st, userId) { try { const m = JSON.parse(st?.local?.getItem(seatMarkKey(userId)) || 'null'); return m && typeof m.roomId === 'string' ? m : null; } catch { return null; } }
+/** ¿Otra pestaña viva de este navegador tiene ahora ese asiento? */
+export function isSeatMarkLive(st, userId, roomId) {
+  const m = readSeatMark(st, userId);
+  return !!m && m.roomId === roomId && Date.now() - Number(m.at) < SEAT_MARK_TTL_MS;
+}
+/** ¿Es un asiento que ESTE navegador dejó colgado (marca de esa sala ya caducada, sin salir)? Un asiento de otro dispositivo no se toca. */
+export function isSeatMarkDead(st, userId, roomId) {
+  const m = readSeatMark(st, userId);
+  return !!m && m.roomId === roomId && !(Date.now() - Number(m.at) < SEAT_MARK_TTL_MS);
+}
+/**
+ * Asientos colgados (la pestaña de ESTE navegador murió sin salir): room_leave devuelve las fichas sincronizadas (idempotente).
+ * Solo si hay marca caducada de esa sala en este navegador: no se toca el asiento de una pestaña viva ni el de otro dispositivo.
+ * Nunca lanza; devuelve cuántos liquidó.
+ */
+export async function reapSeats(client, userId, st = defaultStorage()) {
+  let n = 0;
+  try {
+    const res = await client.from('room_seats').select('room_id');
+    const rows = Array.isArray(res?.data) ? res.data : [];
+    for (const row of rows) {
+      if (!row?.room_id || !isSeatMarkDead(st, userId, row.room_id)) continue;
+      try { await sbRpc('room_leave', { p_room: row.room_id }, client); writeHostSnap(st, row.room_id, null); clearSeatMark(st, userId); n++; } catch (e) { console.warn('[sala] asiento colgado', toSbError(e).message); }
+    }
+  } catch (e) { console.warn('[sala] comprobación de asientos', e?.message || e); }
+  return n;
+}
 
 function subscribe(ch, onStatus, timeout = 10000) {
   return new Promise((resolve, reject) => {
     let done = false;
-    const to = setTimeout(() => { if (!done) { done = true; reject(new Error(NO_RT)); } }, timeout);
+    const to = setTimeout(() => { if (!done) { done = true; reject(sbErr(NO_RT, 0)); } }, timeout);
     ch.subscribe((status, err) => {
       if (status === 'SUBSCRIBED') { if (!done) { done = true; clearTimeout(to); resolve(); } else onStatus?.(status, true); } // las siguientes = reconexión
       else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-        if (!done) { done = true; clearTimeout(to); reject(err instanceof Error ? err : new Error(NO_RT)); }
+        if (!done) { done = true; clearTimeout(to); reject(sbErr(NO_RT, 0)); }
         else onStatus?.(status, false);
       }
     });
@@ -37,7 +103,8 @@ export function createSupabaseSocket(opts = {}) {
   const loadEngine = opts.loadEngine || defaultLoadEngine;
   const loadArcana = opts.loadArcana || defaultLoadArcana;
   const hostTiming = opts.timing;
-  const gt = { joinRetryMs: 1500, joinTimeoutMs: 7000, leaveWaitMs: 3000, heartbeatMs: HEARTBEAT_MS, ...(opts.guestTiming || {}) };
+  const gt = { joinRetryMs: 1500, joinTimeoutMs: 7000, leaveWaitMs: 3000, heartbeatMs: HEARTBEAT_MS, hostReturnMs: HOST_RETURN_MS, presenceSettleMs: 1500, ...(opts.guestTiming || {}) };
+  const storage = () => opts.storage || defaultStorage();
 
   const handlers = new Map();
   const presence = new Map();           // username → { online, roomId } (solo amigos, como el servidor Node)
@@ -53,6 +120,7 @@ export function createSupabaseSocket(opts = {}) {
   let currentRoom = null;
   let sess = null;                      // sala actual
   let joining = false;
+  let pageHideBound = false;
   let openWaiters = [];
   let myId = null;
 
@@ -140,9 +208,9 @@ export function createSupabaseSocket(opts = {}) {
     if (!sess) return;
     if (p && p.to != null && String(p.to) !== myId) return;
     switch (type) {
-      case 'state': sess.gotState = true; dispatch({ t: 'state', view: p.view }); break;
+      case 'state': sess.gotState = true; hostBack(sess, { rejoin: false }); dispatch({ t: 'state', view: p.view }); break;
       case 'events': dispatch({ t: 'events', events: p.events }); break;
-      case 'room': sess.gotRoom = true; clearTimeout(sess.retry); dispatch({ t: 'room', room: p.room }); break;
+      case 'room': sess.gotRoom = true; clearTimeout(sess.retry); hostBack(sess, { rejoin: false }); dispatch({ t: 'room', room: p.room }); break;
       case 'chat': dispatch({ t: 'chat', from: p.from, text: p.text, at: p.at }); break;
       case 'error': dispatch({ t: 'error', error: p.error }); break;
       case 'left': finishLeave(sess.leaving ? 'leave' : p.reason || 'leave'); break;
@@ -155,7 +223,7 @@ export function createSupabaseSocket(opts = {}) {
     const s = sess;
     if (!s || s.finishing) return;
     s.finishing = true;
-    clearTimeout(s.retry); clearTimeout(s.leaveTimer); clearInterval(s.heartbeat);
+    clearTimeout(s.retry); clearTimeout(s.leaveTimer); clearInterval(s.heartbeat); stopTimers(s);
     let refunded = 0, balance;
     try {
       const r = await sbRpc('room_leave', { p_room: s.roomId }, s.client);
@@ -164,8 +232,61 @@ export function createSupabaseSocket(opts = {}) {
     } catch (e) { console.warn('[sala] room_leave', errMsg(e)); }
     try { await s.channel?.unsubscribe?.(); } catch { /* ignore */ }
     try { s.client.removeChannel?.(s.channel); } catch { /* ignore */ }
+    clearSeatMark(storage(), myId);
     if (sess === s) { sess = null; currentRoom = null; trackLobby(); }
     if (!silent) dispatch({ t: 'left', reason, refunded, balance });
+  }
+
+  /** Temporizadores propios de la sala (marca de asiento, refresco de la copia, espera del anfitrión, asentamiento de presencia). */
+  function stopTimers(s) {
+    clearInterval(s.mark); clearInterval(s.touch); clearTimeout(s.settle);
+    if (s.hostWait) { clearTimeout(s.hostWait.timer); s.hostWait = null; }
+  }
+
+  // ---------- el anfitrión recarga (F5): espera con cuenta atrás ----------
+  const hostPresent = (s) => { try { return (s.channel.presenceState?.()[s.hostId] || []).length > 0; } catch { return false; } };
+  function hostGone(s) {
+    if (sess !== s || s.isHost || !s.hostId || s.hostWait || s.leaving || s.finishing) return;
+    const ms = gt.hostReturnMs;
+    s.hostWait = { until: Date.now() + ms, timer: setTimeout(() => giveUpOnHost(s), ms) };
+    dispatch({ t: 'host', state: 'reconnecting', ms, until: s.hostWait.until });
+  }
+  function hostBack(s, { rejoin }) {
+    if (!s || !s.hostWait) return;
+    clearTimeout(s.hostWait.timer); s.hostWait = null;
+    dispatch({ t: 'host', state: 'back' });
+    if (rejoin) rejoinHost(s);
+  }
+  function giveUpOnHost(s) {
+    if (sess !== s || s.finishing || !s.hostWait) return;
+    if (hostPresent(s)) { hostBack(s, { rejoin: true }); return; }
+    s.hostWait = null;
+    dispatch({ t: 'host', state: 'gone' });
+    if (!s.gotRoom) fail('El anfitrión de la sala no responde.');
+    finishLeave(s.gotRoom ? 'closed' : 'error'); // room_leave: cada uno cobra sus fichas sincronizadas
+  }
+  /** El anfitrión ha vuelto: pide sala y estado de nuevo (con las fichas al día; si perdió la copia, nos sienta de nuevo). */
+  async function rejoinHost(s) {
+    try {
+      const r = await sbRpc('room_join', { p_room: s.roomId }, s.client);
+      const c = Math.floor(Number(r?.chips));
+      if (c > 0) s.player = { ...s.player, chips: c };
+    } catch (e) { console.warn('[sala] rejoin', errMsg(e)); }
+    if (sess === s && !s.finishing && !s.leaving) sendJoin();
+  }
+
+  // ---------- F5: la copia se guarda al ocultar/cerrar la página ----------
+  function onPageHide() {
+    const s = sess;
+    if (!s) return;
+    if (s.isHost) s.hostRoom?.save();
+    writeSeatMark(storage(), myId, s.roomId);
+  }
+  function bindPageHide() {
+    if (pageHideBound || typeof globalThis.addEventListener !== 'function') return;
+    pageHideBound = true;
+    globalThis.addEventListener('pagehide', onPageHide);
+    globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalThis.document.visibilityState === 'hidden') onPageHide(); });
   }
 
   async function joinRoom(ref) {
@@ -180,20 +301,40 @@ export function createSupabaseSocket(opts = {}) {
     if (joining) return;
     joining = true;
     let joined = null;
+    bindPageHide();
     try {
-      const client = await getClient();
+      const client = await withTimeout(getClient(), RPC_TIMEOUT_MS, 'No hay conexión con el servidor. Inténtalo de nuevo.');
       let roomId = ref;
-      if (!UUID_RE.test(ref)) roomId = (await sbRpc('room_by_code', { p_code: ref.toUpperCase() }, client))?.room?.id;
-      if (!roomId) throw new Error('La sala no existe');
-      const res = await sbRpc('room_join', { p_room: roomId }, client); // buy-in: se descuenta del saldo al sentarse
+      if (!UUID_RE.test(ref)) roomId = (await withTimeout(sbRpc('room_by_code', { p_code: ref.toUpperCase() }, client), RPC_TIMEOUT_MS, 'No hay conexión con el servidor. Inténtalo de nuevo.'))?.room?.id;
+      if (!roomId) throw sbErr('La sala no existe', 404);
+      // Idempotente: si ya estamos sentados en esta sala (F5, reconexión) devuelve el asiento sin cobrar otra vez.
+      const doJoin = () => withTimeout(sbRpc('room_join', { p_room: roomId }, client), RPC_TIMEOUT_MS, 'El servidor no responde. Inténtalo de nuevo.');
+      let res;
+      try { res = await doJoin(); } catch (e) {
+        // Asiento colgado en otra sala (pestaña muerta): se liquida y se reintenta una vez.
+        if (/otra sala/i.test(errMsg(e)) && await reapSeats(client, myId, storage()) > 0) res = await doJoin(); else throw e;
+      }
       const room = res?.room || {};
       room.id = room.id || roomId;
       joined = { client, roomId: room.id };
       const host = isHostOf(room, myId);
+      let restore = null;
+      if (host) {
+        // F5 del anfitrión: la partida está en el almacenamiento del navegador. Si pasó más de la espera de los invitados,
+        // ellos ya se habrán ido y cobrado: no se resucita nada viejo, la sala se cierra (el catch hace room_leave) y se borra la copia.
+        const snap = readHostSnap(storage(), room.id, myId);
+        if (snap) {
+          if (Date.now() - snap.savedAt <= gt.hostReturnMs) restore = snap;
+          else { writeHostSnap(storage(), room.id, null); throw sbErr('La sala se cerró mientras estabas fuera.', 410); }
+        }
+      }
       const player = await buildPlayer(client, Math.floor(Number(res?.chips) || 0));
       const channel = client.channel(`room:${room.id}`, { config: { broadcast: { self: false, ack: false }, presence: { key: myId } } });
-      sess = { client, channel, roomId: room.id, code: ref.toUpperCase(), isHost: host, room, player, gotRoom: false, gotState: false, leaving: false, finishing: false, hostRoom: null, retry: null, leaveTimer: null, heartbeat: null };
+      sess = { client, channel, roomId: room.id, code: ref.toUpperCase(), isHost: host, room, player, hostId: room.hostId != null ? String(room.hostId) : null, hostWait: null,
+        gotRoom: false, gotState: false, leaving: false, finishing: false, hostRoom: null, retry: null, leaveTimer: null, heartbeat: null, mark: null, touch: null, settle: null };
       currentRoom = room.id;
+      writeSeatMark(storage(), myId, room.id);
+      sess.mark = setInterval(() => writeSeatMark(storage(), myId, room.id), SEAT_MARK_MS);
       const bc = (event, fn) => channel.on('broadcast', { event }, ({ payload }) => { try { fn(payload || {}); } catch (e) { console.error(e); } });
 
       if (host) {
@@ -204,7 +345,8 @@ export function createSupabaseSocket(opts = {}) {
         }
         const offline = new Set();
         const hostRoom = createHostRoom({
-          room, hostId: myId, engine, arcana, timing: hostTiming, rng: opts.rng,
+          room, hostId: myId, engine, arcana, timing: hostTiming, rng: opts.rng, restore,
+          persist: (snap) => writeHostSnap(storage(), room.id, snap),
           rpc: (name, args) => sbRpc(name, args, client),
           isOnline: (uid) => !offline.has(String(uid)),
           send: (msg) => {
@@ -219,28 +361,47 @@ export function createSupabaseSocket(opts = {}) {
         bc('act', (p) => hostRoom.act(p.userId, p.action));
         bc('chat', (p) => hostRoom.chat(p.userId, p.text));
         bc('leave', (p) => hostRoom.leave(p.userId, 'leave'));
-        channel.on('presence', { event: 'leave' }, ({ key }) => { offline.add(String(key)); hostRoom.presence(key, false); });
+        // Un F5 abre la conexión nueva antes de que llegue el `leave` de la vieja: si la clave sigue presente, no está desconectado.
+        const present = (key) => { try { return (channel.presenceState?.()[String(key)] || []).length > 0; } catch { return false; } };
+        channel.on('presence', { event: 'leave' }, ({ key }) => { if (present(key)) return; offline.add(String(key)); hostRoom.presence(key, false); });
         channel.on('presence', { event: 'join' }, ({ key }) => { offline.delete(String(key)); hostRoom.presence(key, true); });
       } else {
+        const s0 = sess;
         for (const ev of ['state', 'events', 'room', 'chat', 'left', 'closed', 'error']) bc(ev, (p) => inbound(ev, p));
+        // El anfitrión se va de la presencia (F5, cierre o corte): mesa congelada y cuenta atrás; si vuelve, se sigue; si no, room_leave.
+        channel.on('presence', { event: 'leave' }, ({ key }) => { if (s0.hostId && String(key) === s0.hostId && !hostPresent(s0)) hostGone(s0); });
+        channel.on('presence', { event: 'join' }, ({ key }) => { if (s0.hostId && String(key) === s0.hostId) hostBack(s0, { rejoin: true }); });
+        channel.on('presence', { event: 'sync' }, () => { if (s0.hostWait && hostPresent(s0)) hostBack(s0, { rejoin: true }); });
       }
 
       const onStatus = (st, ok) => { if (ok && sess?.gotRoom && !sess.isHost) sendJoin(); }; // re-suscripción: pedir estado de nuevo
       await subscribe(channel, onStatus);
-      channel.track({ userId: myId });
+      channel.track({ userId: myId, host });
       trackLobby();
 
       if (host) {
         const beat = () => sbRpc('room_heartbeat', { p_room: room.id }, client).catch((e) => console.warn('[sala] heartbeat', errMsg(e)));
         beat();
         sess.heartbeat = setInterval(beat, gt.heartbeatMs);
-        sess.hostRoom.addPlayer(myId, player);
+        const hr = sess.hostRoom;
+        if (hr.restored) {
+          // Partida restaurada: los invitados siguen sentados en ella. Pasado un momento (la presencia tarda en sincronizar),
+          // los que no estén en el canal quedan «desconectados» y se les aplica la gracia normal.
+          const s1 = sess;
+          s1.settle = setTimeout(() => {
+            const here = new Set(Object.keys(channel.presenceState?.() || {}));
+            for (const uid of hr.humanIds()) if (uid !== myId && !here.has(uid)) { offline.add(uid); hr.presence(uid, false); }
+          }, gt.presenceSettleMs);
+          hr.resume();
+        } else hr.addPlayer(myId, player);
+        sess.touch = setInterval(() => hr.save(), SNAP_TOUCH_MS);
       } else {
         // Si el anfitrión aún no está escuchando, reintentamos; si no aparece, devolvemos el buy-in.
         const started = Date.now();
         const tick = () => {
           if (!sess || sess.gotRoom || sess.finishing) return;
-          if (Date.now() - started >= gt.joinTimeoutMs) { fail('El anfitrión de la sala no responde.'); finishLeave('error'); return; }
+          // Si el anfitrión acaba de irse (F5) hay una cuenta atrás en marcha (hostWait) y se sigue esperando; si no, se abandona.
+          if (Date.now() - started >= gt.joinTimeoutMs && !sess.hostWait) { fail('El anfitrión de la sala no responde.'); finishLeave('error'); return; }
           sendJoin();
           sess.retry = setTimeout(tick, gt.joinRetryMs);
         };
@@ -249,7 +410,7 @@ export function createSupabaseSocket(opts = {}) {
     } catch (e) {
       console.warn('[sala] join', errMsg(e));
       const s = sess;
-      if (s) { sess = null; currentRoom = null; clearInterval(s.heartbeat); try { s.client.removeChannel(s.channel); } catch { /* ignore */ } }
+      if (s) { sess = null; currentRoom = null; clearInterval(s.heartbeat); stopTimers(s); s.hostRoom?.halt(); try { s.client.removeChannel(s.channel); } catch { /* ignore */ } }
       if (joined) { try { await sbRpc('room_leave', { p_room: joined.roomId }, joined.client); } catch { /* ignore */ } }
       fail(errMsg(e));
     } finally { joining = false; }
@@ -273,6 +434,7 @@ export function createSupabaseSocket(opts = {}) {
 
   function act(action) {
     if (!sess) return fail('No estás en una sala');
+    if (sess.hostWait) return; // mesa congelada: el anfitrión no está
     if (sess.isHost) sess.hostRoom.act(myId, action);
     else sess.channel.send({ type: 'broadcast', event: 'act', payload: { userId: myId, action } });
   }
@@ -287,6 +449,8 @@ export function createSupabaseSocket(opts = {}) {
     get isOpen() { return status === 'open'; },
     get presence() { return presence; },
     get room() { return currentRoom; },
+    /** ¿Hay una sala (o un intento de entrar) en esta pestaña? */
+    get busy() { return !!sess || joining; },
     connect() { want = true; if (status === 'closed') startLobby(); },
     disconnect() {
       want = false;
@@ -334,6 +498,16 @@ export function createSupabaseSocket(opts = {}) {
     setFriends(names) { friendSet.clear(); for (const n of names || []) friendSet.add(n); friendsLoaded = true; recomputePresence({ notify: false }); },
     /** Solo pruebas. */
     _hostRoom: () => sess?.hostRoom || null,
+    /** Lo que hace la página al ocultarse/cerrarse (pruebas: F5 simulado). */
+    _pagehide: onPageHide,
+    /** Pruebas: la pestaña muere sin cerrar la sala ni cobrar a nadie (se paran los temporizadores y se conserva la copia). */
+    _halt() {
+      const s = sess;
+      want = false; sess = null; currentRoom = null; openWaiters = [];
+      if (!s) return;
+      clearTimeout(s.retry); clearTimeout(s.leaveTimer); clearInterval(s.heartbeat); stopTimers(s);
+      s.hostRoom?.halt();
+    },
   };
   return socket;
 }

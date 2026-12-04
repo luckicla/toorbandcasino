@@ -3,6 +3,8 @@ import { A } from '../api.js';
 import { store } from '../store.js';
 import { h, toast, toastError, openModal, loading, errorState, emptyState, fmt, copyText, busy } from '../ui.js';
 import { icon, coin } from '../icons.js';
+import { icoEl } from '../explain/dom.js';
+import { ensureExplainCss } from '../tooltip.js';
 
 export const title = 'Salas';
 
@@ -14,6 +16,7 @@ export const STAKES = {
 const MODE_NAME = { blackjack: 'Blackjack', holdem: "Texas Hold'em" };
 
 export function mount(root, { query, navigate }) {
+  ensureExplainCss();
   let filter = query.mode in MODE_NAME ? query.mode : 'all';
   let rooms = null, error = null, timer = 0, alive = true, updated = 0;
 
@@ -38,7 +41,7 @@ export function mount(root, { query, navigate }) {
     const st = STAKES[r.stakes] || STAKES.low;
     const full = r.players >= r.maxPlayers;
     const seats = h('span.seats', ...Array.from({ length: r.maxPlayers }, (_, i) => h('i', { class: i < r.players ? 'on' : '' })));
-    return h('article.room.noir', { class: full ? 'full' : '' },
+    return h('article.room.noir', { class: full ? 'full' : '', 'data-room': r.id, 'data-code': r.code || null },
       h('div.room-main', h('div.room-name', h('h3', r.name), h('span.chip' + (r.mode === 'blackjack' ? '.crimson' : ''), MODE_NAME[r.mode] || r.mode)),
         h('div.room-meta', h('span', { title: 'Jugadores' }, h('span', { html: icon('user', 16) }), `${r.players}/${r.maxPlayers}`), seats,
           h('span', { title: 'Apuestas' }, `Apuestas ${st.label.toLowerCase()} · ${r.mode === 'holdem' ? st.holdem : st.bj}`),
@@ -79,7 +82,7 @@ export function mount(root, { query, navigate }) {
     const modeSeg = mkSeg('mode', [['blackjack', 'Blackjack'], ['holdem', "Hold'em"]]);
     const stakeSeg = mkSeg('stakes', [['low', 'Bajas'], ['mid', 'Medias'], ['high', 'Altas']]);
     const maxSel = h('select.select', { onChange: () => { f.maxPlayers = +maxSel.value; } });
-    const info = h('p.hint');
+    const info = h('div.xhint.xstakes');
     const err = h('div');
     const chk = (key, label, sub) => { const i = h('input', { type: 'checkbox', checked: f[key], onChange: () => { f[key] = i.checked; } }); return h('label.switch', i, h('span.track'), h('span', label, sub && h('small.faint', ' ' + sub))); };
     function upd() {
@@ -87,7 +90,8 @@ export function mount(root, { query, navigate }) {
       f.maxPlayers = Math.min(f.maxPlayers, max);
       maxSel.replaceChildren(...Array.from({ length: max - 1 }, (_, i) => h('option', { value: i + 2, selected: i + 2 === f.maxPlayers }, `${i + 2} jugadores`)));
       const st = STAKES[f.stakes];
-      info.textContent = `${f.mode === 'holdem' ? 'Ciegas' : 'Apuesta'} ${f.mode === 'holdem' ? st.holdem : st.bj} · Entrada ${fmt(st.buyin)} Óbolos (se devuelve al salir).`;
+      const c = (ic, t, cls = '') => h('span.xchip.xl-chip' + (cls ? '.' + cls : ''), icoEl(ic, 14), h('span.xchip-t', t));
+      info.replaceChildren(c(f.mode === 'holdem' ? 'blind' : 'bet', `${f.mode === 'holdem' ? 'Ciegas' : 'Apuesta'} ${f.mode === 'holdem' ? st.holdem : st.bj}`), c('coin', `Entrada ${fmt(st.buyin)}`), c('refund', 'Se devuelve al salir', 'good'));
     }
     upd();
     const body = h('form', { onSubmit: (e) => e.preventDefault() }, err,
@@ -126,7 +130,8 @@ export function mount(root, { query, navigate }) {
   }
 
   root.append(h('div.page',
-    h('div.page-title', h('h1', 'Salas'), h('p', 'Elige una mesa en la penumbra.')),
+    h('div.page-title', h('h1', 'Salas'),
+      h('ol.xs.compact', [['door', 'Elige una mesa'], ['coin', 'Entrada en Óbolos'], ['card', 'Juega con tu Tirada'], ['refund', 'Al salir recuperas la entrada']].map(([i, t]) => h('li', icoEl(i, 18), h('span', t))))),
     h('div.rooms-bar.noir', h('div.rooms-bar-l', seg, refreshBtn, stamp),
       h('div.rooms-bar-r', h('div.code-join', codeIn, codeBtn), h('button.btn.gold.sm', { type: 'button', onClick: createRoom }, h('span', { html: icon('plus', 16) }), 'Crear sala'))),
     listBox));

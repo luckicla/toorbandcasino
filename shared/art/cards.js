@@ -1,6 +1,7 @@
 // Toorband Casino — cartas de póker grabadas.
 //   playingCardSVG({r,s}|null, {variant}) -> 250×350 ; null = carta oculta (dorso)
 //   cardBackSVG({variant:'noir'|'crimson'|'parchment'})
+import { fit } from './textfit.js';
 import { makeKit, paperBg, FONT, uid, f1, rad } from './core.js';
 
 const W = 250, H = 350;
@@ -78,8 +79,8 @@ function courtHalf(k, rank, s) {
 
 function cornerIndex(k, rank, s, red) {
   const T = k.T, col = red ? T.crimson : T.fg;
-  const fs = rank === '10' ? 28 : 34;
-  return k.text(24, 50, rank, fs, { c: col, w: 700, ls: rank === '10' ? -2 : 0, ex: 'dominant-baseline="auto"' }) + suit(k, s, 24, 74, 24);
+  const ft = fit(rank, 25, rank === '10' ? 28 : 34, { ls: rank === '10' ? -2 : 0, min: 0.78 });
+  return k.text(24, 50, rank, ft.size, { c: col, w: 700, ls: ft.ls, tl: ft.tl, ex: 'dominant-baseline="auto"' }) + suit(k, s, 24, 74, 24);
 }
 
 function frame(k) {

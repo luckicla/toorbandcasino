@@ -104,7 +104,7 @@ export default {
     g += c.x ? fx.pulse(c, c.glow(cx, cy, 36, '#ff6a3d', 0.9), { dur: 2.2 }) : '';
     g += at(cx, cy, SYM.sun(P.red, 2.2), 1.5);
     g += at(cx, 128, SYM.fire(P.ink, 1.6), 1) + at(cx, 222, SYM.water(P.ink, 1.6), 1) + at(88, 195, SYM.earth(P.ink, 1.6), 1) + at(162, 195, SYM.air(P.ink, 1.6), 1);
-    g += text(cx, 66, 'SOLVE', 12, P.ink, { ls: 8 }) + text(cx, 292, 'COAGVLA', 12, P.ink, { ls: 8 });
+    g += text(cx, 66, 'SOLVE', 12, P.ink, { ls: 8, maxW: 128 }) + text(cx, 292, 'COAGVLA', 12, P.ink, { ls: 8, maxW: 128 });
     return g;
   },
 

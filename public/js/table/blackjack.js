@@ -1,9 +1,17 @@
 // Toorband Casino · mesa · renderer de Blackjack (puro a partir de la View).
 import { h, clamp, fmt, CardZone, centerOf } from './kit.js';
 import { TableBase } from './base.js';
-import { dealerSVG } from './figures.js';
+import { Dealer } from './figures.js';
+import { Badge } from './parts.js';
 
 const HAND_STATUS = { stand: 'Plantado', bust: 'Pasado', blackjack: '¡Blackjack!', playing: '', waiting: '' };
+
+/** Insignia de total: «7/17» en blandas, 21 dorado, blackjack con destello, pasada tachada. */
+export function totalSpec(total, { soft = false, status = '', cards = 0 } = {}) {
+  if (typeof total !== 'number' || !cards) return null;
+  const st = status === 'blackjack' ? 'bj' : status === 'bust' || total > 21 ? 'bust' : total === 21 ? 't21' : '';
+  return { n: total, soft: !!soft && status !== 'stand' && st === '', st };
+}
 
 /** Límites de apuesta tolerantes a la forma de you.legal. */
 export function betRange(legal, view) {
@@ -25,10 +33,13 @@ export class BlackjackTable extends TableBase {
 
   buildCenter() {
     this.dealerEl = h('div', { class: 'bj-dealer', title: 'El Cartomante' });
-    this.dealerFig = h('div', { class: 'dealer-fig', html: dealerSVG() });
-    this.dealerTag = h('div', { class: 'dealer-tag' }, h('b', {}, 'El Cartomante'), (this.dealerTotal = h('span', { class: 'dealer-total', hidden: true })));
+    this.cart = new Dealer(this, { mode: 'bj' });
+    this.dealerFig = this.cart.el;
+    this.dealerTag = h('div', { class: 'dealer-tag' }, h('b', {}, 'El Cartomante'));
     this.dealerCardsEl = h('div', { class: 'bj-dealer-cards' });
-    this.dealerZone = new CardZone(this.dealerCardsEl, this.art, this, { order: 99 });
+    this.dealerBadge = new Badge('dealer');
+    this.dealerCardsEl.append(this.dealerBadge.el);
+    this.dealerZone = new CardZone(this.dealerCardsEl, this.art, this, { order: 99, badge: this.dealerBadge });
     this.caption = h('div', { class: 'bj-caption' });
     this.dealerEl.append(this.dealerFig, this.dealerTag);
     this.dealerEl.addEventListener('click', () => { if (this.dealerEl.classList.contains('targetable')) this.pickTarget('dealer'); });
@@ -43,11 +54,12 @@ export class BlackjackTable extends TableBase {
     const d = view.dealer || { cards: [], total: null };
     this.dealerZone.sync(d.cards || [], { animate: !this.firstRender });
     this.dealerEl.classList.toggle('acting', view.phase === 'dealer');
-    if (d.total != null && (d.cards || []).length) {
-      this.dealerTotal.hidden = false;
-      this.dealerTotal.textContent = String(d.total);
-      this.dealerTotal.classList.toggle('bust', typeof d.total === 'number' && d.total > 21);
-    } else this.dealerTotal.hidden = true;
+    const dc = d.cards || [];
+    if (dc.length) {
+      const hidden = d.total == null || dc.some((c) => !c);
+      const bjd = dc.length === 2 && d.total === 21;
+      this.dealerBadge.set(hidden ? { n: null } : totalSpec(d.total, { soft: d.soft, status: bjd ? 'blackjack' : '', cards: dc.length }));
+    } else this.dealerBadge.set(null);
     const pk = view.you?.peek;
     this.setVision([...(pk?.dealerHole ? [pk.dealerHole] : []), ...(pk?.next || []), ...(view.nextCard ? [view.nextCard] : [])], null);
     const turnP = (view.players || []).find((p) => p.id === view.turn);
@@ -68,17 +80,18 @@ export class BlackjackTable extends TableBase {
     const hand = p.hand || {};
     const st = hand.status;
     let status = null;
+    const nCards = (hand.cards || []).length;
     if (view.phase === 'betting') status = { text: p.bet > 0 ? 'Apuesta lista' : 'Apostando…', cls: 'wait' };
-    else if (st && (hand.cards || []).length) {
+    else if (st && nCards) {
       const t = HAND_STATUS[st] ?? '';
-      const tot = hand.total != null ? `${hand.total}${hand.soft && st === 'playing' ? ' blando' : ''}` : '';
-      status = { text: st === 'blackjack' ? t : [t, tot].filter(Boolean).join(' ') + (hand.doubled ? ' ×2' : ''), cls: st };
+      status = { text: [t, hand.doubled && st !== 'blackjack' ? '×2' : ''].filter(Boolean).join(' '), cls: st };
     }
     const delta = p.result?.delta;
     return {
       cards: hand.cards || [],
       bet: p.bet,
       status,
+      badge: totalSpec(hand.total, { soft: hand.soft, status: st, cards: nCards }),
       busted: st === 'bust',
       winner: view.phase === 'settle' && typeof delta === 'number' && delta > 0,
       folded: !!p.out,
@@ -88,6 +101,7 @@ export class BlackjackTable extends TableBase {
   onView(view, prev, newHand) {
     const dealerEl = this.dealerFig;
     if (newHand) { this.betBase.clear(); this.shownHand = null; this.banner.hide(); }
+    if (!this.firstRender && prev && view.phase === 'playing' && prev.phase !== 'playing') this.cart.chat('deal', 0.7);
     for (const p of view.players || []) {
       const s = this.seatOf(p.id);
       if (!s) continue;
@@ -96,8 +110,8 @@ export class BlackjackTable extends TableBase {
       this.betBase.set(p.id, p.bet || 0);
       // pasarse: sacudida
       const pp = prev?.players?.find((x) => x.id === p.id);
-      if (pp && pp.hand?.status !== 'bust' && p.hand?.status === 'bust') { s.el.classList.remove('shake'); void s.el.offsetWidth; s.el.classList.add('shake'); }
-      if (pp && pp.hand?.status !== 'blackjack' && p.hand?.status === 'blackjack') s.say('¡Blackjack!', 3000);
+      if (pp && pp.hand?.status !== 'bust' && p.hand?.status === 'bust') { s.el.classList.remove('shake'); void s.el.offsetWidth; s.el.classList.add('shake'); if (!this.firstRender) setTimeout(() => this.cart.react('bust', Math.random() < 0.55 ? undefined : false), 700); }
+      if (pp && pp.hand?.status !== 'blackjack' && p.hand?.status === 'blackjack') { s.say('¡Blackjack!', 3000); if (!this.firstRender) setTimeout(() => this.cart.react('bj'), 800); }
     }
     // liquidación: una vez por mano
     const settled = view.phase === 'settle' && (view.players || []).some((p) => p.result);
@@ -111,6 +125,8 @@ export class BlackjackTable extends TableBase {
         else if (d < 0) { this.fly(s.betBox, dealerEl, -d); s.floatNum('−' + fmt(-d), 'lose'); }
         else s.floatNum('±0', 'push');
       }
+      const net = view.players.reduce((a, p) => a + (typeof p.result?.delta === 'number' ? p.result.delta : 0), 0);
+      setTimeout(() => { if (net < 0) this.cart.react('win', Math.random() < 0.6 ? undefined : false); else if (net > 0) this.cart.react('lose', Math.random() < 0.5 ? undefined : false); }, 900);
       const me = view.players.find((p) => p.id === this.youId);
       const d = me?.result?.delta;
       if (typeof d === 'number') {

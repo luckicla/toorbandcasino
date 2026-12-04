@@ -38,7 +38,7 @@ export default {
   },
   index(c, rank, s) {
     const P = c.pal, col = RED(s) ? P.red : P.blk;
-    return text(24, 51, rank, rank === '10' ? 28 : 34, col, { font: FONT_SERIF, w: 900, ls: rank === '10' ? -2 : 0, halo: P.k, haloW: 5 }) + text(24, 51, rank, rank === '10' ? 28 : 34, col, { font: FONT_SERIF, w: 900, ls: rank === '10' ? -2 : 0 }) + grp(this.suit(c, s, { small: true }), 'translate(24 77) scale(.26)');
+    return text(24, 51, rank, rank === '10' ? 28 : 34, col, { font: FONT_SERIF, w: 900, ls: rank === '10' ? -2 : 0, halo: P.k, haloW: 5, maxW: 21, minK: 0.7 }) + text(24, 51, rank, rank === '10' ? 28 : 34, col, { font: FONT_SERIF, w: 900, ls: rank === '10' ? -2 : 0, maxW: 21, minK: 0.7 }) + grp(this.suit(c, s, { small: true }), 'translate(24 77) scale(.26)');
   },
 
   panel(c, s, Q) {

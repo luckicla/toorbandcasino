@@ -1,5 +1,7 @@
 // Puente con el arte (shared/art/*) y los datos (shared/arcana.js).
 // Se cargan dinámicamente: si algo falta o falla, hay un sustituto sobrio para que la SPA nunca se rompa.
+import { memoArt } from '../shared/art/cache.js';
+
 const mods = {};
 export let ARCANA = [];
 export let BY_ID = {};
@@ -31,6 +33,11 @@ export async function loadArt() {
   const files = ['../shared/art/arcana.js', '../shared/art/logo.js', '../shared/art/cards.js', '../shared/art/packs.js'];
   const loaded = await Promise.all(files.map((f) => import(f).catch((e) => { console.warn('[arte] no disponible:', f, e?.message); return null; })));
   for (const m of loaded) if (m) Object.assign(mods, m);
+  // El arte es determinista: misma entrada -> mismo dibujo. Se memoiza (con ids únicos por copia) en vez de regenerarlo
+  // en cada render (2–7 ms por arcano, x4 en un portátil viejo). Ver shared/art/cache.js.
+  for (const n of ['arcanaSVG', 'arcanaArt', 'logoSVG', 'logoMarkSVG', 'packSVG', 'playingCardSVG', 'cardBackSVG']) {
+    if (typeof mods[n] === 'function') mods[n] = memoArt(mods[n]);
+  }
   try {
     const d = await import('../shared/arcana.js');
     ARCANA = d.ARCANA || []; BY_ID = d.BY_ID || Object.fromEntries(ARCANA.map((a) => [a.id, a])); RARITY = d.RARITY || {};

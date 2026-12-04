@@ -1,7 +1,13 @@
 // Utilidades HTTP: errores, JSON, cookies, cabeceras de seguridad, router y estáticos.
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { stat, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { gzip, brotliCompress, constants as zc } from 'node:zlib';
+import { promisify } from 'node:util';
 import path from 'node:path';
+
+const gzipAsync = promisify(gzip);
+const brotliAsync = promisify(brotliCompress);
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -153,19 +159,102 @@ export function safeResolve(root, rel) {
   return full;
 }
 
+// Tipos que se comprimen (texto). Imágenes, fuentes woff2, etc. ya vienen comprimidos: se envían tal cual.
+const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.txt', '.webmanifest', '.map']);
+const MIN_COMPRESS = 1024;            // por debajo no compensa
+const MAX_CACHED_FILE = 4 * 1024 * 1024;
+const MAX_CACHE_BYTES = Number(process.env.STATIC_CACHE_MB || 48) * 1024 * 1024;
+
+// Caché en memoria: ruta -> { size, mtimeMs, raw, etag, enc: { br, gzip } (promesas de Buffer) }.
+// Se revalida con stat() en cada petición (barato): si el archivo cambia en disco se descarta.
+const fileCache = new Map();
+let cacheBytes = 0;
+const entryBytes = (e) => e.raw.length + (e.brBytes || 0) + (e.gzBytes || 0);
+
+function cacheDrop(full) {
+  const e = fileCache.get(full);
+  if (e) { cacheBytes -= entryBytes(e); fileCache.delete(full); }
+}
+function cacheTrim() {
+  for (const k of fileCache.keys()) { // orden de inserción = el más antiguo primero
+    if (cacheBytes <= MAX_CACHE_BYTES) break;
+    cacheDrop(k);
+  }
+}
+/** Solo para tests/diagnóstico. */
+export const staticCacheStats = () => ({ files: fileCache.size, bytes: cacheBytes });
+export function clearStaticCache() { fileCache.clear(); cacheBytes = 0; }
+
+/** Elige br > gzip según Accept-Encoding (respeta q=0). */
+export function pickEncoding(header) {
+  const h = String(header || '');
+  if (!h) return null;
+  const q = (name) => {
+    const m = new RegExp('(?:^|[\\s,])' + name + '(?:;\\s*q=([0-9.]+))?(?=\\s*(?:,|$))', 'i').exec(h);
+    return m ? (m[1] === undefined ? 1 : Number(m[1])) : 0;
+  };
+  if (q('br') > 0) return 'br';
+  if (q('gzip') > 0 || q('x-gzip') > 0) return 'gzip';
+  return null;
+}
+
+/** ¿If-None-Match coincide? Acepta listas, «*» y comparación débil (W/). */
+export function etagMatches(inm, etag) {
+  if (!inm) return false;
+  if (inm.trim() === '*') return true;
+  const strip = (t) => t.trim().replace(/^W\//, '');
+  const want = strip(etag);
+  return inm.split(',').some((t) => strip(t) === want);
+}
+
+async function loadCached(full, st) {
+  const hit = fileCache.get(full);
+  if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs) return hit;
+  cacheDrop(full);
+  const raw = await readFile(full);
+  const etag = '"' + createHash('sha1').update(raw).digest('base64url').slice(0, 22) + '"';
+  const e = { k: full, size: st.size, mtimeMs: st.mtimeMs, raw, etag, enc: {}, brBytes: 0, gzBytes: 0 };
+  fileCache.set(full, e); cacheBytes += raw.length; cacheTrim();
+  return e;
+}
+function variant(e, enc) {
+  if (!e.enc[enc]) {
+    e.enc[enc] = (enc === 'br'
+      ? brotliAsync(e.raw, { params: { [zc.BROTLI_PARAM_QUALITY]: 6, [zc.BROTLI_PARAM_SIZE_HINT]: e.raw.length } })
+      : gzipAsync(e.raw, { level: 9 })
+    ).then((b) => { if (enc === 'br') e.brBytes = b.length; else e.gzBytes = b.length; if (fileCache.get(e.k) === e) { cacheBytes += b.length; cacheTrim(); } return b; });
+  }
+  return e.enc[enc];
+}
+
 export async function serveFile(req, res, full, { cache = 'no-cache', headers = {} } = {}) {
   let st;
   try { st = await stat(full); } catch { return false; }
   if (!st.isFile()) return false;
   const ext = path.extname(full).toLowerCase();
+  const type = MIME[ext] || 'application/octet-stream';
+
+  // Texto: lectura única + compresión br/gzip cacheadas en memoria + ETag fuerte por contenido.
+  if (COMPRESSIBLE.has(ext) && st.size >= MIN_COMPRESS && st.size <= MAX_CACHED_FILE) {
+    let e;
+    try { e = await loadCached(full, st); } catch { return false; }
+    const enc = pickEncoding(req.headers['accept-encoding']);
+    const etag = enc ? e.etag.slice(0, -1) + (enc === 'br' ? '-br' : '-gz') + '"' : e.etag;
+    const base = { 'Content-Type': type, 'Cache-Control': cache, ETag: etag, Vary: 'Accept-Encoding', ...headers };
+    if (etagMatches(req.headers['if-none-match'], etag)) { res.writeHead(304, base); res.end(); return true; }
+    let body = e.raw;
+    if (enc) {
+      try { body = await variant(e, enc); base['Content-Encoding'] = enc; } catch { body = e.raw; delete base['Content-Encoding']; base.ETag = e.etag; }
+    }
+    res.writeHead(200, { ...base, 'Content-Length': body.length });
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return true;
+  }
+
+  // Resto (imágenes, ficheros grandes): en streaming, sin comprimir.
   const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
-  const base = {
-    'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Cache-Control': cache,
-    ETag: etag,
-    ...headers,
-  };
-  if (req.headers['if-none-match'] === etag) {
+  const base = { 'Content-Type': type, 'Cache-Control': cache, ETag: etag, ...headers };
+  if (etagMatches(req.headers['if-none-match'], etag)) {
     res.writeHead(304, base);
     res.end();
     return true;

@@ -174,7 +174,7 @@ function browser(fake, user, { mode, timing, guestTiming } = {}) {
 }
 
 const FAST = { turnMs: 400, betweenHandsMs: 40, botDelay: [1, 3], startDelayMs: 10, graceMs: 150 };
-const GFAST = { joinRetryMs: 40, joinTimeoutMs: 1500, leaveWaitMs: 400, heartbeatMs: 60 };
+const GFAST = { joinRetryMs: 40, joinTimeoutMs: 1500, leaveWaitMs: 400, heartbeatMs: 60, hostReturnMs: 300 };
 
 async function seatHostAndGuest(mode, { guestAutoplay = true, hostAutoplay = true } = {}) {
   const roomId = uuid(900 + (mode === 'holdem' ? 1 : 0));

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Toorband Casino — galería de cosméticos de perfil</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; background:#0d0b0a; color:#d9c79a; font-family:Georgia,serif; padding:20px 16px 60px; }
+  h1 { text-align:center; letter-spacing:.3em; font-weight:600; color:#e0b957; margin:6px 0 4px; font-size:20px; }
+  .note { text-align:center; font-size:12px; opacity:.7; margin:0 0 6px; }
+  section { margin:22px auto 0; max-width:1240px; }
+  h2 { letter-spacing:.2em; font-weight:500; color:#c9993a; border-bottom:1px solid #4a3a20; padding-bottom:4px; margin:0 0 10px; font-size:13px; text-transform:uppercase; }
+  .grid { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-start; }
+  .card { background:#15110e; border:1px solid #3a2c1a; border-radius:8px; padding:10px; }
+  .card h3 { margin:0 0 6px; font-size:12px; font-weight:600; letter-spacing:.06em; display:flex; gap:8px; align-items:center; justify-content:space-between; }
+  .rar { font-size:9px; letter-spacing:.14em; text-transform:uppercase; padding:1px 6px; border-radius:8px; border:1px solid currentColor; white-space:nowrap; }
+  .comun { color:#b8b0a0; } .raro { color:#6aaaf0; } .epico { color:#c27aff; } .mitico { color:#ffb84a; }
+  .meta { font-size:10px; opacity:.6; margin-top:5px; max-width:210px; }
+  .row { display:flex; gap:12px; align-items:flex-end; }
+  .av { position:relative; display:block; flex:none; }
+  .av .a { position:absolute; left:15.625%; top:15.625%; width:68.75%; height:68.75%; border-radius:50%; overflow:hidden; background:#1a1410; }
+  .av .a svg, .av .a img { width:100%; height:100%; display:block; }
+  .av > svg { position:absolute; inset:0; width:100%; height:100%; }
+  .sq svg { display:block; width:100%; height:auto; }
+  .round { border-radius:50%; overflow:hidden; }
+  .bn { position:relative; width:100%; max-width:600px; }
+  .bn > svg { display:block; width:100%; height:auto; aspect-ratio:4/1; border-radius:6px 6px 0 0; }
+  .prof { display:flex; align-items:center; gap:12px; background:#1b1511; padding:8px 12px 10px 12px; border-radius:0 0 6px 6px; margin-top:-1px; }
+  .prof .av { margin-top:-40px; }
+  .prof .name { font-size:16px; font-weight:700; color:#f1e7cd; letter-spacing:.04em; }
+  .prof .sub { font-size:11px; opacity:.6; }
+  .prof .tt { margin-top:4px; }
+  .prof .tt svg { height:26px; width:auto; display:block; }
+  .tl { display:flex; flex-direction:column; gap:10px; }
+  .tl svg { display:block; }
+  .previews .p { width:150px; } .previews .p svg { width:100%; height:auto; display:block; }
+  .err { color:#f66; white-space:pre-wrap; font-size:12px; }
+  .pack svg { width:260px; height:auto; filter:drop-shadow(0 6px 14px #000a); }
+  .dark-fonts * { font-family:'DejaVu Serif',serif !important; }
+</style>
+</head>
+<body>
+<h1>COSMÉTICOS DE PERFIL</h1>
+<p class="note">Parámetros: <code>?only=frame,portrait,banner,title,pack,preview</code> · <code>?static=1</code> (sin animar) · <code>?wide=1</code> (fuente ancha de prueba)</p>
+<div id="root"></div>
+<script type="module" src="./cosmetics-gallery.js"></script>
+</body>
+</html>

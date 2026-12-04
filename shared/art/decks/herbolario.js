@@ -22,7 +22,7 @@ export default {
     g += rect(9, 9, 232, 332, 'none', P.line, 1.2) + rect(13, 13, 224, 324, 'none', P.line, 0.5);
     // cinta washi y etiqueta
     g += `<g opacity=".8" transform="translate(16 12) rotate(-18)">${rect(-4, -2, 30, 10, c.x ? '#2affb0' : '#d9c27a', 'none', 0, 'opacity=".6"')}</g><g opacity=".8" transform="translate(234 12) rotate(18)">${rect(-26, -2, 30, 10, c.x ? '#ff7ad0' : '#c98a8a', 'none', 0, 'opacity=".6"')}</g>`;
-    g += text(125, 330, 'HERBARIVM · N.º ' + (c.nid && 7), 6.5, P.ink, { ls: 1.5, w: 600, ex: 'opacity=".6"' });
+    g += text(125, 330, 'HERBARIVM · N.º ' + (c.nid && 7), 6.5, P.ink, { ls: 1.5, w: 600, maxW: 130, ex: 'opacity=".6"' });
     return g;
   },
 
@@ -102,7 +102,7 @@ export default {
     g += circ(cx, cy, 52, P.panel, P.k, 2) + circ(cx, cy, 46, 'none', P.line, 0.8);
     const bloom = ring(0, 0, 8, 0, (x, y, a) => `<g transform="rotate(${a})">${path('M0,0C-14,-10 -12,-30 0,-34C12,-30 14,-10 0,0Z', '#f6d0d8', P.k, 1)}</g>`) + ring(0, 0, 8, 0, (x, y, a) => `<g transform="rotate(${a + 22.5}) scale(.6)">${path('M0,0C-14,-10 -12,-30 0,-34C12,-30 14,-10 0,0Z', '#fff2b0', P.k, 1.4)}</g>`);
     g += `<g transform="translate(${cx} ${cy})">${c.x ? fx.spin(c, bloom, { dur: 40 }) : bloom}${circ(0, 0, 8, '#e0a23a', P.k, 1.2)}</g>`;
-    g += text(cx, 56, 'HERBARIVM', 11, P.ink, { ls: 5, w: 700 }) + text(cx, 304, 'FLORA · MEDICINALIS', 8, P.ink, { ls: 3, w: 700 });
+    g += text(cx, 56, 'HERBARIVM', 11, P.ink, { ls: 5, w: 700, maxW: 130 }) + text(cx, 304, 'FLORA · MEDICINALIS', 8, P.ink, { ls: 3, w: 700, maxW: 150 });
     return g;
   },
   fx(c, kind) {

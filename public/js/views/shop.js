@@ -217,11 +217,13 @@ export async function mount(root, { query = {} } = {}) {
     buying = true;
     const entry = buyBtns.get(p.id);
     entry?.btn.classList.add('is-busy');
+    let again = false;
     try {
       const r = await A.open(p.id);
       store.setBalance(r.balance);
       entry?.btn.classList.remove('is-busy');
-      await playOpening(p, r.items);
+      const res = await playOpening(p, r.items);
+      again = !!res?.again;      // «Abrir otro» del resumen
     } catch (e) {
       toastError(e);
     } finally {
@@ -229,6 +231,7 @@ export async function mount(root, { query = {} } = {}) {
       buying = false;
       if (rendered) paintButtons();
     }
+    if (again && rendered) setTimeout(() => buy(p), 80);
   }
 
   load();

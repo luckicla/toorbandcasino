@@ -1,0 +1,38 @@
+/* Botón flotante de música: vela dorada grabada (volumen y silencio). */
+.music-ui { position: fixed; z-index: 1100; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-family: var(--font-title, Georgia, serif); }
+.music-btn { position: relative; width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 50%; cursor: pointer; color: var(--gold-hi, #e8c56d);
+  background: radial-gradient(circle at 50% 35%, #1d140a, #080503 72%);
+  border: 1px solid var(--gold, #b8913f);
+  box-shadow: inset 0 0 0 2px #0a0603, inset 0 0 0 3px var(--gold-lo, #7a5f2a), 0 2px 0 #000, 0 6px 14px rgba(0, 0, 0, .6), 0 0 14px rgba(232, 197, 109, .18);
+  opacity: .78; transition: opacity .25s, box-shadow .25s, transform .25s; }
+.music-btn:hover, .music-ui.open .music-btn { opacity: 1; transform: translateY(-1px); box-shadow: inset 0 0 0 2px #0a0603, inset 0 0 0 3px var(--gold, #b8913f), 0 2px 0 #000, 0 8px 16px rgba(0, 0, 0, .6), 0 0 20px rgba(232, 197, 109, .38); }
+.music-btn:focus-visible { outline: 2px solid var(--gold-hi, #e8c56d); outline-offset: 3px; }
+.music-btn svg { filter: drop-shadow(0 0 3px rgba(232, 197, 109, .45)); }
+.music-ui.is-muted .music-btn { color: var(--gold-lo, #7a5f2a); opacity: .6; }
+.music-ui.is-muted .music-btn svg { filter: none; }
+.mu-flame { transform-origin: 12px 8px; animation: mu-flick 2.4s ease-in-out infinite; }
+@keyframes mu-flick { 0%, 100% { transform: scale(1, 1); } 30% { transform: scale(.92, 1.06) skewX(-3deg); } 60% { transform: scale(1.04, .96) skewX(2deg); } }
+.music-panel { width: 188px; padding: .7rem .8rem .75rem; display: grid; gap: .55rem; border-radius: 3px; color: var(--text, #e6d9b8);
+  background: linear-gradient(180deg, rgba(22, 15, 8, .97), rgba(9, 6, 3, .97)); border: 1px solid var(--gold-lo, #7a5f2a);
+  box-shadow: inset 0 0 0 3px #080503, inset 0 0 0 4px var(--gold-deep, #4a3818), 0 10px 26px rgba(0, 0, 0, .7); }
+.music-panel[hidden] { display: none; }
+.music-row { display: flex; justify-content: space-between; align-items: baseline; font-size: .68rem; letter-spacing: .22em; text-transform: uppercase; color: var(--gold, #b8913f); }
+.music-val { letter-spacing: .06em; color: var(--text-dim, #a8996f); font-size: .7rem; text-transform: none; }
+.music-vol { -webkit-appearance: none; appearance: none; width: 100%; height: 16px; background: transparent; cursor: pointer; margin: 0; --p: 70%; }
+.music-vol::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--gold-hi, #e8c56d) var(--p), #2b2012 var(--p)); box-shadow: 0 0 0 1px #000; }
+.music-vol::-moz-range-track { height: 3px; border-radius: 2px; background: #2b2012; box-shadow: 0 0 0 1px #000; }
+.music-vol::-moz-range-progress { height: 3px; border-radius: 2px; background: var(--gold-hi, #e8c56d); }
+.music-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; margin-top: -5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3c9, var(--gold, #b8913f)); border: 1px solid #000; box-shadow: 0 0 8px rgba(232, 197, 109, .5); }
+.music-vol::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; background: var(--gold-hi, #e8c56d); border: 1px solid #000; }
+.music-vol:focus-visible { outline: 2px solid var(--gold-hi, #e8c56d); outline-offset: 3px; border-radius: 4px; }
+.music-toggle { padding: .45rem .5rem; font: inherit; font-size: .66rem; letter-spacing: .2em; text-transform: uppercase; color: var(--gold-hi, #e8c56d); cursor: pointer; background: rgba(184, 145, 63, .08); border: 1px solid var(--gold-lo, #7a5f2a); border-radius: 2px; transition: .2s; }
+.music-toggle:hover { background: rgba(184, 145, 63, .2); border-color: var(--gold, #b8913f); }
+.music-toggle:focus-visible { outline: 2px solid var(--gold-hi, #e8c56d); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .mu-flame { animation: none; } .music-btn { transition: none; } }
+
+/* En la mesa (pantalla completa) y en móvil se queda pequeño y fuera de la zona de la mano de cartas. */
+@media (max-width: 700px) {
+  .music-btn { width: 34px; height: 34px; }
+  body.is-fullscreen .music-ui { bottom: auto; top: calc(env(safe-area-inset-top) + 66px); left: 8px; flex-direction: column-reverse; }
+  .music-panel { width: 168px; }
+}

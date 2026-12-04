@@ -4,6 +4,7 @@
 import { h, sleep, clamp, reducedMotion } from './ui.js';
 import { deckBox3D } from './deckui.js';
 import { loadDecks, deckName, DECK_BOX_EXOTIC_ODDS, pct } from './decks.js';
+import { music } from './audio/music.js';
 
 const SHARD_COLORS = ['#ffe9a8', '#ffffff', '#e8c56d', '#ff8a5a', '#fff3c4'];
 
@@ -114,6 +115,7 @@ function scene({ deckId, exotic, fromPack, isNew, dust, onEquip }) {
 
       // anticipación: el precinto brilla y la caja vibra
       kicker.textContent = morph ? 'El precinto vibra de un modo extraño…' : 'El precinto se resiste…';
+      if (startExo) music.stinger('exotica', { delay: 0.28 });
       P.seal?.classList.add('glow');
       A(glow, [{ opacity: glow.style.opacity || 0, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.2)' }], { duration: 1300, easing: 'ease-in' });
       if (morph) { A(rays, [{ opacity: 0 }, { opacity: 0.75 }], { duration: 1300 }); }
@@ -138,6 +140,7 @@ function scene({ deckId, exotic, fromPack, isNew, dust, onEquip }) {
       // giro dramático + transformación en exótica
       if (morph) {
         kicker.textContent = '¡Esa caja no es normal!';
+        music.stinger('exotica');
         const spinEl = bx.el.querySelector('.bx3d-spin');
         A(pose, [{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-5vh) scale(1.16)' }], { duration: 2300, easing: 'ease-in-out' });
         A(rays, [{ opacity: 0.75 }, { opacity: 1 }], { duration: 2000 });

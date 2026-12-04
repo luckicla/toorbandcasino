@@ -1,0 +1,42 @@
+/* Fondo místico (js/bg/*). Solo actúa con body.tbc-bg-on: si el módulo falla se queda el fondo antiguo. */
+
+#ambient > canvas.tbc-bg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: auto; background: #040207; }
+
+/* Todo lo que antes pintaba el fondo plano pasa a ser transparente; el brillo de velas y las estrellas CSS las sustituye el shader. */
+body.tbc-bg-on #ambient { background: #040207; }
+body.tbc-bg-on #ambient .amb-glow, body.tbc-bg-on #ambient .amb-stars { display: none; }
+body.tbc-bg-on #ambient .amb-noise { opacity: .05; }
+body.tbc-bg-on #ambient .amb-dust { opacity: .55; }
+body.tbc-bg-on #ambient .amb-vignette { background: radial-gradient(ellipse 120% 100% at 50% 45%, transparent 52%, rgba(2, 1, 4, .72) 100%); }
+
+/* Velo de legibilidad: oscurece suavemente la columna donde van los paneles y el texto. */
+.tbc-veil { position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  background: radial-gradient(ellipse 58% 82% at 50% 52%, rgba(4, 2, 8, .46), rgba(4, 2, 8, .2) 62%, transparent 100%); }
+@media (max-width: 700px) { .tbc-veil { background: linear-gradient(180deg, rgba(4, 2, 8, .12), rgba(4, 2, 8, .26) 50%, rgba(4, 2, 8, .12)); } }
+body[data-screen="login"] .tbc-veil, body.is-fullscreen .tbc-veil { opacity: .55; }
+
+/* Las mesas pintaban su propio negro: se deja ver el fondo bajo el fieltro y los marcos. */
+body.tbc-bg-on .tbl { background: transparent; }
+body.tbc-bg-on .tbl .tbl-stage { background: none; }
+body.tbc-bg-on .view-login, body.tbc-bg-on .view-full { background: transparent; }
+
+/* ───────── Fallback CSS (sin WebGL o con GL por software) ───────── */
+@property --fb-c0 { syntax: '<color>'; inherits: true; initial-value: #040207; }
+@property --fb-c1 { syntax: '<color>'; inherits: true; initial-value: #1f0a3d; }
+@property --fb-c2 { syntax: '<color>'; inherits: true; initial-value: #6d2a8f; }
+@property --fb-gold { syntax: '<color>'; inherits: true; initial-value: #d4ab55; }
+.tbc-fb { position: absolute; inset: 0; overflow: hidden; background: var(--fb-c0); opacity: calc(.55 + .45 * var(--fb-int, .88));
+  transition: --fb-c0 2s ease, --fb-c1 2s ease, --fb-c2 2s ease, --fb-gold 2s ease; --fb-x: 50%; --fb-y: 50%; }
+.tbc-fb i { position: absolute; inset: -35%; will-change: transform; }
+.tbc-fb .a { background: conic-gradient(from 0deg at var(--fb-x) var(--fb-y), var(--fb-c0), var(--fb-c1) 12%, var(--fb-c0) 24%, var(--fb-c2) 38%, var(--fb-c0) 52%, var(--fb-c1) 66%, var(--fb-c0) 80%, var(--fb-c2) 92%, var(--fb-c0));
+  filter: blur(46px); opacity: .62; animation: tbc-spin var(--fb-spin, 240s) linear infinite; }
+.tbc-fb .b { background: radial-gradient(ellipse 38% 26% at 30% 40%, var(--fb-c2), transparent 70%), radial-gradient(ellipse 30% 40% at 72% 64%, var(--fb-c1), transparent 70%), radial-gradient(ellipse 24% 18% at 55% 20%, var(--fb-c1), transparent 70%);
+  filter: blur(34px); opacity: .7; animation: tbc-drift var(--fb-flow, 120s) ease-in-out infinite alternate; }
+.tbc-fb .c { inset: 0; background: radial-gradient(circle at var(--fb-x) var(--fb-y), rgba(255, 255, 255, calc(var(--fb-center, .1) * .35)), transparent 38%); mix-blend-mode: screen; }
+.tbc-fb .g { inset: -20%; background:
+  repeating-conic-gradient(from 10deg at var(--fb-x) var(--fb-y), transparent 0 7deg, color-mix(in srgb, var(--fb-gold) 30%, transparent) 7.15deg 7.4deg, transparent 7.6deg 15deg);
+  -webkit-mask: radial-gradient(circle at var(--fb-x) var(--fb-y), transparent 6%, #000 22%, transparent 62%); mask: radial-gradient(circle at var(--fb-x) var(--fb-y), transparent 6%, #000 22%, transparent 62%);
+  opacity: var(--fb-gold-a, .3); filter: blur(1px); animation: tbc-spin calc(var(--fb-spin, 240s) * -1.3) linear infinite reverse; }
+.tbc-flash { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; mix-blend-mode: screen; }
+@keyframes tbc-spin { to { transform: rotate(360deg); } }
+@keyframes tbc-drift { from { transform: translate3d(-6%, -3%, 0) rotate(-8deg) scale(1.05); } to { transform: translate3d(6%, 4%, 0) rotate(10deg) scale(1.2); } }

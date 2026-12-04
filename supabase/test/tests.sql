@@ -134,18 +134,18 @@ select tt.eq(tt.q($$select count(*) from pg_proc p where p.pronamespace = 'publi
   and p.proname in ('me','update_profile','set_avatar','claim_daily','get_profile','search_users','get_friends',
   'friend_request','friend_accept','friend_decline','friend_remove','get_shop','open_pack','get_collection',
   'buy_deck','set_deck','upgrade_card','craft_card','set_loadout','list_rooms','create_room','room_by_code','room_join','room_sync',
-  'room_heartbeat','room_close','room_leave')$$), '27', 'las 27 RPC (25 del contrato + buy_deck/set_deck) existen');
+  'room_heartbeat','room_close','room_leave','room_settle')$$), '28', 'las 28 RPC (25 del contrato + buy_deck/set_deck + room_settle) existen');
 select tt.eq(tt.q($$select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace
   and p.proname in ('me','update_profile','set_avatar','claim_daily','get_profile','search_users','get_friends',
   'friend_request','friend_accept','friend_decline','friend_remove','get_shop','open_pack','get_collection',
   'buy_deck','set_deck','upgrade_card','craft_card','set_loadout','list_rooms','create_room','room_by_code','room_join','room_sync',
-  'room_heartbeat','room_close','room_leave')
+  'room_heartbeat','room_close','room_leave','room_settle')
   and p.prosecdef and p.prorettype = 'jsonb'::regtype
   and exists (select 1 from unnest(p.proconfig) c where c like 'search_path=public%')
   and has_function_privilege('authenticated', p.oid, 'execute')
   and not has_function_privilege('anon', p.oid, 'execute')
   and not has_function_privilege('public', p.oid, 'execute')$$),
-  '27', 'RPC: security definer, search_path fijo, jsonb, solo authenticated');
+  '28', 'RPC: security definer, search_path fijo, jsonb, solo authenticated');
 select tt.eq(tt.q($$select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace
   and (p.proname like '\_tbc\_%' or p.proname = 'handle_new_user')
   and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))$$),
@@ -967,6 +967,22 @@ select tt.eq(tt.suq($$select closed::text from public.rooms where id = [roomA]::
 select tt.throws($$select public.room_leave(gen_random_uuid())$$, 'no existe', 'room_leave: sala inexistente');
 select tt.eq(public.room_join(tt.rid('roomA')) ->> 'chips', '1000', 'se puede volver a entrar');
 select tt.eq(public.room_leave(tt.rid('roomA')) ->> 'refunded', '1000', 'y salir');
+
+-- room_settle: el host liquida el asiento de quien cerró la pestaña (sin que el jugador haga nada); idempotente
+select tt.eq(public.room_join(tt.rid('roomA')) ->> 'chips', '1000', 'Bob se sienta otra vez (luego «cierra la pestaña»)');
+select tt.eq(public.me() ->> 'balance', '2800', 'saldo con el buy-in descontado');
+select tt.throws($$select public.room_settle([roomA]::uuid, {Bob})$$, 'Solo el anfitrión', 'room_settle: un jugador no puede liquidar');
+select tt.login('Alice');
+select tt.throws($$select public.room_settle([roomA]::uuid, {Alice})$$, 'room_leave', 'room_settle: el host no se liquida a sí mismo');
+select tt.throws($$select public.room_settle([roomA]::uuid, null)$$, 'no válida', 'room_settle: jugador null');
+select tt.throws($$select public.room_settle(gen_random_uuid(), {Bob})$$, 'no existe', 'room_settle: sala inexistente');
+select tt.eq(public.room_settle(tt.rid('roomA'), tt.suq($$select {Carol}::text$$)::uuid)::text, '{"refunded": 0}', 'room_settle: sin asiento en esta sala = 0');
+select tt.eq(tt.suq($$select chips::text from public.room_seats where user_id = {Carol}$$), '1500', 'room_settle no toca asientos de otras salas');
+select tt.eq(public.room_settle(tt.rid('roomA'), tt.suq($$select {Bob}::text$$)::uuid)::text, '{"refunded": 1000}', 'room_settle devuelve las fichas sincronizadas');
+select tt.eq(tt.suq($$select count(*) from public.room_seats where user_id = {Bob}$$), '0', 'asiento liquidado');
+select tt.eq(tt.suq($$select balance::text from public.profiles where id = {Bob}$$), '3800', 'Bob cobra sin llamar a nada');
+select tt.eq(public.room_settle(tt.rid('roomA'), tt.suq($$select {Bob}::text$$)::uuid)::text, '{"refunded": 0}', 'room_settle idempotente: no devuelve dos veces');
+select tt.eq(tt.suq($$select closed::text from public.rooms where id = [roomA]::uuid$$), 'false', 'la sala del host sigue abierta');
 
 -- el host cierra: cada uno cobra con room_leave
 select tt.login('Dave');

@@ -1,10 +1,13 @@
 // Tablero de las Ánimas — madera quemada, alfabeto espiritista y fantasmas con corona.
+import { fit } from '../textfit.js';
 import { W, H, path, circ, ell, rect, line, grp, at, text, shapeOf, SUIT_KEY, RED, fx, leafD, starD, f1, rad, rng, FONT_SERIF } from './kit.js';
 
 const arcText = (c, str, cx, cy, r, a0, a1, size, fill, ls = 0, flip = false) => {
   const id = c.nid('t');
   const P = (a) => `${f1(cx + Math.cos(rad(a - 90)) * r)},${f1(cy + Math.sin(rad(a - 90)) * r)}`;
   c.defs.push(`<path id="${id}" d="M${P(flip ? a1 : a0)}A${r},${r} 0 0 ${flip ? 0 : 1} ${P(flip ? a0 : a1)}"/>`);
+  // el texto sobre el arco no puede pasar de la longitud del arco (si no, la fuente ancha pierde las letras de los extremos)
+  const ft = fit(str, rad(a1 - a0) * r * 0.94, size, { ls, min: 0.5 }); size = ft.size; ls = ft.ls;
   return `<text font-family="${FONT_SERIF}" font-size="${size}" font-weight="700" letter-spacing="${ls}" fill="${fill}" text-anchor="middle"><textPath href="#${id}" startOffset="50%">${str}</textPath></text>`;
 };
 // fantasma-sábana (en coords de medio panel 146×115)
@@ -38,7 +41,7 @@ export default {
     g += c.grain(W, H, c.x ? 0.2 : 0.3, 0.7, '0.2 0.12 0.05');
     g += rect(10, 10, 230, 330, 'none', P.paint, 2.2) + rect(15, 15, 220, 320, 'none', P.paint, 0.8);
     // alfabeto minúsculo en los bordes (decorativo)
-    g += text(125, 27, 'A B C D E F G H I J K L M', 6, P.paint, { w: 700, ls: 1.6, ex: 'opacity=".55"' }) + text(125, 330, 'N O P Q R S T U V W X Y Z', 6, P.paint, { w: 700, ls: 1.6, ex: 'opacity=".55"' });
+    g += text(125, 27, 'A B C D E F G H I J K L M', 6, P.paint, { w: 700, ls: 1.6, maxW: 190, ex: 'opacity=".55"' }) + text(125, 330, 'N O P Q R S T U V W X Y Z', 6, P.paint, { w: 700, ls: 1.6, maxW: 190, ex: 'opacity=".55"' });
     return g;
   },
 
@@ -86,8 +89,8 @@ export default {
     const P = c.pal;
     let g = this.face(c, 'S', 'A').replace(/<text[^>]*>[^<]*<\/text>/g, '');
     g += arcText(c, 'ABCDEFGHIJKLM', 125, 232, 112, -50, 50, 17, P.paint, 6) + arcText(c, 'NOPQRSTUVWXYZ', 125, 252, 108, -50, 50, 17, P.paint, 6);
-    g += text(125, 302, '1 2 3 4 5 6 7 8 9 0', 13, P.paint, { w: 700, ls: 4 });
-    g += text(60, 74, 'SÍ', 21, P.paint, { ls: 2 }) + text(190, 74, 'NO', 21, P.paint, { ls: 2 }) + text(125, 326, 'ADIÓS', 11, P.paint, { ls: 6 });
+    g += text(125, 302, '1 2 3 4 5 6 7 8 9 0', 13, P.paint, { w: 700, ls: 4, maxW: 170 });
+    g += text(60, 74, 'SÍ', 21, P.paint, { ls: 2, maxW: 50 }) + text(190, 74, 'NO', 21, P.paint, { ls: 2, maxW: 50 }) + text(125, 326, 'ADIÓS', 11, P.paint, { ls: 6, maxW: 100 });
     // sol y luna
     g += circ(40, 36, 8, P.gold, P.burn, 1.4) + circ(40, 36, 3, P.burn);
     for (let i = 0; i < 12; i++) { const a = i * 30; g += line(40 + Math.cos(rad(a)) * 11, 36 + Math.sin(rad(a)) * 11, 40 + Math.cos(rad(a)) * 17, 36 + Math.sin(rad(a)) * 17, P.burn, 1.6); }

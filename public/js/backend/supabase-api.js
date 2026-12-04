@@ -2,7 +2,7 @@
 // cada ruta REST de CONTRACT.md se traduce a Auth, RPC (security definer) o Storage.
 import { ApiError } from '../api.js';
 import { getClient, rpc, toSbError } from './supabase-client.js';
-import { socket as sbSocket } from './supabase-socket.js';
+import { socket as sbSocket, reapSeats } from './supabase-socket.js';
 
 const USER_RE = /^[a-zA-Z0-9_]{3,20}$/;
 const MAX_AVATAR = 512 * 1024;
@@ -34,6 +34,22 @@ async function needSession(client) {
   const s = await session(client);
   if (!s) throw new ApiError('Debes iniciar sesión', 401);
   return s;
+}
+
+/**
+ * Comprobación ligera al cargar `me` / iniciar sesión: si la pestaña de una partida anterior murió sin salir, su asiento
+ * sigue en la base de datos con las fichas sin cobrar. room_leave (idempotente) las devuelve.
+ * Solo actúa sobre asientos que este navegador dejó colgados (marca de asiento caducada): no toca nada si esta pestaña está
+ * sentada/entrando en una mesa, si la URL es una mesa (F5 en curso: la mesa se reengancha sola), si otra pestaña viva tiene el
+ * asiento ni si el asiento es de otro dispositivo. Nunca falla.
+ */
+async function reapDanglingSeat(client) {
+  try {
+    if (sbSocket.busy) return;
+    if (/^#\/?table\//.test(globalThis.location?.hash || '')) return;
+    const s = await session(client);
+    if (s?.user?.id) await reapSeats(client, s.user.id);
+  } catch { /* la comprobación nunca debe romper el arranque */ }
 }
 
 /** data:image/...;base64,... → Blob */
@@ -68,6 +84,7 @@ async function login({ username, password } = {}) {
   if (!username || !password) throw new ApiError('Escribe tu nombre de usuario y contraseña.', 400);
   const { error } = await c.auth.signInWithPassword({ email: emailOf(username), password });
   if (error) throw authError(error);
+  await reapDanglingSeat(c);
   return { user: withDeck(await rpc('me', {}, c)) };
 }
 async function logout() {
@@ -84,6 +101,7 @@ const withDeck = (u) => (u && typeof u === 'object' ? { ...u, equippedDeck: norm
 async function me() {
   const c = await getClient();
   await needSession(c);
+  await reapDanglingSeat(c);
   return { user: withDeck(await rpc('me', {}, c)) };
 }
 async function changePassword({ oldPassword, newPassword } = {}) {

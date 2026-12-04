@@ -5,6 +5,8 @@ import { socket } from '../socket.js';
 import { logoSVG, arcanaSVG, arcanaOf } from '../assets.js';
 import { h, fromHTML, avatar, countTo, toast, toastError, fmt, sleep, reducedMotion } from '../ui.js';
 import { icon, coin } from '../icons.js';
+import { tiradaLegend } from '../explain/legend.js';
+import { ensureExplainCss } from '../tooltip.js';
 
 export const title = '';
 
@@ -14,6 +16,7 @@ function greeting() {
 }
 
 export async function mount(root, { navigate }) {
+  ensureExplainCss();
   const u = () => store.user;
   const disposers = [];
 
@@ -64,7 +67,7 @@ export async function mount(root, { navigate }) {
   const spread = h('div.spread');
   const friendsBox = h('div.friend-mini');
   const side = h('aside.home-side',
-    h('section.noir', h('h3.panel-title', 'Tu Tirada'), spread, h('a.btn.sm.ghost.block', { href: '#/collection', style: 'margin-top:1rem' }, 'Cambiar Tirada')),
+    h('section.noir', h('h3.panel-title', 'Tu Tirada'), spread, tiradaLegend(), h('a.btn.sm.ghost.block', { href: '#/collection', style: 'margin-top:1rem' }, 'Cambiar Tirada')),
     h('section.noir', h('h3.panel-title', 'En vela'), friendsBox));
 
   root.append(h('div.page.home', h('div.home-grid', player, center, side)));
@@ -95,6 +98,7 @@ export async function mount(root, { navigate }) {
   // Datos asíncronos (sin bloquear el menú)
   A.collection().then((c) => paintSpread(c.loadout || [])).catch(() => {});
   A.friends().then((r) => { friends = r.friends || []; paintFriends(); }).catch(() => {});
+  import('../tutorial/index.js').then((t) => t.hubHook(root, { navigate })).catch((e) => console.warn('[tutorial]', e)); // botón «Cómo se juega» + tutorial de la primera vez
 
   return () => disposers.forEach((d) => d());
 }

@@ -1,5 +1,6 @@
 // Toorband Casino — sobres estilo booster: dientes de sellado arriba y abajo, brillo, arcano de portada.
 //   packSVG('moon'|'star'|'sun'|'world') -> viewBox 0 0 320 460
+import { fit } from './textfit.js';
 import { makeKit, cartouche, FONT, uid, f1, rad } from './core.js';
 import { arcanaArtBody, ARCANA_NAMES, ART_W, ART_H } from './arcana.js';
 
@@ -81,7 +82,8 @@ export function packSVG(packId) {
   inner += cartouche(k, w / 2, cy, 232, 46, P.title, { size: 21 });
   inner += k.text(w / 2, cy - 12, 'SOBRE DE', 7.6, { c: T.fg, w: 700, ls: 3.4 });
   // insignia de cartas
-  inner += k.text(w / 2, h - band + 17, `${P.cards} CARTAS${P.note ? ' · ' + P.note : ''}`, P.note ? 8.4 : 10, { c: P.trim, w: 700, ls: 2, ex: 'opacity=".95"' });
+  const cardsTxt = `${P.cards} CARTAS${P.note ? ' · ' + P.note : ''}`, cft = fit(cardsTxt, w - 70, P.note ? 8.4 : 10, { ls: 2, min: 0.6 });
+  inner += k.text(w / 2, h - band + 17, cardsTxt, cft.size, { c: P.trim, w: 700, ls: cft.ls, tl: cft.tl, ex: 'opacity=".95"' });
   // sombreado lateral y brillos
   inner += `<rect width="${w}" height="${h}" fill="${side}"/>`;
   inner += `<rect width="${w}" height="${h}" fill="${shine}"/>`;

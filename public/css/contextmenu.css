@@ -1,0 +1,97 @@
+/* ═══════════════════════════════════════════════════════════════
+   Toorband Casino · contextmenu.css
+   Menú contextual: panel noir con marco dorado fino, versalitas Cinzel,
+   iconos grabados, separadores con rombo y aparición suave.
+   ═══════════════════════════════════════════════════════════════ */
+.ctx-layer { position: fixed; inset: 0; z-index: 2000; }
+.ctx-shield { position: absolute; inset: 0; background: transparent; touch-action: none; cursor: default; }
+.ctx-layer.out { pointer-events: none; }
+.ctx-layer.out .ctx-menu { opacity: 0; transform: scale(.97); transition: opacity .12s ease, transform .12s ease; }
+
+.ctx-menu {
+  --ctx-gold: var(--gold, #b8913f); --ctx-gold-hi: var(--gold-hi, #e8c56d); --ctx-gold-lo: var(--gold-lo, #7a5f2a); --ctx-gold-deep: var(--gold-deep, #4a3818);
+  position: fixed; z-index: 1; min-width: 216px; max-width: min(320px, calc(100vw - 16px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ctx-gold-lo) transparent;
+  padding: 11px 7px 9px; outline: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  font-family: var(--font-title, 'Cinzel', Georgia, serif); color: var(--text, #e6d9b8);
+  background: var(--grain-light), radial-gradient(ellipse 120% 70% at 50% 0%, rgba(60, 30, 40, .55), transparent 70%), linear-gradient(180deg, rgba(24, 16, 28, .97), rgba(9, 6, 12, .98));
+  background-blend-mode: soft-light, normal, normal;
+  box-shadow: 0 0 0 1px #000, inset 0 0 0 1px var(--ctx-gold-lo), inset 0 0 0 4px #07050a, inset 0 0 0 5px var(--ctx-gold-deep), 0 0 26px rgba(232, 197, 109, .10), 0 16px 34px rgba(0, 0, 0, .7), 0 3px 8px rgba(0, 0, 0, .55);
+  animation: ctx-in .17s cubic-bezier(.2, .8, .2, 1) backwards;
+}
+.ctx-menu.ctx-sub { animation-duration: .13s; }
+.ctx-title { text-align: center; padding: .2rem .9rem .55rem; margin-bottom: .25rem; position: relative; }
+.ctx-title span { display: block; font-size: .8rem; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--ctx-gold-hi); text-shadow: 0 0 14px rgba(232, 197, 109, .35); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctx-title small { display: block; margin-top: .15rem; font-family: var(--font-body, Georgia, serif); font-style: italic; font-size: .82rem; letter-spacing: .04em; color: var(--text-dim, #a8996f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctx-title::after { content: ''; position: absolute; left: 12%; right: 12%; bottom: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--ctx-gold-lo) 25%, var(--ctx-gold) 50%, var(--ctx-gold-lo) 75%, transparent); }
+.ctx-title::before { content: ''; position: absolute; left: 50%; bottom: -3px; width: 6px; height: 6px; transform: translateX(-50%) rotate(45deg); background: #0b0810; border: 1px solid var(--ctx-gold); z-index: 1; }
+
+.ctx-list { display: grid; gap: 1px; padding-top: .15rem; }
+.ctx-head { padding: .45rem .8rem .15rem; font-size: .62rem; letter-spacing: .26em; text-transform: uppercase; color: var(--text-faint, #6f6446); }
+
+.ctx-item {
+  position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto; align-items: center; gap: .62rem; width: 100%;
+  padding: .5rem .8rem .5rem .6rem; margin: 0; border: 0; border-radius: 1px; background: transparent; cursor: pointer; text-align: left;
+  font: 600 .84rem/1.15 var(--font-title, 'Cinzel', serif); letter-spacing: .09em; font-variant: small-caps; text-transform: lowercase; color: #dccfa8;
+  animation: ctx-item .2s ease backwards; animation-delay: calc(var(--n, 0) * 14ms + 30ms);
+  transition: color .12s, background-color .12s;
+}
+.ctx-item::first-letter { text-transform: uppercase; }
+.ctx-item .ctx-ico { display: grid; place-items: center; color: var(--ctx-gold); transition: color .12s, transform .2s cubic-bezier(.34, 1.56, .64, 1), filter .12s; }
+.ctx-item .ctx-ico .ico { display: block; }
+.ctx-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctx-hint { font: italic 400 .8rem/1 var(--font-body, Georgia, serif); letter-spacing: .03em; text-transform: none; font-variant: normal; color: var(--text-faint, #7d7152); white-space: nowrap; }
+.ctx-kbd { font: 500 .66rem/1 var(--font-title, 'Cinzel', serif); letter-spacing: .1em; font-variant: normal; text-transform: none; color: var(--text-dim, #a8996f); padding: .22rem .42rem; border: 1px solid var(--ctx-gold-deep); border-radius: 2px; background: rgba(0, 0, 0, .35); box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .5); }
+.ctx-arrow { display: grid; color: var(--ctx-gold-lo); margin-right: -.15rem; transition: transform .15s, color .12s; }
+
+/* hover / foco (el ratón enfoca, así solo hay un resalte) */
+.ctx-item:not(.disabled):hover, .ctx-item:not(.disabled):focus, .ctx-item.open { outline: none; color: var(--parch-hi, #ecdcb0); background: linear-gradient(90deg, rgba(232, 197, 109, .22), rgba(184, 145, 63, .08) 60%, transparent); }
+.ctx-item:not(.disabled):hover::before, .ctx-item:not(.disabled):focus::before, .ctx-item.open::before { content: ''; position: absolute; left: -3px; top: 50%; width: 6px; height: 6px; transform: translateY(-50%) rotate(45deg); background: var(--ctx-gold-hi); box-shadow: 0 0 8px rgba(232, 197, 109, .8); animation: ctx-gem .22s cubic-bezier(.34, 1.56, .64, 1) backwards; }
+.ctx-item:not(.disabled):hover .ctx-ico, .ctx-item:not(.disabled):focus .ctx-ico, .ctx-item.open .ctx-ico { color: var(--ctx-gold-hi); transform: scale(1.12); filter: drop-shadow(0 0 5px rgba(232, 197, 109, .55)); }
+.ctx-item:not(.disabled):focus .ctx-arrow, .ctx-item:hover .ctx-arrow, .ctx-item.open .ctx-arrow { color: var(--ctx-gold-hi); transform: translateX(2px); }
+.ctx-item:active:not(.disabled) { background: linear-gradient(90deg, rgba(232, 197, 109, .34), rgba(184, 145, 63, .14) 70%, transparent); }
+
+.ctx-item.danger { color: #e48a92; }
+.ctx-item.danger .ctx-ico { color: var(--crimson-hi, #c42b38); }
+.ctx-item.danger:not(.disabled):hover, .ctx-item.danger:not(.disabled):focus { color: #ffb3b9; background: linear-gradient(90deg, rgba(196, 43, 56, .34), rgba(142, 27, 36, .12) 60%, transparent); }
+.ctx-item.danger:not(.disabled):hover .ctx-ico, .ctx-item.danger:not(.disabled):focus .ctx-ico { color: #ff7480; filter: drop-shadow(0 0 5px rgba(255, 90, 100, .55)); }
+.ctx-item.danger:not(.disabled):hover::before, .ctx-item.danger:not(.disabled):focus::before { background: var(--crimson-hi, #c42b38); box-shadow: 0 0 8px rgba(255, 90, 100, .8); }
+
+.ctx-item.disabled { cursor: default; color: #6f6446; }
+.ctx-item.disabled .ctx-ico { color: #4d4430; }
+.ctx-item.disabled .ctx-hint { color: #5a4f38; }
+
+/* separador: filete dorado con rombo central */
+.ctx-sep { position: relative; height: 11px; margin: 0 .6rem; }
+.ctx-sep::before { content: ''; position: absolute; left: 0; right: 0; top: 5px; height: 1px; background: linear-gradient(90deg, transparent, var(--ctx-gold-deep) 18%, var(--ctx-gold-lo) 50%, var(--ctx-gold-deep) 82%, transparent); }
+.ctx-sep i { position: absolute; left: 50%; top: 3px; width: 5px; height: 5px; transform: translateX(-50%) rotate(45deg); background: #0b0810; border: 1px solid var(--ctx-gold-lo); }
+
+.ctx-sub { min-width: 186px; padding-top: 8px; }
+.ctx-sub .ctx-item { animation-delay: calc(var(--n, 0) * 12ms); }
+
+/* modal de probabilidades de sobre */
+.ctx-odds { display: grid; gap: .55rem; }
+.ctx-odd { display: grid; grid-template-columns: 5.2rem 1fr 4.4rem; align-items: center; gap: .7rem; font-family: var(--font-title); letter-spacing: .08em; font-size: .82rem; }
+.ctx-odd .bar { height: 8px; background: rgba(0, 0, 0, .55); border: 1px solid var(--gold-deep); position: relative; }
+.ctx-odd .bar i { display: block; height: 100%; background: currentColor; box-shadow: 0 0 10px currentColor; }
+.ctx-odd b { text-align: right; font-weight: 600; color: var(--parch-hi); }
+.ctx-odd.r-comun { color: var(--r-comun); } .ctx-odd.r-raro { color: var(--r-raro); } .ctx-odd.r-epico { color: var(--r-epico); } .ctx-odd.r-mitico { color: var(--r-mitico); }
+.ctx-odd > span { color: inherit; }
+
+/* chat silenciado en la mesa */
+.msg.ctx-muted { display: none !important; }
+
+/* táctil: objetivos más grandes y sin menú nativo de iOS en lo pulsable */
+@media (pointer: coarse) {
+  .ctx-kbd { display: none; }
+  .ctx-item { padding-block: .72rem; font-size: .9rem; }
+  .ctx-menu { min-width: 236px; }
+}
+.ctile, .seat, .fc, .pack-card, .deck-card, .dtile, .room, .f-row, .spread-slot, .slot, .msg, .tbl-stage, .hud-avatar { -webkit-touch-callout: none; }
+@media (pointer: coarse) { .ctile, .pack-card, .deck-card, .dtile, .room, .f-row, .spread-slot, .slot { -webkit-user-select: none; user-select: none; } }
+
+@keyframes ctx-in { from { opacity: 0; transform: translateY(-5px) scale(.955); filter: blur(1.5px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes ctx-item { from { opacity: 0; transform: translateX(-5px); } to { opacity: 1; transform: none; } }
+@keyframes ctx-gem { from { transform: translateY(-50%) rotate(45deg) scale(0); } to { transform: translateY(-50%) rotate(45deg) scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .ctx-menu, .ctx-item, .ctx-item::before { animation: none !important; }
+}

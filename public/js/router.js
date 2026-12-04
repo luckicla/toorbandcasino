@@ -1,5 +1,6 @@
 // Router por hash. Cada vista exporta { title?, fullscreen?, mount(root, ctx) -> cleanup? }.
 import { store } from './store.js';
+import { checkLeave, setLeaveGuard } from './leaveguard.js';
 
 const ROUTES = [
   { pattern: '/login', view: 'login', public: true },
@@ -18,6 +19,8 @@ const ROUTES = [
 const listeners = new Set();
 let current = null;     // { route, module, cleanup, token }
 let token = 0;
+let lastHash = location.hash; // último hash resuelto (para volver si se cancela la salida)
+let skipHash = null;
 let root = null;
 
 export function parseHash(hash = location.hash) {
@@ -45,6 +48,7 @@ function match(path) {
 }
 
 async function resolve() {
+  if (skipHash !== null && location.hash === skipHash) { skipHash = null; return; } // vuelta tras cancelar la salida
   const my = ++token;
   const { path, query } = parseHash();
   let hit = match(path);
@@ -52,6 +56,19 @@ async function resolve() {
   // Guardas de sesión
   if (!hit.route.public && !store.user) { navigate('/login', { replace: true }); return; }
   if (hit.route.public && store.user) { navigate('/', { replace: true }); return; }
+
+  // ¿La vista actual deja salir? (p. ej. la mesa pide confirmación)
+  if (current && location.hash !== lastHash) {
+    if (!(await checkLeave())) {
+      if (my !== token) return;
+      skipHash = lastHash;
+      location.hash = lastHash;
+      return;
+    }
+    setLeaveGuard(null);
+    if (my !== token) return;
+  }
+  lastHash = location.hash;
 
   // Salir de la vista actual
   if (current) {

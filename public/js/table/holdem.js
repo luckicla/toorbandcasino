@@ -1,6 +1,8 @@
 // Toorband Casino · mesa · renderer de Texas Hold'em (puro a partir de la View).
 import { h, clamp, fmt, countTo, CardZone, chipStack, setStack } from './kit.js';
 import { TableBase } from './base.js';
+import { Dealer } from './figures.js';
+import { music } from '../audio/music.js';
 
 const PHASE = { waiting: 'A la espera', preflop: 'Pre-flop', flop: 'El Flop', turn: 'El Turn', river: 'El River', showdown: 'Showdown' };
 
@@ -10,17 +12,19 @@ export class HoldemTable extends TableBase {
   }
 
   buildCenter() {
+    this.cart = new Dealer(this, { mode: 'hd' });
+    this.dealerBox = h('div', { class: 'hd-dealer', title: 'El Cartomante' }, this.cart.el);
     this.phaseEl = h('div', { class: 'hd-phase' });
     this.boardEl = h('div', { class: 'hd-board' });
-    this.board = new CardZone(this.boardEl, this.art, this, { slots: 5, order: 50 });
+    this.board = new CardZone(this.boardEl, this.art, this, { slots: 5, order: 50, board: true });
     this.board2El = h('div', { class: 'hd-board hd-board2', hidden: true });
-    this.board2 = new CardZone(this.board2El, this.art, this, { slots: 5, order: 60 });
+    this.board2 = new CardZone(this.board2El, this.art, this, { slots: 5, order: 60, board: true });
     this.potStack = chipStack(0);
     this.potN = h('b', { class: 'pot-n' }, '0');
     this.betLbl = h('span', { class: 'pot-bet' });
     this.potEl = h('div', { class: 'hd-pot' }, this.potStack, h('div', { class: 'pot-t' }, h('span', {}, 'Bote'), this.potN), this.betLbl);
     this.potStack.querySelector('.cs-n')?.remove();
-    this.center.append(this.phaseEl, this.potEl, this.boardEl, this.board2El);
+    this.center.append(this.dealerBox, this.phaseEl, this.potEl, this.boardEl, this.board2El);
     this.pot = 0;
     this.betBase = new Map();
     this.invested = 0;
@@ -74,6 +78,11 @@ export class HoldemTable extends TableBase {
   onView(view, prev, newHand) {
     const potEl = this.potEl;
     if (newHand) { this.betBase.clear(); this.shownHand = null; this.banner.hide(); }
+    if (!this.firstRender && prev && prev.phase !== view.phase) {
+      if (view.phase === 'preflop') this.cart.chat('deal', 0.7);
+      else if (view.phase === 'flop' || view.phase === 'turn' || view.phase === 'river') this.cart.chat(view.phase, 0.6);
+      else if (view.phase === 'showdown') this.cart.chat('show', 0.5);
+    }
     const mePl = (view.players || []).find((p) => p.id === this.youId);
     // apuestas: sube → fichas al montón del asiento; baja a 0 → al bote
     for (const p of view.players || []) {
@@ -108,10 +117,12 @@ export class HoldemTable extends TableBase {
       const hn = (mine || best)?.handName || '';
       if (mine) {
         const net = mine.amount - this.invested;
+        if (net > 0) music.stinger('ganar');
         if (net > 0) this.banner.show({ kind: 'win', title: 'Ganas', amount: net, sub: hn ? `${hn}` : 'Todos se retiran' }, 4200);
         else this.banner.show({ kind: 'push', title: 'Empate', amount: null, sub: hn ? `Reparto de bote · ${hn}` : 'Reparto de bote' }, 3800);
       } else {
         const wn = this.seatOf(best.id)?.nm.textContent || 'Alguien';
+        music.stinger('perder');
         this.banner.show({ kind: 'lose', title: 'Pierdes', amount: this.invested > 0 ? this.invested : null, sub: `${wn} gana ${fmt(best.amount)}${hn ? ' · ' + hn : ''}` }, 4200);
       }
       void mePl;

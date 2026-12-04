@@ -7,6 +7,7 @@ import { h, loadArt } from './kit.js';
 import { createBlackjackRenderer } from './blackjack.js';
 import { createHoldemRenderer } from './holdem.js';
 import { createOfflineController } from './offline.js';
+import { music } from '../audio/music.js';
 
 const CSS_HREF = new URL('../../css/table.css', import.meta.url).href;
 
@@ -41,7 +42,8 @@ async function pickExport(path, names) {
 export function mountTable(el, opts = {}) {
   const mode = opts.mode === 'holdem' ? 'holdem' : 'blackjack';
   const online = !!opts.online;
-  let destroyed = false, renderer = null, ctrl = null, left = false;
+  music.setScene(mode);
+  let destroyed = false, renderer = null, ctrl = null, left = false, help = null;
   const offs = [];
   let socket = null, chatFn = null;
 
@@ -56,7 +58,12 @@ export function mountTable(el, opts = {}) {
     left = true;
     if (online && socket) { try { socket.send({ t: 'leave' }); } catch { /* sin conexión */ } }
   };
-  const exit = () => { leave(); ctrl?.destroy(); try { opts.onExit?.(); } catch { /* ignore */ } };
+  let asking = false;
+  const exit = async () => {
+    if (asking) return;
+    if (!left && opts.confirmExit) { asking = true; let ok = false; try { ok = await opts.confirmExit(); } finally { asking = false; } if (!ok || destroyed) return; }
+    leave(); ctrl?.destroy(); try { opts.onExit?.(); } catch { /* ignore */ }
+  };
 
   (async () => {
     const [art0] = await Promise.all([loadArt(), ensureCss()]);
@@ -74,6 +81,7 @@ export function mountTable(el, opts = {}) {
     root.textContent = '';
     renderer = (mode === 'blackjack' ? createBlackjackRenderer : createHoldemRenderer)(root, ctx);
     renderer.wait(online ? 'Tomando asiento en la mesa…' : 'Barajando el Mazo del Destino…');
+    import('../explain/table.js').then((m) => { if (!destroyed) help = m.mountTableHelp(root, mode); }).catch((e) => console.warn('[mesa] ayuda no disponible', e)); // botón «?» + insignias
     try {
       if (online) await startOnline(ctx);
       else await startOffline(ctx);
@@ -133,6 +141,7 @@ export function mountTable(el, opts = {}) {
       destroyed = true;
       leave();
       for (const off of offs) { try { off(); } catch { /* ignore */ } }
+      help?.destroy();
       ctrl?.destroy();
       renderer?.destroy();
       root.remove();

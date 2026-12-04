@@ -2,6 +2,8 @@
 // Todo devuelve strings SVG. Cada «kit» (makeKit) es una instancia con ids únicos,
 // su tema (pergamino/noir) y sus defs (patrones de tramado, degradados, filtros).
 
+import { tw, fit } from './textfit.js';
+
 export const FONT = "'Cinzel','IM Fell English SC','Trajan Pro',Georgia,serif";
 export const FONT_BODY = "'IM Fell English','Cinzel',Georgia,serif";
 
@@ -557,8 +559,11 @@ export function medallion(k, cx, cy, r, label, o = {}) {
   const T = k.T, { size } = o;
   let s = k.glow(cx, cy, r * 1.9, 'goldHi', 0.35) + k.c(cx, cy, r, T.fill, T.fg, 1.8) + k.c(cx, cy, r * 0.86, 'none', T.gold, 1.4) + k.c(cx, cy, r * 0.76, 'none', T.fg, 0.6);
   for (let i = 0; i < 16; i++) { const a = rad(i * 22.5); s += k.l(cx + Math.cos(a) * r, cy + Math.sin(a) * r, cx + Math.cos(a) * (r + 3.2), cy + Math.sin(a) * (r + 3.2), 1, T.gold); }
-  const fs = size || (label.length > 4 ? r * 0.58 : label.length > 2 ? r * 0.72 : r * 0.9);
-  s += k.text(cx, cy + fs * 0.34, label, fs, { c: T.fg, w: 700, ls: label.length > 3 ? 0 : 1, tl: label.length > 6 ? r * 1.5 : 0 });
+  let fs = size || (label.length > 4 ? r * 0.58 : label.length > 2 ? r * 0.72 : r * 0.9);
+  const mls = label.length > 3 ? 0 : 1, Rin = r * 0.76 - 1.6;
+  // el texto (caja de mayúsculas ≈ .73·fs de alto) debe caber dentro del aro interior, aunque la fuente sea ancha
+  while (fs > 5 && Math.hypot(tw(label, fs, mls) / 2, fs * 0.37) > Rin) fs -= 0.25;
+  s += k.text(cx, cy + fs * 0.34, label, f1(fs), { c: T.fg, w: 700, ls: mls });
   return s;
 }
 
@@ -569,8 +574,8 @@ export function cartouche(k, cx, cy, w, h, label, o = {}) {
   s += k.p(`M${f1(x0 + 16)},${f1(y0)}L${f1(x0 + 16)},${f1(y1)}M${f1(x1 - 16)},${f1(y0)}L${f1(x1 - 16)},${f1(y1)}`, 'none', T.fg, 0.7);
   s += k.p(`M${f1(x0 + 3)},${f1(y0 + 2)}L${f1(x0 + 16)},${f1(y0 + 2)}L${f1(x0 + 16)},${f1(y1 - 2)}L${f1(x0 + 3)},${f1(y1 - 2)}L${f1(x0 + 10)},${f1(cy)}Z`, k.pat('d3'), 'none', 0, 'opacity=".5"');
   s += k.p(`M${f1(x1 - 3)},${f1(y0 + 2)}L${f1(x1 - 16)},${f1(y0 + 2)}L${f1(x1 - 16)},${f1(y1 - 2)}L${f1(x1 - 3)},${f1(y1 - 2)}L${f1(x1 - 10)},${f1(cy)}Z`, k.pat('d3'), 'none', 0, 'opacity=".5"');
-  const avail = w - 52, natural = label.length * 11.2, fs = Math.min(o.size || 17, (avail / natural) * 17);
-  s += k.text(cx, cy + fs * 0.34, label, f1(fs), { c: T.fg, w: 700, ls: 1.2, tl: natural * (fs / 17) > avail ? avail : 0 });
+  const avail = w - 52 - 2, ft = fit(label, avail, o.size || 17, { ls: 1.2, min: 0.62 }), fs = ft.size;
+  s += k.text(cx, cy + fs * 0.34, label, f1(fs), { c: T.fg, w: 700, ls: ft.ls, tl: ft.tl });
   return s;
 }
 

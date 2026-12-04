@@ -1,7 +1,9 @@
 // Toorband Casino · mesa · piezas de interfaz: asiento, presagio, tirada (abanico + invocación), panel, aviso.
-import { h, clamp, fmt, countTo, avatarNode, candleRow, setCandles, chipStack, setStack, CardZone, centerOf, cardEl, cardKey, SVGNS } from './kit.js';
+import { h, clamp, fmt, countTo, avatarNode, candleRow, setCandles, chipStack, setStack, CardZone, centerOf, cardEl, cardKey, reduced, SVGNS } from './kit.js';
 
-const RING = 2 * Math.PI * 47;
+const RR = 44; // radio del anillo en el viewBox (100); el tamaño real lo fija el CSS para quedar fuera del avatar
+const RING = 2 * Math.PI * RR;
+const GOLD = '#f0d283', CRIM = '#d3405a';
 
 const MARKS = { silenced: 'Silenciado', noDouble: 'Sin doblar', mustReach: 'Debe llegar', hitLimit: 'Cartas limitadas', surrendered: 'Rendido' };
 const ACT = { fold: 'Se retira', check: 'Pasa', call: 'Iguala', raise: 'Sube', allin: 'All-in', hit: 'Pide', stand: 'Se planta', double: 'Dobla', bet: 'Apuesta', arcana: 'Invoca' };
@@ -22,6 +24,79 @@ export function fmtAction(a, art) {
   return '';
 }
 
+/* ============================================================ INSIGNIA DE TOTAL */
+/**
+ * Insignia junto a una mano. spec: null | { n:number|null, soft, st:''|'t21'|'bj'|'bust' } (blackjack; n null → «?")
+ *                                  | { text } (hold'em: nombre de la mejor jugada).
+ * El número sube contando; los cambios se aplazan hasta que aterriza la carta (holdUntil).
+ */
+export class Badge {
+  constructor(cls = '') {
+    this.el = h('div', { class: 'tot ' + cls, hidden: true });
+    this.n = h('b', { class: 'tot-n' });
+    this.spark = h('i', { class: 'tot-spark' });
+    this.el.append(this.spark, this.n);
+    this.cur = null; this.want = null; this.hold = 0; this.queued = false;
+  }
+  holdUntil(t) { this.hold = Math.max(this.hold, t); }
+  set(spec) {
+    const key = spec ? JSON.stringify(spec) : '';
+    if (key === this._wk) return;
+    this._wk = key; this.want = spec;
+    if (!spec) { this.hold = 0; clearTimeout(this._to); this.queued = false; this.apply(null); return; }
+    if (this.queued) return;
+    this.queued = true;
+    queueMicrotask(() => this.commit()); // tras flushDeals: ya sabemos cuándo aterriza la carta
+  }
+  commit() {
+    this.queued = false;
+    clearTimeout(this._to);
+    const wait = this.hold - performance.now();
+    if (wait > 16 && this.want) this._to = setTimeout(() => { this.apply(this.want); }, wait);
+    else this.apply(this.want);
+  }
+  apply(spec) {
+    const el = this.el;
+    if (!spec) { el.hidden = true; this.cur = null; el.className = el.className.replace(/\b(st-\w+|wide)\b/g, '').trim(); cancelAnimationFrame(this.n._cnt); return; }
+    const was = this.cur;
+    el.hidden = false;
+    const wide = spec.text != null;
+    el.classList.toggle('wide', wide);
+    for (const c of ['t21', 'bj', 'bust', 'hid']) el.classList.toggle('st-' + c, !wide && (spec.n == null ? c === 'hid' : spec.st === c));
+    if (wide) {
+      cancelAnimationFrame(this.n._cnt);
+      this.n.textContent = spec.text;
+      if (!was || was.text !== spec.text) this.pop();
+    } else if (spec.n == null) {
+      cancelAnimationFrame(this.n._cnt);
+      this.n.textContent = '?';
+      if (!was || was.n != null) this.pop();
+    } else {
+      const f = (v) => { const x = Math.round(v); return spec.soft && x > 11 && x < 21 ? `${x - 10}/${x}` : String(x); };
+      if (was && typeof was.n === 'number' && was.n !== spec.n && !reduced()) {
+        countTo(this.n, was.n, spec.n, 520, f);
+        this.pop();
+      } else {
+        cancelAnimationFrame(this.n._cnt);
+        this.n.textContent = f(spec.n);
+        if (!was || was.n == null || was.text != null) this.pop();
+      }
+      if ((spec.st === 'bj' || spec.st === 't21') && (!was || was.st !== spec.st)) this.flare();
+    }
+    this.cur = spec;
+    this.el.title = wide ? spec.text : spec.n == null ? 'Carta oculta' : `Total ${spec.soft ? (spec.n - 10) + ' o ' : ''}${spec.n}`;
+  }
+  pop() {
+    if (reduced()) return;
+    this.el.animate([{ transform: 'var(--bt) scale(.6)', opacity: 0.2 }, { transform: 'var(--bt) scale(1.22)', opacity: 1, offset: 0.55 }, { transform: 'var(--bt) scale(1)', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+  }
+  flare() {
+    if (reduced()) return;
+    this.spark.animate([{ transform: 'translate(-50%,-50%) scale(.2) rotate(0deg)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.5) rotate(60deg)', opacity: 1, offset: 0.35 }, { transform: 'translate(-50%,-50%) scale(2.4) rotate(140deg)', opacity: 0 }], { duration: 900, easing: 'ease-out' });
+  }
+  destroy() { clearTimeout(this._to); cancelAnimationFrame(this.n._cnt); }
+}
+
 /* ============================================================ ASIENTO */
 export class Seat {
   constructor(table, p, isYou) {
@@ -32,12 +107,16 @@ export class Seat {
     this.betBox = h('div', { class: 'seat-bet' });
     this.bet = chipStack(0);
     this.betBox.append(this.bet);
-    this.zone = new CardZone(this.cardsBox, table.art, table, { order: 1 });
+    this.badge = new Badge(isYou ? 'you' : '');
+    this.cardsBox.append(this.badge.el);
+    this.zone = new CardZone(this.cardsBox, table.art, table, { order: 1, badge: this.badge });
     this.ring = document.createElementNS(SVGNS, 'svg');
     this.ring.setAttribute('viewBox', '0 0 100 100');
     this.ring.setAttribute('class', 'ring');
-    this.ring.innerHTML = `<circle class="ring-bg" cx="50" cy="50" r="47"/><circle class="ring-fg" cx="50" cy="50" r="47" transform="rotate(-90 50 50)" stroke-dasharray="${RING}" stroke-dashoffset="0"/>`;
+    // Anillo POR FUERA del avatar. Trazo antihorario desde las 12h: al recortarse su final, lo consumido crece en sentido horario desde arriba.
+    this.ring.innerHTML = `<circle class="ring-bg" cx="50" cy="50" r="${RR}"/><g transform="rotate(-90 50 50) translate(0 100) scale(1 -1)"><circle class="ring-gl" cx="50" cy="50" r="${RR}" stroke-dasharray="${RING}" stroke-dashoffset="0"/><circle class="ring-fg" cx="50" cy="50" r="${RR}" stroke-dasharray="${RING}" stroke-dashoffset="0"/></g>`;
     this.fg = this.ring.querySelector('.ring-fg');
+    this.gl = this.ring.querySelector('.ring-gl');
     this.avBox = h('div', { class: 'av' });
     this.btnD = h('span', { class: 'btn-d', title: 'Dealer' }, 'D');
     this.nm = h('div', { class: 'nm' });
@@ -46,10 +125,9 @@ export class Seat {
     this.candles = candleRow(6);
     this.status = h('div', { class: 'status' });
     this.bubble = h('div', { class: 'bubble' });
-    this.handName = h('div', { class: 'handname' });
     this.marks = h('div', { class: 'marks' });
     this.main = h('div', { class: 'seat-main' }, this.avBox, this.nm, h('div', { class: 'st-row' }, this.stChips, this.candles), this.status, this.marks);
-    el.append(this.cardsBox, this.betBox, this.main, this.bubble, this.handName);
+    el.append(this.cardsBox, this.betBox, this.main, this.bubble);
     el.addEventListener('click', () => { if (el.classList.contains('targetable')) table.pickTarget(this.id); });
     this.setAvatar(p);
   }
@@ -66,6 +144,7 @@ export class Seat {
     s.setProperty('--dx', pos.dx); s.setProperty('--dy', pos.dy);
     s.zIndex = Math.round(pos.y);
     this.el.dataset.side = Math.abs(pos.dx) > 0.55 ? 'side' : pos.dy > 0 ? 'top' : 'bot';
+    this.el.dataset.sx = pos.dx < -0.55 ? 'r' : 'c'; // asientos de la derecha: su insignia va al lado exterior (izquierdo) de las cartas
   }
   update(p, view, o = {}) {
     this.setAvatar(p);
@@ -85,19 +164,16 @@ export class Seat {
     el.classList.toggle('dealer', !!o.isDealer);
     el.classList.toggle('winner', !!o.winner);
     el.classList.toggle('busted', !!o.busted);
-    const hn = o.handName || '';
-    const inline = this.isYou && hn && !o.status?.text; // tu jugada va en la línea de estado
-    this.status.textContent = o.status?.text || (inline ? hn : '');
-    this.status.dataset.k = o.status?.cls || (inline ? 'hand' : '');
+    this.status.textContent = o.status?.text || '';
+    this.status.dataset.k = o.status?.cls || '';
     const mk = (p.marks || []).join(',');
     if (mk !== this._mk) {
       this._mk = mk;
       this.marks.textContent = '';
       for (const m of p.marks || []) this.marks.append(h('i', { class: 'mark', title: MARKS[m] || m }, MARKS[m] || m));
     }
-    this.handName.textContent = hn;
-    this.handName.classList.toggle('on', !!hn && !inline);
-    this.zone.sync(o.cards || [], { animate: !o.noAnim });
+    this.badge.set((o.cards || []).length ? (o.badge ?? (o.handName ? { text: o.handName } : null)) : null);
+    this.zone.sync(o.cards || [], { animate: !o.noAnim, ash: !o.folded });
     this.cardsBox.dataset.n = (o.cards || []).length;
     // burbuja de acción
     const la = fmtAction(p.lastAction, this.t.art);
@@ -119,13 +195,23 @@ export class Seat {
     if (key === this._tkey) return;
     this._tkey = key;
     clearTimeout(this._urg);
-    this.anim?.cancel();
-    this.anim = null;
+    this.anim?.cancel(); this.anim2?.cancel();
+    this.anim = this.anim2 = null;
     this.el.classList.remove('urgent');
     if (!on || !deadline) return;
-    const left = Math.max(0, deadline - Date.now());
+    const left = Math.max(1, deadline - Date.now());
     const f = clamp(left / Math.max(total, 1), 0, 1);
-    this.anim = this.fg.animate([{ strokeDashoffset: RING * (1 - f) }, { strokeDashoffset: RING }], { duration: left, easing: 'linear', fill: 'forwards' });
+    const s0 = RING * (1 - f);
+    // dorado → carmesí en los últimos 5 s (suave, ~1,2 s de fundido); solo atributos SVG, un círculo
+    const at = (o) => ({ offset: o, strokeDashoffset: s0 + (RING - s0) * o });
+    const kf = [];
+    if (left > 5000) {
+      const a = (left - 5000) / left, b = Math.min(0.999, (left - 3800) / left);
+      kf.push({ ...at(0), stroke: GOLD }, { ...at(a), stroke: GOLD }, { ...at(b), stroke: CRIM }, { ...at(1), stroke: CRIM });
+    } else kf.push({ ...at(0), stroke: CRIM }, { ...at(1), stroke: CRIM });
+    const o = { duration: left, easing: 'linear', fill: 'forwards' };
+    this.anim = this.fg.animate(kf, o);
+    this.anim2 = this.gl.animate(kf, o);
     if (left > 5000) this._urg = setTimeout(() => this.el.classList.add('urgent'), left - 5000);
     else this.el.classList.add('urgent');
   }
@@ -135,7 +221,7 @@ export class Seat {
     this.el.append(f);
     setTimeout(() => f.remove(), 2600);
   }
-  destroy() { clearTimeout(this._bt); clearTimeout(this._urg); this.anim?.cancel(); this.el.remove(); }
+  destroy() { this.badge?.destroy(); clearTimeout(this._bt); clearTimeout(this._urg); this.anim?.cancel(); this.anim2?.cancel(); this.el.remove(); }
 }
 
 /* ============================================================ PRESAGIO */

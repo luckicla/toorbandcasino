@@ -6,6 +6,8 @@ import { socket } from './socket.js';
 import { loadArt, logoMarkSVG } from './assets.js';
 import { h, $, avatar, countTo, toast, reducedMotion } from './ui.js';
 import { icon, coin } from './icons.js';
+import { music, sceneForRoute } from './audio/music.js';
+import './contextmenu.js'; // menús contextuales (clic derecho / pulsación larga)
 
 /* ───────── Ambiente: estrellas, polvo flotante, resplandor de velas ───────── */
 function buildAmbient() {
@@ -77,6 +79,8 @@ async function boot() {
     if (e.status === 0) toast(e.message, 'err', 6000);
   }
   buildHud();
+  music.init();
+  onRoute((info) => music.setScene(sceneForRoute(info)));
   // Presencia: aviso discreto cuando un amigo se conecta.
   let first = true; const seen = new Map();
   socket.onPresence((p) => {

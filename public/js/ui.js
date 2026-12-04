@@ -1,5 +1,6 @@
 // Utilidades de interfaz: hiperscript, toasts, modales, estados de carga/error.
 import { icon, coin } from './icons.js';
+import './tooltip.js'; // tooltip rico de arcanos por delegación global (se autoinstala)
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];

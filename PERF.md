@@ -1,0 +1,141 @@
+# PERF.md — Toorband Casino: rendimiento (fase 1)
+
+Requisito de Lluc: **no se quita ni se reduce ninguna animación, partícula, brillo ni efecto**; solo se optimiza *cómo* se
+hacen (caché, capas, `transform`/`opacity`, `contain`, carga perezosa). Todo lo de abajo respeta eso. No se tocó ningún
+tramado ni se bajó ningún contador de partículas.
+
+## 0. Cómo se midió (y límites honestos)
+
+- Python Playwright + Chromium headless 158, `Emulation.setCPUThrottlingRate(4)` (portátil viejo), contra `node server/index.js`
+  con BD temporal y un usuario con los 22 arcanos y las 20 barajas. Scripts en `/home/claude/perf/` (`measure.py`, `measure2.py`,
+  `micro.py`, `coldload.py`, `waterfall.py`, `survey.py`, `profile.py`, `trace.py`, `ab*.py`), JSON en `/home/claude/perf/out/`.
+- **La máquina de pruebas estuvo a carga 12–22 en 2 núcleos** (otros agentes con Chromium) y el render es **por software**
+  (SwiftShader, sin GPU). Consecuencias: los fps y los tiempos de pared absolutos NO son representativos de un MacBook de 2017;
+  varían ±2× entre ejecuciones. Por eso las conclusiones se apoyan en (a) contadores deterministas (nodos, bytes, peticiones,
+  nº de filtros/capas), (b) microbenchmarks con **mínimo de N repeticiones** en navegador, (c) A/B en caliente con base intercalada.
+  Los ratios son fiables; los milisegundos absolutos, orientativos. Varias A/B largas se cortaron porque algo externo mató Chromium:
+  lo no medido se marca «sin medir».
+- Las «instantáneas» comparan árboles del mismo momento (`/tmp/tbc-ctrl` = repo vivo sin mis cambios; `/tmp/tbc-after` = con ellos),
+  para que el trabajo de otros agentes no contamine el antes/después. `/tmp/tbc-base` es el estado al empezar.
+
+## 1. Mediciones «antes» (estado al empezar, CPU 4×)
+
+| Escena | Nodos DOM | de ellos SVG | Long tasks (montaje) | Notas |
+|---|---:|---:|---|---|
+| login | 549 | 350 | 0 | 127 elementos animados (80 `twinkle`, 34 `dust-rise`, 2 `candle-glow`) |
+| hub | 2.4 k | 2.2 k | 0–1 | 17 filtros CSS |
+| tienda > sobres | 4.2 k | 3.8 k | 0–4 (0,3–0,8 s) | 4 sobres 3D, 9 `mix-blend-mode` |
+| **tienda > barajas** | **22.4 k** | **21.2 k** | 1–2 (**1,5–3,0 s**) | 20 cajas 3D construidas a la vez: 133 `<svg>`, 271 `<filter>` SVG, 80 `feTurbulence`, 40 `.bx-glare` con blend |
+| **colección** (22 arcanos + barajas) | **19.2 k** | **18.8 k** | 3–4 (**1,7–3,2 s**) | 75 `feTurbulence`, 135 `<pattern>`, 20 `filter: drop-shadow` sobre SVG enormes |
+| apertura de sobre | 7–8 k | 7–8 k | 2–5 (0,2–1,7 s) | |
+| mesa offline (blackjack) | 5.0 k | 4.5 k | 3–9 (0,6–1,1 s) | `getBoundingClientRect` 296 ms, `parts.js update` 200 ms, `pushLine` 121 ms (perfil CPU) |
+
+- Arte: cada `arcanaSVG` pesa **77–149 KB** (650–1.360 elementos, 5–9 patrones de tramado, 3 filtros `feTurbulence`); los 22 = **1,96 MB y 16.804 elementos**.
+  Los 20 `deckPreviewSVG` = 1,26 MB y 13.798 elementos. Generarlos cuesta 2–7 ms/arcano (≈100–276 ms los 22 con CPU 4×).
+- **Perfil de CPU (CDP Profiler, 4×)**: en colección `fromHTML` (innerHTML de los SVG) 1.473 ms propios + generadores de arte
+  (`core.js`/`arcana.js`) ~700 ms + GC 526 ms; en tienda>barajas `fromHTML` 1.038 ms + `deckboxes.js` ~350 ms. El grueso restante
+  es `(program)` = nativo: parseo, estilo, layout y pintado de decenas de miles de nodos SVG. **La generación de SVG repetida pesa
+  (~25 % del JS) pero el cuello dominante es el DOM/pintado de SVG en línea.**
+- Desglose del montaje de 22 `arcanaSVG` en línea (4×, mín. de 5): parseo 118 ms, adjuntar+layout 1.210 ms, pintado 1.043 ms; **bloquea el hilo principal 3,4 s**.
+- Animaciones: todas ya son `transform`/`opacity` (compositor) salvo `daily-pulse` (hub), `tb-hot`, `tb-btn-glow` (mesa), que animan `box-shadow`,
+  y transiciones WAAPI de `color`/`border-*` en pestañas y fichas. Bien diseñado: no hay `top/left/width` animados.
+- **Ambiente (estrellas+polvo+velas): 117 capas animadas en todas las pantallas.** A/B en hub (4×): sin animaciones del ambiente
+  10,9 → 45,3 fps y 1.021 → 385 ms/s de hilo principal; sin ninguna animación 60 fps / 28 ms/s. Con render por software
+  sobrestima el coste de componer capas; en GPU real será menor, pero con una iGPU Intel de 2017 las 117 capas pesan. **Sin medir en GPU real.**
+- Carga fría (login, red simulada 50 ms/20 Mbps): cadena de ~6 niveles de peticiones (html → app.js → 13 módulos → 4 de arte → core/scenes → arcana.js → `/api/me` → vista);
+  `/api/me` no sale hasta que acaba `loadArt()` (están en serie en `boot()`).
+  Al empezar la tarea: 30 peticiones/446 KB; con lo que han añadido otros agentes (audio, tutorial, explain, fondo WebGL) ya son 49–55 peticiones/632 KB sin comprimir.
+
+## 2. Qué se ha arreglado en mis zonas (con medición)
+
+### 2a. Memoización del arte — `shared/art/cache.js` (nuevo) + cableado en `public/js/assets.js` y `public/js/decks.js`
+- `memoArt(fn)` envuelve las funciones **exportadas** (no se tocó el cuerpo de ninguna función de dibujo): misma entrada → misma plantilla; LRU por
+  tope de memoria (24 M caracteres). Cada llamada devuelve una **copia con los ids internos renombrados** (`id` → `id_k`): evita que `url(#id)` apunte a una copia
+  oculta (`display:none`) y deje de pintarse. `memoArt(fn).raw(...)` da la plantilla compartida (para `<img>`).
+- Envueltas: `arcanaSVG`, `arcanaArt`, `logoSVG`, `logoMarkSVG`, `packSVG`, `playingCardSVG`, `cardBackSVG` (assets.js) y `deckCardSVG`, `deckBackSVG`, `deckPreviewSVG`, `deckBoxSVG` (decks.js).
+- Medido (4×, mín. de 7/5, dos ejecuciones con cargas distintas): 22 arcanos **276 / 104 ms → 24 / 2 ms** (hit); 20 vistas previas de barajas **180 / 69 ms → 1,9 / 1,5 ms**.
+  Aplica a re-renders y revisitas (filtros de la colección, cambio de pestaña, volver a la tienda); la primera vez sigue generando.
+- Verificado: `test/art-cache.test.js` comprueba que, salvo ids, la salida cacheada es idéntica a la regenerada para los 22 arcanos (con y sin foil) y las 20 barajas, que cada copia tiene ids propios y referencias
+  sin colgar, y el LRU. Excepción documentada: las barajas **exóticas** siembran sus estrellitas con `hash(uid)%7`, así que ya variaban entre llamadas; con caché cada carta fija una de esas 7 variantes (mismo número y tipo de efectos, misma animación).
+- No cubre la mesa: `public/js/table/kit.js` importa el arte por su cuenta (ver fase 2, punto 4).
+
+### 2b. Servidor Node — `server/http.js`
+- Texto (html/js/css/json/svg…, ≥1 KB, ≤4 MB): lectura única, **brotli q6 / gzip 9 comprimidos una vez y guardados en memoria** (tope 48 MB, LRU; `STATIC_CACHE_MB`),
+  `Vary: Accept-Encoding`, **ETag fuerte por contenido** y distinto por representación (`-br`, `-gz`), `If-None-Match` con listas / `W/` / `*`, HEAD correcto. Se revalida con `stat()` en cada petición, así que editar un archivo en caliente se ve al instante.
+- `Cache-Control: no-cache` (revalidar siempre, 304 barato): con módulos ES sin hash en el nombre cualquier `max-age` arriesga mezclar versiones. Avatares siguen `immutable`.
+- Medido: `base.css` 116,7 KB → **21,6 KB br** (23,4 KB gzip). Carga fría de login: **632 KB → 208 KB sobre el cable (−67 %)**; con 5 Mbps/70 ms, **FCP 756 → 420–470 ms (−40 %)** (el CSS bloquea el primer pintado).
+- Tests: `test/static-compress.test.js` (3). **En GitHub Pages esto no aplica**: Pages ya sirve gzip y fija `max-age=600`; allí mandan el punto 2c y la fase 2.
+
+### 2c. Carga — a aplicar por el dueño de `index.html` / `app.js` (yo no los edité)
+Medido añadiendo estos `modulepreload` a una copia de `index.html` (50 ms RTT, CPU 1×, mediana de 4): la petición de sesión sale a **710–843 ms en vez de 1.175 ms (−30…40 %)**; llegada a la vista 3,0–3,4 s → 1,9–2,8 s (ruidoso).
+Lista exacta (cierre de imports estático+dinámico de `app.js`, `loadArt()`, `login` y `home`; 34 módulos, 396 KB sin comprimir; rutas relativas a `public/`, regenerable con `node /home/claude/perf/preload.mjs`):
+
+```html
+<link rel="modulepreload" href="./js/api.js">
+<link rel="modulepreload" href="./js/config.js">
+<link rel="modulepreload" href="./js/store.js">
+<link rel="modulepreload" href="./js/router.js">
+<link rel="modulepreload" href="./js/leaveguard.js">
+<link rel="modulepreload" href="./js/socket.js">
+<link rel="modulepreload" href="./js/assets.js">
+<link rel="modulepreload" href="./js/ui.js">
+<link rel="modulepreload" href="./js/icons.js">
+<link rel="modulepreload" href="./js/tooltip.js">
+<link rel="modulepreload" href="./js/audio/music.js">
+<link rel="modulepreload" href="./js/audio/engine.js">
+<link rel="modulepreload" href="./js/audio/theory.js">
+<link rel="modulepreload" href="./js/audio/director.js">
+<link rel="modulepreload" href="./js/audio/instruments.js">
+<link rel="modulepreload" href="./js/audio/scenes.js">
+<link rel="modulepreload" href="./js/audio/hooks.js">
+<link rel="modulepreload" href="./js/audio/stingers.js">
+<link rel="modulepreload" href="./js/contextmenu.js">
+<link rel="modulepreload" href="./shared/art/arcana.js">
+<link rel="modulepreload" href="./shared/art/core.js">
+<link rel="modulepreload" href="./shared/art/textfit.js">
+<link rel="modulepreload" href="./shared/art/scenes1.js">
+<link rel="modulepreload" href="./shared/art/scenes2.js">
+<link rel="modulepreload" href="./shared/art/logo.js">
+<link rel="modulepreload" href="./shared/art/cards.js">
+<link rel="modulepreload" href="./shared/art/packs.js">
+<link rel="modulepreload" href="./shared/arcana.js">
+<link rel="modulepreload" href="./js/views/login.js">
+<link rel="modulepreload" href="./js/views/home.js">
+<link rel="modulepreload" href="./js/explain/legend.js">
+<link rel="modulepreload" href="./js/explain/dom.js">
+<link rel="modulepreload" href="./js/explain/arcana.js">
+<link rel="modulepreload" href="./js/explain/diagram.js">
+```
+
+- Fuentes: ya tienen `display=swap` y `preconnect` a `fonts.googleapis.com` y `fonts.gstatic.com`; **no hay nada que añadir**. El problema es que la hoja de Google es una hoja *bloqueante* de terceros (≥2 viajes de red antes del primer pintado en un PC con red lenta). Ver fase 2, punto 9.
+- Carga perezosa (no se necesita para pintar login/hub): `audio/*` (8 módulos, **92 KB**; además el audio exige un gesto del usuario), `contextmenu.js` (36 KB), `tooltip.js` (15 KB) y `explain/*` (30 KB) están en el cierre **estático** de `app.js`: pasarlos a `import()` tras el primer pintado / primer gesto saca ~170 KB del camino crítico.
+- Tampoco se ha simplificado ningún tramado: fusionar `<path>` hermanos con atributos idénticos solo quitaría ~17 % de elementos (2.797 de 16.804) con riesgo en solapes translúcidos; no compensa.
+
+### 2d. `<img>`/blob en lugar de SVG en línea — helpers listos, adopción en fase 2
+`svgImageUrl(svg, {allowText, fontCss})` y `svgImg(svg, opts)` en `cache.js` (blob: cacheada por contenido; la CSP ya permite `img-src blob:`).
+- 22 arcanos (4×, mín. de 5): en línea **3.239 ms y 3,4 s de hilo bloqueado → `<img>` blob 494 ms y 189 ms bloqueado (6,5× / 18×)**. Solo el arte sin texto (`arcanaArt`): 1.699 ms en línea → 1.089 ms `<img>` 1.ª vez → 696 ms con la imagen ya decodificada; nodos 10.208 → 22.
+- **Fidelidad medida (diferencia de píxeles en el navegador): arte sin `<text>` (arcanaArt, dorsos, escenas) 0,00 % de píxeles distintos.** Con `<text>` el `<img>` NO ve las tipografías web (Cinzel/IM Fell): el texto cae a la fuente del sistema (≈0,3–0,5 % de píxeles). Por eso el helper devuelve `''` si hay `<text>` salvo `allowText` o `fontCss`.
+  Con `fontCss` (la fuente embebida como `data:` en el SVG) el texto se pinta en la fuente embebida; probado con una fuente de sustitución (el desfase restante fue por declarar mal el peso en mi prueba), **sin verificar con Cinzel real** porque aquí no hay acceso a Google Fonts.
+- Los SVG con `<style>`/animaciones propias (foil, barajas exóticas) deben quedarse en línea; `hasLiveStyle()` lo detecta.
+
+## 3. Fase 2 — arreglos PRIORIZADOS en archivos ajenos (todos conservan el aspecto y el movimiento)
+
+1. **Tienda > Barajas: montaje perezoso (`views/shop.js`, `deckui.js`).** 22.4 k nodos, 271 filtros y 80 `feTurbulence`, bloqueo de 1,5–3 s al abrir la pestaña. Construir cada caja (6 caras SVG) cuando entra en pantalla
+   (`IntersectionObserver` con `rootMargin: 400px`, o `content-visibility: auto; contain-intrinsic-size: auto 560px` en `.deck-card`); el resultado final es idéntico, solo se retrasa lo que no se ve. Además: `will-change: transform` en `.bx3d-tilt` (20 capas fijas) solo en `:hover`/mientras se inclina, y los `.bx-glare` (`mix-blend-mode: soft-light`, 40) y `.pack3d-holo` (`color-dodge`) con `visibility:hidden` cuando están a opacidad 0. Esperable: nodos iniciales ÷3–5 (solo 4–8 de 20 cajas visibles).
+2. **Colección: arte como imagen donde no hay texto y montaje perezoso (`views/collection.js`).** 19.2 k nodos, 75 `feTurbulence`, bloqueo de 1,7–3,2 s. (a) `content-visibility: auto; contain-intrinsic-size: auto 260px` en `.ctile` (solo se maquetan/pintan las teselas visibles); (b) usar `svgImg(arcanaArt(id))` (0,00 % de diferencia, 6,5× más rápido) para la capa de arte y dejar solo los dos `<text>` (nombre y numeral) en línea; para eso el dueño de `shared/art/arcana.js` debe exportar la figura en capas (`debajo` / `texto` / `encima`: hoy hay 12 elementos dibujados *después* del primer `<text>`, así que no se puede separar sin tocar el orden) — o autoalojar Cinzel/IM Fell (punto 9) y usar `fontCss`. (c) `filter: drop-shadow` en `.ctile-art` (20 SVG enormes) y `.spread-card` (hub): sin medir; verificar si cambia algo al ponerlo en un contenedor con `will-change: filter` solo mientras hay `:hover`.
+3. **Arranque (`app.js`, `router.js`, `index.html`).** (a) En `boot()`, `await loadArt()` y luego `A.me()` van en serie: lanzar `const me = A.me()` antes y `await Promise.all([loadArt(), me])` (−1 viaje de red, mucho más con Supabase); (b) añadir la lista `modulepreload` de 2c; (c) `import()` diferido de `audio/*`, `contextmenu.js`, `tooltip.js`, `explain/*` (≈170 KB fuera del camino crítico); (d) en `router.js` no hace falta esperar `loadArt()` entero para pintar `/login`.
+4. **Mesa (`table/kit.js`, `tablehost.js`).** `kit.js` importa `cards.js`, `arcana.js`, `logo.js`, `packs.js` por su cuenta, así que **no se beneficia de la caché**: envolver `pick('playingCardSVG')`, `cardBackSVG`, `arcanaSVG`, `arcanaArt` con `memoArt` de `shared/art/cache.js`. `tablePainters()` (`decks.js`) devuelve *el mismo string* para la misma carta: varias cartas iguales en mesa duplican ids (usar el `memoArt` con ids únicos). En `parts.js`: `update` (200 ms) y `pushLine` (121 ms) con `getBoundingClientRect` (296 ms) → leer geometría una vez por fotograma y agrupar escrituras; `contain: layout paint` en `.tbl-log` y en los asientos.
+5. **Ambiente (`base.css` L94-113, `app.js` `buildAmbient`).** 117 capas animadas siempre. Mismo aspecto y mismo número de estrellas/polvo: (a) `.amb-stars i` pinta el brillo con `box-shadow: 0 0 6px 1px` (raster de desenfoque por estrella): un `background: radial-gradient(...)` equivalente es más barato de rasterizar; (b) `contain: strict` en `.amb-stars` y `.amb-dust` (`#ambient` ya es `position:fixed`); (c) `.amb-glow` (2 elementos de 55vmax, `steps(1,end)` con cambios de `opacity`+`scale`): `will-change: transform, opacity` para que no se vuelvan a rasterizar al cambiar de tamaño. **Medir en una GPU real antes y después** (aquí el compositor es por software).
+6. **Fondo WebGL nuevo (`js/bg/*`, de otro agente).** Se añadió mientras medía: añade un `requestAnimationFrame` de pantalla completa permanente (el proceso GPU quedó al ~43 % constante en el entorno de pruebas aunque se apaguen las animaciones CSS). Ya tiene `adaptive`; comprobar que se pausa con la pestaña oculta y que `bg.hold('opening')` no suma coste mientras corren las partículas de `openfx.js`. No se propone bajar nada.
+7. **Animaciones de `box-shadow` → `opacity` (`base.css`, `table.css`).** `daily-pulse` (botón diario del hub), `tb-hot` y `tb-btn-glow` (mesa) repintan en el hilo principal en cada fotograma. Misma apariencia: poner la sombra en un `::after` fijo y animar su `opacity` (compositor). Las transiciones de `color`/`border-*` en `tabs > button` y `.chipbtn.sel` son pequeñas: dejarlas.
+8. **Error real en `openfx.js:105-111`.** `ctx.ellipse(..., rad, ...)` lanza `IndexSizeError` («major-axis radius negative») cuando un anillo pasa de `r.life` (k > 1) y `r1 < r0`; una excepción dentro del `requestAnimationFrame` corta el bucle de partículas de la apertura. Arreglo de una línea: `const k = Math.min(1, r.age / r.life)` y `rad = Math.max(0, …)`.
+9. **Fuentes (`index.html`, `base.css`).** Autoalojar Cinzel e IM Fell English (woff2 latin, `font-display: swap`, `<link rel=preload as=font crossorigin>`): quita una hoja bloqueante de terceros (≥2 viajes de red antes del primer pintado), funciona offline y permite embeber la fuente en los SVG-imagen (`fontCss`, 2d). Si se mantiene Google, cargar la hoja sin bloquear con un `<script src>` externo (la CSP `script-src 'self'` impide `onload` en línea).
+10. **Opening / sobres (`opening.js`, `boxopening.js`).** `getBoundingClientRect` 557 ms y `scrollIntoView` 195 ms durante la apertura (4×): agrupar lecturas/escrituras; `elementsFromPoint` 89 ms. Las animaciones ya son WAAPI sobre `transform`/`opacity`: no tocar.
+
+## 4. Verificación
+
+- `node --test`: **122 de 122 pasan** (incluye `test/art-cache.test.js` y `test/static-compress.test.js`, nuevos).
+- Aspecto: capturas deterministas (`Math.random` sembrado, animaciones y fondo WebGL congelados) del repo vivo sin mis cambios vs con ellos, en `/home/claude/shots/perf-ctrl-*.png` y `perf-after-*.png`
+  (login, hub, tienda, tienda>barajas, colección). Diferencia de píxeles: login 0 %, tienda 0 %, barajas 0 %, hub 0,37 % (>8/255; nada >32/255), colección 0,56 % (>32/255) que son
+  **la «Tirada» lateral y el borde de la tesela elegida** (selección aleatoria que cambia con el orden de `Math.random`), no el arte: ver `perf-collection-diff-crop.png`. Las capturas `perf-before-*.png` son las del arranque.
+- Pixel a pixel `<img>` vs en línea: `perf-inline-vs-img*.png`.

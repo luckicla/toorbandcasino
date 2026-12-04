@@ -2,6 +2,7 @@
 // Se cargan dinámicamente; si faltan, se usan las cartas clásicas para que nada se rompa.
 import { store } from './store.js';
 import { playingCardSVG, cardBackSVG } from './assets.js';
+import { memoArt } from '../shared/art/cache.js';
 
 export let DECKS = [];
 export let DEFAULT_DECK = 'grabado';
@@ -24,7 +25,9 @@ export function loadDecks() {
         DECKS = d.DECKS || []; DEFAULT_DECK = d.DEFAULT_DECK || DEFAULT_DECK; EXOTIC_ODDS = d.EXOTIC_ODDS || EXOTIC_ODDS;
         if (typeof d.DECK_BOX_EXOTIC_ODDS === 'number') DECK_BOX_EXOTIC_ODDS = d.DECK_BOX_EXOTIC_ODDS;
       }
-      art = a; boxArt = b;
+      // Memoizado (arte determinista; ids únicos por copia): ver shared/art/cache.js.
+      art = a && { ...a, deckCardSVG: memoArt(a.deckCardSVG), deckBackSVG: memoArt(a.deckBackSVG), deckPreviewSVG: memoArt(a.deckPreviewSVG) };
+      boxArt = b && { ...b, deckBoxSVG: memoArt(b.deckBoxSVG) };
     })();
   }
   return loading;
