@@ -21,6 +21,8 @@ let tipEl = null, cur = null, showT = 0, hideT = 0, lib = null, cssP = null;
 let gen = 0, pendingEl = null, watchT = 0; // gen: invalida aperturas asíncronas; pendingEl: carta con apertura en espera
 let swallowNext = false, lpTimer = 0, lpStart = null, lastLP = 0;
 let levels = null, levelsAt = 0, levelsBusy = false;
+let shadow = null; // zona que ocupaba la ficha: mientras el ratón siga dentro, no se abre otra (para no tapar cartas)
+const inRect = (r, x, y) => !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 // Móvil táctil: la ficha fijada es una hoja inferior (CSS .xtip.sheet) con las acciones del menú contextual (mismo MQ que css/mobile-shop.css)
 const SHEET_MQ = '(pointer: coarse) and (max-width: 820px), (pointer: coarse) and (max-height: 520px)';
@@ -285,6 +287,12 @@ export function installTooltips() {
     if (!fine(e)) return;
     const t = e.target;
     if (t instanceof Element && t.closest('.xtip')) { if (cur?.pinned) clearTimeout(hideT); return; }
+    // Si el ratón entra en la zona de la ficha sin estar en su carta, se quita y no se abre la de la carta de debajo.
+    if (cur && !cur.pinned && tipEl?.classList.contains('on') && !cur.el.contains(t)) {
+      const r = tipEl.getBoundingClientRect();
+      if (inRect(r, e.clientX, e.clientY)) { shadow = r; cancelShow(); hide(); return; }
+    }
+    if (shadow) { if (inRect(shadow, e.clientX, e.clientY)) { cancelShow(); return; } shadow = null; }
     const a = findAnchor(t);
     if (!a) { cancelShow(); if (cur && !cur.pinned) scheduleHide(); return; }
     if (cur && cur.el === a.el) { clearTimeout(hideT); return; }
@@ -292,6 +300,8 @@ export function installTooltips() {
     if (cur) { cancelShow(); open(a); return; } // de una carta a otra: cambio al instante
     scheduleShow(a);
   }, true);
+
+  document.addEventListener('pointermove', (e) => { if (shadow && !inRect(shadow, e.clientX, e.clientY)) { shadow = null; const a = findAnchor(e.target); if (a) scheduleShow(a); } }, { capture: true, passive: true });
 
   // Salir de la carta: cancela la apertura pendiente y programa el cierre (salvo que el puntero pase a la ficha o a otra parte de la carta).
   document.addEventListener('pointerout', (e) => {
