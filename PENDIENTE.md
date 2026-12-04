@@ -10,7 +10,12 @@ Orden recomendado:
    - Selector visual en «Crear sala» con las cajas/abanicos de las barajas que posees.
    - Efectos de sonido por baraja: cada una de las 21 (y su exótica, con un toque extra) con su propio set para repartir / voltear / barajar (p. ej. talavera = cerámica, synthwave = sintes, steampunk = engranajes, hielo = cristal, ouija = madera, pixel = chiptune…), definidos en `public/js/audio/sfx.js` con síntesis, y la mesa los usa según la baraja de la sala.
    - Tests Node + SQL + E2E.
-4. **Android** (rama `wip-2026-12-04`): terminar mesa y tienda en móvil.
-5. **Rendimiento fase 2** (rama `wip-2026-12-04`, ver PERF.md).
-6. **Textos breves** de explicaciones y **tutorial** (rama `wip-2026-12-04`).
-7. Agentes que prueben el juego desde cero y reporten fallos.
+4. **Pantallas de entrada y salida de cada modo** (nuevo):
+   - Al entrar en Blackjack o Hold'em (online u offline): pantalla de presentación con animación propia de cada modo (título del modo grabado, el Cartomante barajando, cartas que se reparten en abanico, nombre de la sala y la regla de cartas/presagio), que dé la sensación de «estás entrando a jugar».
+   - Al salir de la mesa: pantalla de carga/transición de vuelta (cartas que se recogen, telón o humo) hasta que cargue el menú.
+   - La música acompaña: al entrar se ahoga el tema del menú, suena un stinger de entrada y arranca el arreglo del modo; al salir, stinger de salida y vuelta al tema del menú (usar `music.setScene`/`music.stinger` y el filtro de `drown`).
+   - Rendimiento: solo transform/opacity; que no retrase la conexión a la sala (la carga real ocurre detrás).
+5. **Android** (rama `wip-2026-12-04`): terminar mesa y tienda en móvil.
+6. **Rendimiento fase 2** (rama `wip-2026-12-04`, ver PERF.md).
+7. **Textos breves** de explicaciones y **tutorial** (rama `wip-2026-12-04`).
+8. Agentes que prueben el juego desde cero y reporten fallos.
