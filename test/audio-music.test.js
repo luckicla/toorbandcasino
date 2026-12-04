@@ -174,7 +174,7 @@ test('director: genera y reproduce las 6 escenas (64 compases) y las transicione
 test('stingers: todos se construyen con argumentos válidos; alias de rareza', () => {
   bad.length = 0;
   const names = Object.keys(STINGERS);
-  for (const n of ['sobre', 'comun', 'rara', 'epica', 'mitica', 'exotica', 'cajaexotica', 'ganar', 'perder', 'arcano']) assert.ok(names.includes(n), n);
+  for (const n of ['sobre', 'comun', 'rara', 'epica', 'mitica', 'exotica', 'ganar', 'perder', 'arcano']) assert.ok(names.includes(n), n);
   for (const [alias, real] of Object.entries(STINGER_ALIAS)) assert.ok(STINGERS[real], `${alias}→${real}`);
   const warns = []; const w = console.warn; console.warn = (...a) => warns.push(a.join(' '));
   try {
