@@ -35,18 +35,18 @@ export function parseColor(v, fallback = [0.91, 0.77, 0.43]) {
  */
 export const SCENES = {
   // humo lento casi negro con hilos de oro
-  login: { c0: c('#020104'), c1: c('#120d1f'), c2: c('#33204f'), gold: c('#d3ab50'), goldAmt: 0.8, spin: 0.0158, flow: 0.08, swirl: 0.9, zoom: 0.85, contrast: 1.7, intensity: 1.0, sigil: 0.34, stars: 0.75, center: 0.10 },
+  login: { c0: c('#020104'), c1: c('#120d1f'), c2: c('#33204f'), gold: c('#d3ab50'), goldAmt: 0.8, spin: 0.0032, flow: 0.04, swirl: 1.35, zoom: 0.85, contrast: 1.7, intensity: 1.0, sigil: 0.34, stars: 0.75, center: 0.10 },
   // remolino púrpura y oro
-  hub: { c0: c('#04020a'), c1: c('#1f0a3d'), c2: c('#6d2a8f'), gold: c('#d4ab55'), goldAmt: 0.62, spin: 0.0297, flow: 0.136, swirl: 1.1, zoom: 1.0, contrast: 2.0, intensity: 0.88, sigil: 0.27, stars: 0.6, center: 0.10 },
+  hub: { c0: c('#04020a'), c1: c('#1f0a3d'), c2: c('#6d2a8f'), gold: c('#d4ab55'), goldAmt: 0.62, spin: 0.0059, flow: 0.068, swirl: 1.55, zoom: 1.0, contrast: 2.0, intensity: 0.88, sigil: 0.27, stars: 0.6, center: 0.10 },
   // más vivo, carmesí y oro, giro algo más rápido
-  shop: { c0: c('#060105'), c1: c('#3e0a1a'), c2: c('#972438'), gold: c('#f0c867'), goldAmt: 0.95, spin: 0.0525, flow: 0.22, swirl: 1.25, zoom: 1.08, contrast: 2.25, intensity: 0.92, sigil: 0.22, stars: 0.5, center: 0.14 },
+  shop: { c0: c('#060105'), c1: c('#3e0a1a'), c2: c('#972438'), gold: c('#f0c867'), goldAmt: 0.95, spin: 0.0105, flow: 0.11, swirl: 1.7, zoom: 1.08, contrast: 2.25, intensity: 0.92, sigil: 0.22, stars: 0.5, center: 0.14 },
   // azul noche y plata
-  collection: { c0: c('#010309'), c1: c('#0e2250'), c2: c('#4a74b4'), gold: c('#c7d2e8'), goldAmt: 0.55, spin: 0.021, flow: 0.104, swirl: 0.95, zoom: 0.95, contrast: 1.9, intensity: 1.0, sigil: 0.25, stars: 0.85, center: 0.08 },
+  collection: { c0: c('#010309'), c1: c('#0e2250'), c2: c('#4a74b4'), gold: c('#c7d2e8'), goldAmt: 0.55, spin: 0.0042, flow: 0.052, swirl: 1.4, zoom: 0.95, contrast: 1.9, intensity: 1.0, sigil: 0.25, stars: 0.85, center: 0.08 },
   // mesas: más calma y menos luz para no pelear con el fieltro
-  blackjack: { c0: c('#050103'), c1: c('#35060f'), c2: c('#7a1730'), gold: c('#c9a24b'), goldAmt: 0.40, spin: 0.0175, flow: 0.096, swirl: 0.9, zoom: 1.0, contrast: 1.8, intensity: 0.6, sigil: 0.18, stars: 0.4, center: 0.04 },
-  holdem: { c0: c('#010505'), c1: c('#0a4a43'), c2: c('#22897a'), gold: c('#c4a54f'), goldAmt: 0.4, spin: 0.0175, flow: 0.096, swirl: 0.9, zoom: 1.0, contrast: 1.8, intensity: 0.86, sigil: 0.18, stars: 0.4, center: 0.04 },
+  blackjack: { c0: c('#050103'), c1: c('#35060f'), c2: c('#7a1730'), gold: c('#c9a24b'), goldAmt: 0.40, spin: 0.0035, flow: 0.048, swirl: 1.35, zoom: 1.0, contrast: 1.8, intensity: 0.6, sigil: 0.18, stars: 0.4, center: 0.04 },
+  holdem: { c0: c('#010505'), c1: c('#0a4a43'), c2: c('#22897a'), gold: c('#c4a54f'), goldAmt: 0.4, spin: 0.0035, flow: 0.048, swirl: 1.35, zoom: 1.0, contrast: 1.8, intensity: 0.86, sigil: 0.18, stars: 0.4, center: 0.04 },
   // apertura de sobre: gira rápido, más contraste, se aclara en el centro
-  opening: { c0: c('#030108'), c1: c('#2c0b55'), c2: c('#a53ad0'), gold: c('#ffd873'), goldAmt: 1.0, spin: 0.217, flow: 0.4, swirl: 1.6, zoom: 1.12, contrast: 2.9, intensity: 1.0, sigil: 0.30, stars: 0.7, center: 0.62 },
+  opening: { c0: c('#030108'), c1: c('#2c0b55'), c2: c('#a53ad0'), gold: c('#ffd873'), goldAmt: 1.0, spin: 0.0434, flow: 0.2, swirl: 2.05, zoom: 1.12, contrast: 2.9, intensity: 1.0, sigil: 0.30, stars: 0.7, center: 0.62 },
 };
 SCENES.table = SCENES.blackjack;
 SCENES.offline = SCENES.blackjack;
