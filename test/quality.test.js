@@ -9,7 +9,7 @@ test('niveles y banderas: Alta todo, Media sin tilt continuo, Baja sin WebGL ni 
   assert.deepEqual(LEVELS, ['high', 'mid', 'low']);
   assert.equal(FX.high.tilt, true); assert.equal(FX.mid.tilt, false); assert.equal(FX.low.tilt, false);
   assert.equal(FX.high.bg, 'gl'); assert.equal(FX.mid.bg, 'gl'); assert.equal(FX.low.bg, 'static');
-  assert.ok(FX.mid.bgScale < 1 && FX.mid.bgFps === 30 && FX.high.bgFps === 60);
+  assert.ok(FX.mid.bgScale < 1 && FX.mid.bgFps === 30 && FX.high.bgFps === 30 && FX.mid.bgScale < FX.high.bgScale);
   assert.ok(FX.mid.particles > 0 && FX.mid.particles < 1 && FX.low.particles === 0);
   assert.equal(FX.low.flip3d, false); assert.equal(FX.low.solids3d, false); assert.equal(FX.high.flip3d, true);
 });
