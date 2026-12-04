@@ -1,0 +1,14 @@
+/* Legibilidad: las descripciones van en Alegreya (serif de lectura) sin cursiva, con algo más de cuerpo y contraste.
+   Los títulos siguen en Cinzel; las frases de ambientación (flavor) pueden seguir en cursiva. */
+:root { --desc-color: #e2d6bd; }
+body { font-family: 'Alegreya', Georgia, serif; font-feature-settings: 'kern', 'liga', 'onum'; }
+.page-title p, .hint, .state, .login-switch, .shop-wallet, .decks-intro, .stat small, .stat-card small, .ep-tags small, .coll-h small,
+.mh-desc, .cs-count, .cz-help, .cz-empty, .pk-hint, .err-msg, .profile-bio,
+.pack-info p, .deck-info p, .room p, .modal-text, [class*="desc"], [class*="-help"], [class*="explain"] p, .tip p, .tbl .ctl-msg ~ p {
+  font-style: normal; font-weight: 500; letter-spacing: .005em; line-height: 1.5;
+}
+[class*="desc"], .modal-text, .pack-info p, .deck-info p, .hint, .page-title p, .profile-bio { color: var(--desc-color); }
+.hint, .stat small, .stat-card small, .coll-h small { font-size: max(.85rem, 13px); }
+/* El texto de los efectos de arcanos y reglas, siempre claro y nítido */
+[data-arcana] p, .ax p, .ax-text, .rule p, .rules p, .legend p { font-family: 'Alegreya', Georgia, serif; font-style: normal; font-weight: 500; color: var(--desc-color); line-height: 1.45; }
+.flavor { font-family: 'Alegreya', Georgia, serif; font-weight: 400; }

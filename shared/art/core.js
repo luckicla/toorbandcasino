@@ -5,7 +5,7 @@
 import { tw, fit } from './textfit.js';
 
 export const FONT = "'Cinzel','IM Fell English SC','Trajan Pro',Georgia,serif";
-export const FONT_BODY = "'IM Fell English','Cinzel',Georgia,serif";
+export const FONT_BODY = "'Alegreya',Georgia,serif";
 
 let SEQ = 0;
 export const uid = (p = 'a') => `${p}${(++SEQ).toString(36)}${Math.floor(Math.random() * 46656).toString(36)}`;
